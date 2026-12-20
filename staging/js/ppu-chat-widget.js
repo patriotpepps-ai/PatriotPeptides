@@ -1,13 +1,13 @@
 /* Patriot Peptides USA · embeddable AI chat widget (Dec 20 2026)
    One script tag on a storefront page:
      <script defer src="js/ppu-chat-widget.js?v=1"></script>
-   pst-core.js also loads this file on shop pages. The widget stays hidden until
-   More → AI Chat is switched on, unless the page is opened with ?ppu-chat=1 for review.
+   pst-core.js also loads this file on shop pages. The widget is on by default
+   (6:00 AM–10:00 PM America/Los_Angeles, every day) and can be switched off in More → AI Chat.
    For laboratory research use only. */
 (() => {
   if (window.PPUChatWidget) return;
   window.PPUChatWidget = true;
-  const SKIP = /(?:^|\/)(?:owner|admin|vendor|vendor-prices|reports|inventory|customers|discounts|manual-order|availability-requests|bulk-requests|wholesale-apply)\.html$/i;
+  const SKIP = /(?:^|\/)(?:owner|admin|admin-coa|vendor|vendor-prices|reports|report-writer|inventory|products|customers|discounts|discounts_promotions|catalog-ads|manual-order|availability-requests|bulk-requests|promotions|labels)\.html$/i;
   if (SKIP.test(location.pathname) || document.body?.dataset.page === "owner") return;
 
   const CFG = window.PST?.CFG || {
@@ -17,9 +17,9 @@
   const FN = `${CFG.url}/functions/v1/ppu-chat`;
   const PREVIEW = /(?:^|[?&])ppu-chat=1(?:&|$)/.test(location.search);
   const FALLBACK = {
-    enabled: false,
+    enabled: true,
     timezone: "America/Los_Angeles",
-    hours: { mon: { open: "09:00", close: "17:00" }, tue: { open: "09:00", close: "17:00" }, wed: { open: "09:00", close: "17:00" }, thu: { open: "09:00", close: "17:00" }, fri: { open: "09:00", close: "17:00" }, sat: null, sun: null },
+    hours: { mon: { open: "06:00", close: "22:00" }, tue: { open: "06:00", close: "22:00" }, wed: { open: "06:00", close: "22:00" }, thu: { open: "06:00", close: "22:00" }, fri: { open: "06:00", close: "22:00" }, sat: { open: "06:00", close: "22:00" }, sun: { open: "06:00", close: "22:00" } },
     greeting: "Hi, I can help with orders, shipping, payments, lab reports, and product catalog questions. Patriot Peptides USA supplies compounds strictly for laboratory research use only."
   };
 

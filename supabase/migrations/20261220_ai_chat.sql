@@ -1,28 +1,43 @@
 -- AI chat widget (Dec 20 2026): sessions, messages, and owner-editable business hours.
 -- Public visitors never read chat rows. The ppu-chat Edge Function writes with the service role.
 -- Owners (active admin_users / ppu_is_owner) can read every log and update hours + enabled.
--- Widget stays off until Jeff turns enabled on in More → AI Chat.
+-- Widget is on by default. Jeff can still turn it off or edit hours in More → AI Chat.
+-- Default hours: 6:00 AM–10:00 PM America/Los_Angeles, Sunday–Saturday.
 
 create table if not exists public.ppu_chat_settings (
   id smallint primary key default 1 check (id = 1),
-  enabled boolean not null default false,
+  enabled boolean not null default true,
   timezone text not null default 'America/Los_Angeles',
   hours jsonb not null default '{
-    "mon": {"open": "09:00", "close": "17:00"},
-    "tue": {"open": "09:00", "close": "17:00"},
-    "wed": {"open": "09:00", "close": "17:00"},
-    "thu": {"open": "09:00", "close": "17:00"},
-    "fri": {"open": "09:00", "close": "17:00"},
-    "sat": null,
-    "sun": null
+    "mon": {"open": "06:00", "close": "22:00"},
+    "tue": {"open": "06:00", "close": "22:00"},
+    "wed": {"open": "06:00", "close": "22:00"},
+    "thu": {"open": "06:00", "close": "22:00"},
+    "fri": {"open": "06:00", "close": "22:00"},
+    "sat": {"open": "06:00", "close": "22:00"},
+    "sun": {"open": "06:00", "close": "22:00"}
   }'::jsonb,
   greeting text not null default 'Hi, I can help with orders, shipping, payments, lab reports, and product catalog questions. Patriot Peptides USA supplies compounds strictly for laboratory research use only.',
   updated_at timestamptz not null default now(),
   updated_by uuid
 );
 
-insert into public.ppu_chat_settings (id) values (1)
-on conflict (id) do nothing;
+insert into public.ppu_chat_settings (id, enabled, timezone, hours) values (
+  1, true, 'America/Los_Angeles',
+  '{
+    "mon": {"open": "06:00", "close": "22:00"},
+    "tue": {"open": "06:00", "close": "22:00"},
+    "wed": {"open": "06:00", "close": "22:00"},
+    "thu": {"open": "06:00", "close": "22:00"},
+    "fri": {"open": "06:00", "close": "22:00"},
+    "sat": {"open": "06:00", "close": "22:00"},
+    "sun": {"open": "06:00", "close": "22:00"}
+  }'::jsonb
+)
+on conflict (id) do update set
+  enabled = excluded.enabled,
+  timezone = excluded.timezone,
+  hours = excluded.hours;
 
 create table if not exists public.ppu_chat_sessions (
   id uuid primary key default gen_random_uuid(),

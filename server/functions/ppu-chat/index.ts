@@ -2,8 +2,9 @@
 // Grounded in live catalog, kit rules, payment methods, and published store policies.
 // Hard-blocks dosing / reconstitution-for-use / injection / medical questions before any model call.
 // Rate limits protect a small prepaid API balance. Deploy with verify_jwt off (public widget).
-// Secrets: OPENAI_API_KEY and/or ANTHROPIC_API_KEY. Optional: CHAT_PROVIDER=openai|anthropic,
-// CHAT_MODEL=gpt-6-luna|gpt-4o-mini|claude-haiku-5-5. Defaults to OpenAI gpt-6-luna.
+// Secrets: OPENAI_API_KEY (required for the default provider). Optional: CHAT_PROVIDER=openai|anthropic,
+// CHAT_MODEL=gpt-6-luna|gpt-4o-mini|claude-haiku-5-5. Defaults: CHAT_PROVIDER=openai, CHAT_MODEL=gpt-6-luna.
+// Talk to Jeff live alerts go to the owner bell, ppu-owner-push, and Resend owner email.
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { brandedShell } from "../_shared/ppu-email.ts";
 import {

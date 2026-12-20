@@ -6,7 +6,7 @@
   let host = null, sessions = [], messages = {}, settings = null, view = "all", openId = null;
   const when = t => new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
-  const FALLBACK_HOURS = { mon: { open: "09:00", close: "17:00" }, tue: { open: "09:00", close: "17:00" }, wed: { open: "09:00", close: "17:00" }, thu: { open: "09:00", close: "17:00" }, fri: { open: "09:00", close: "17:00" }, sat: null, sun: null };
+  const FALLBACK_HOURS = { mon: { open: "06:00", close: "22:00" }, tue: { open: "06:00", close: "22:00" }, wed: { open: "06:00", close: "22:00" }, thu: { open: "06:00", close: "22:00" }, fri: { open: "06:00", close: "22:00" }, sat: { open: "06:00", close: "22:00" }, sun: { open: "06:00", close: "22:00" } };
 
   async function load() {
     const [s, set] = await Promise.all([
@@ -15,7 +15,7 @@
     ]);
     if (s.error) throw s.error;
     sessions = s.data || [];
-    settings = set.data || { enabled: false, timezone: "America/Los_Angeles", hours: FALLBACK_HOURS, greeting: "" };
+    settings = set.data || { enabled: true, timezone: "America/Los_Angeles", hours: FALLBACK_HOURS, greeting: "" };
     if (openId) {
       const m = await db().from("ppu_chat_messages").select("*").eq("session_id", openId).order("created_at", { ascending: true }).limit(200);
       if (!m.error) messages[openId] = m.data || [];
@@ -26,8 +26,8 @@
     const h = settings.hours || FALLBACK_HOURS;
     return `<form class="nalbox" data-chat-hours>
 <h2 class="serif">Widget &amp; hours</h2>
-<label class="toggle"><input type="checkbox" name="enabled" ${settings.enabled ? "checked" : ""}><span>Show the chat widget on the shop<small>Leave this off until the API key, hours, and alerts are ready.</small></span></label>
-<p class="muted small">Timezone is America/Los_Angeles. Placeholder default is Monday–Friday 9:00 AM–5:00 PM PT.</p>
+<label class="toggle"><input type="checkbox" name="enabled" ${settings.enabled ? "checked" : ""}><span>Show the chat widget on the shop<small>On by default. Uncheck to hide it from shoppers.</small></span></label>
+<p class="muted small">Timezone is America/Los_Angeles. Default hours are 6:00 AM–10:00 PM PT, every day. You can edit them here.</p>
 ${DAYS.map(([k, lab]) => {
       const slot = h[k];
       return `<div class="cf2" style="margin-top:8px"><label>${lab} open<input name="${k}_open" type="time" value="${esc(slot?.open || "")}"></label><label>${lab} close<input name="${k}_close" type="time" value="${esc(slot?.close || "")}"></label></div>`;

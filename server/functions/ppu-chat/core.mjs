@@ -23,16 +23,16 @@ export const RATE = {
 };
 
 export const DEFAULT_SETTINGS = {
-  enabled: false,
+  enabled: true,
   timezone: "America/Los_Angeles",
   hours: {
-    mon: { open: "09:00", close: "17:00" },
-    tue: { open: "09:00", close: "17:00" },
-    wed: { open: "09:00", close: "17:00" },
-    thu: { open: "09:00", close: "17:00" },
-    fri: { open: "09:00", close: "17:00" },
-    sat: null,
-    sun: null
+    mon: { open: "06:00", close: "22:00" },
+    tue: { open: "06:00", close: "22:00" },
+    wed: { open: "06:00", close: "22:00" },
+    thu: { open: "06:00", close: "22:00" },
+    fri: { open: "06:00", close: "22:00" },
+    sat: { open: "06:00", close: "22:00" },
+    sun: { open: "06:00", close: "22:00" }
   },
   greeting:
     "Hi, I can help with orders, shipping, payments, lab reports, and product catalog questions. Patriot Peptides USA supplies compounds strictly for laboratory research use only."

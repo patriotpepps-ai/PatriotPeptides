@@ -1404,7 +1404,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     } catch { /* private mode */ }
   }
   document.addEventListener("DOMContentLoaded", ownerChip);
-  // Storefront AI chat: one widget script, skipped on owner/admin pages. Hidden until More → AI Chat is enabled.
+  // Storefront AI chat: one widget script, skipped on owner/admin pages. On by default after deploy.
   document.addEventListener("DOMContentLoaded", () => {
     try {
       if (document.body?.dataset.page === "owner" || /(?:^|\/)(?:owner|admin)\.html$/i.test(location.pathname)) return;

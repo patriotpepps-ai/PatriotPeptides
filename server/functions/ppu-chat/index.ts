@@ -128,7 +128,7 @@ async function callModel(system: string, turns: Rec[]) {
   const r = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${OPENAI}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: MODEL, max_tokens: 400, temperature: 0.2, messages: [{ role: "system", content: system }, ...messages] })
+    body: JSON.stringify({ model: MODEL, max_completion_tokens: 400, temperature: 0.2, messages: [{ role: "system", content: system }, ...messages] })
   });
   const d = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(d?.error?.message || `openai ${r.status}`);

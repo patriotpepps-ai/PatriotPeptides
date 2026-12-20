@@ -145,6 +145,8 @@ function trackLink(num: string, carrier = "") {
     : c.includes("usps") ? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${e}` : c.includes("dhl") ? `https://www.dhl.com/us-en/home/tracking/tracking-express.html?submit=1&tracking-id=${e}`
     : `https://t.17track.net/en#nums=${e}`;
 }
+function track17(num: string) { return `https://t.17track.net/en#nums=${encodeURIComponent(String(num || "").replace(/\s+/g, ""))}`; }
+function track17All(nums: string[]) { const clean = nums.map(n => String(n || "").replace(/\s+/g, "")).filter(Boolean); return clean.length ? `https://t.17track.net/en#nums=${clean.map(encodeURIComponent).join(",")}` : ""; }
 // Dec 20 2026: one number stays a plain string; two or more are newline-separated CARRIER:NUMBER lines in tracking_number.
 function parseTracks(g: Rec) {
   const raw = String(g.tracking_number || "").trim(); if (!raw) return [] as { n: string; c: string }[];
@@ -154,15 +156,32 @@ function parseTracks(g: Rec) {
   if (parts.length > 1 || line.test(parts[0] || "")) return parts.map(p => { const m = p.match(line); return m ? { c: m[1], n: m[2] } : { c: "", n: p.replace(/\s+/g, "") }; }).filter(x => x.n);
   return [{ n: raw.replace(/\s+/g, ""), c: String(g.tracking_carrier || "") }];
 }
+async function poShipments(g: Rec) {
+  const out: { po: string; tracks: { n: string; c: string }[] }[] = [];
+  const groupPos = await rest(`ppu_group_pos?group_id=eq.${g.id}&select=po_number,tracking,carrier`).catch(() => []) as Rec[];
+  for (const po of groupPos || []) { const tracks = parseTracks({ tracking_number: po.tracking, tracking_carrier: po.carrier }); if (tracks.length) out.push({ po: po.po_number, tracks }); }
+  const store = await rest(`ppu_group_store_pos?group_id=eq.${g.id}&select=po_number`).catch(() => []) as Rec[];
+  for (const row of store || []) {
+    const line = (await rest(`incoming_inventory?po_number=eq.${encodeURIComponent(row.po_number)}&tracking_number=not.is.null&select=tracking_number&limit=1`).catch(() => []) as Rec[])?.[0];
+    const tracks = parseTracks({ tracking_number: line?.tracking_number }); if (tracks.length) out.push({ po: row.po_number, tracks });
+  }
+  return out;
+}
 async function tracking(g: Rec) {
-  const tracks = parseTracks(g); if (!tracks.length) throw new Error("Add the tracking number first.");
-  const lead = tracks[0], url = trackLink(lead.n, lead.c || g.tracking_carrier || ""), carrier = lead.c && lead.c !== "Other" ? lead.c : (g.tracking_carrier && g.tracking_carrier !== "Other" ? g.tracking_carrier : "Tracking");
+  const tracks = parseTracks(g), pos = await poShipments(g);
+  if (!tracks.length && !pos.length) throw new Error("Add the tracking number first.");
+  const lead = tracks[0] || pos[0]?.tracks[0], url = track17(lead.n), carrier = lead.c && lead.c !== "Other" ? lead.c : (g.tracking_carrier && g.tracking_carrier !== "Other" ? g.tracking_carrier : "Tracking");
   const many = tracks.length > 1;
-  const shipHtml = many
-    ? tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Box ${i + 1}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>${i === 0 && g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(trackLink(t.n, t.c), `Track box ${i + 1}`)}`).join("")
-    : `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Group shipment</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(carrier)} · ${esc(lead.n)}</p>${g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(url, "Track the shipment")}`;
-  const shipText = many ? tracks.map((t, i) => `Box ${i + 1}: ${t.c && t.c !== "Other" ? t.c + " " : ""}${t.n}\nTrack it: ${trackLink(t.n, t.c)}`).join("\n") : `${carrier}: ${lead.n}\nTrack it: ${url}`;
-  const shipSub = many ? `${tracks.length} shipments` : `${carrier} ${lead.n}`;
+  const groupHtml = !tracks.length ? "" : many
+    ? tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Box ${i + 1}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>${i === 0 && g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(track17(t.n), `Track box ${i + 1} on 17Track`)}`).join("") + btn(track17All(tracks.map(t => t.n)), "Track all boxes on 17Track")
+    : `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Group shipment</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(carrier)} · ${esc(lead.n)}</p>${g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(url, "Track on 17Track")}`;
+  const poHtml = pos.map(po => po.tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">${esc(po.po)}${po.tracks.length > 1 ? ` · Box ${i + 1}` : ""}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>`)}${btn(track17(t.n), po.tracks.length > 1 ? `Track ${esc(po.po)} box ${i + 1}` : `Track ${esc(po.po)} on 17Track`)}`).join("") + (po.tracks.length > 1 ? btn(track17All(po.tracks.map(t => t.n)), `Track all ${esc(po.po)} boxes`) : "")).join("");
+  const shipHtml = `${groupHtml}${poHtml}`;
+  const shipText = [
+    tracks.length ? (many ? tracks.map((t, i) => `Box ${i + 1}: ${t.c && t.c !== "Other" ? t.c + " " : ""}${t.n}\nTrack it: ${track17(t.n)}`).join("\n") + (many ? `\nTrack all boxes: ${track17All(tracks.map(t => t.n))}` : "") : `${carrier}: ${lead.n}\nTrack it: ${url}`) : "",
+    ...pos.map(po => `${po.po}:\n${po.tracks.map((t, i) => `${po.tracks.length > 1 ? `Box ${i + 1}: ` : ""}${t.n}\nTrack it: ${track17(t.n)}`).join("\n")}`)
+  ].filter(Boolean).join("\n\n");
+  const shipSub = tracks.length ? (many ? `${tracks.length} shipments` : `${carrier} ${lead.n}`) : `${pos.length} PO${pos.length === 1 ? "" : "s"}`;
   const ms = await rest(`ppu_group_members?group_id=eq.${g.id}&order_id=not.is.null&select=partner_id,order_id`) as Rec[];
   const byP = await linkedByPartner(g).catch(() => new Map<string, Rec[]>()), who = new Map<string, { pt: Rec; orders: Rec[] }>();
   for (const m of ms) {

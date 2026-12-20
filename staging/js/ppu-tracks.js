@@ -20,6 +20,11 @@
       : c.includes("usps") ? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${e}` : c.includes("dhl") ? `https://www.dhl.com/us-en/home/tracking/tracking-express.html?submit=1&tracking-id=${e}`
       : `https://t.17track.net/en#nums=${e}`;
   }
+  function track17(num) { return `https://t.17track.net/en#nums=${encodeURIComponent(cleanNum(num))}`; }
+  function track17All(list) {
+    const nums = (list || []).map(t => cleanNum(t && (t.n || t.number || t) || t)).filter(Boolean);
+    return nums.length ? `https://t.17track.net/en#nums=${nums.map(encodeURIComponent).join(",")}` : "";
+  }
 
   function parseLine(line, fallbackCarrier) {
     const t = String(line || "").trim(); if (!t) return null;
@@ -50,6 +55,12 @@
   function display(number, carrier) { return label(parse(number, carrier)); }
   function fromGroup(g) { return parse(g && g.tracking_number, g && g.tracking_carrier); }
   function fromPO(po) { return parse(po && (po.tracking || po.tracking_number), po && (po.carrier || po.tracking_carrier)); }
+  function store(list) { const packed = pack(list); return { tracking: packed.packed, carrier: packed.carrier, number: packed.number, packed }; }
+  function same(a, b) { const pa = pack(Array.isArray(a) ? a : parse(a)), pb = pack(Array.isArray(b) ? b : parse(b)); return String(pa.packed || "") === String(pb.packed || ""); }
+  function linkedCount(groupPos, storePos) { return (groupPos || []).length + (storePos || []).length; }
+  // One linked PO keeps the old two-way sync. Two or more stay independent so one PO never overwrites another.
+  function syncsTogether(groupPos, storePos) { return linkedCount(groupPos, storePos) === 1; }
+  function displayOrRaw(number, carrier) { const text = display(number, carrier); return text || String(number || ""); }
 
   function rowHtml(t, extra) {
     t = t || {};
@@ -75,11 +86,13 @@
   }
   function linksHtml(list, opt = {}) {
     const rows = list || []; if (!rows.length) return "";
-    const many = rows.length > 1, oneLabel = opt.label || "Tracking";
+    const many = rows.length > 1, oneLabel = opt.label || "Tracking", via17 = opt.via === "17track";
+    const href = t => via17 ? track17(t.n) : trackLink(t.n, t.c);
+    const all = via17 && many ? `<a class="gtrk" href="${esc(track17All(rows))}" target="_blank" rel="noopener"><span>All boxes</span><b>Track all on 17Track</b><i aria-hidden="true">›</i></a>` : "";
     return `<div class="gtrks">${rows.map((t, i) => {
       const lab = many ? (opt.box ? `Box ${i + 1}` : `${oneLabel} ${i + 1}`) : oneLabel;
-      return `<a class="gtrk" href="${esc(trackLink(t.n, t.c))}" target="_blank" rel="noopener"><span>${esc(lab)}</span><b>${esc(t.c || "Track")} · ${esc(t.n)}</b><i aria-hidden="true">›</i></a>`;
-    }).join("")}</div>`;
+      return `<a class="gtrk" href="${esc(href(t))}" target="_blank" rel="noopener"><span>${esc(lab)}</span><b>${esc(t.c || "Track")} · ${esc(t.n)}</b><i aria-hidden="true">›</i></a>`;
+    }).join("")}${all}</div>`;
   }
   function shareLines(list, track) {
     const fn = track || trackLink, rows = list || [];
@@ -87,5 +100,5 @@
     return rows.map((t, i) => `Box ${i + 1} · ${t.c && t.c !== "Other" ? t.c + " " : ""}tracking: ${t.n}\n${fn(t.n, t.c)}`).join("\n");
   }
 
-  root.PPUTracks = { CARRIERS, parse, pack, label, display, fromGroup, fromPO, valid, cleanNum, trackLink, editorHtml, rowHtml, read, bind, linksHtml, shareLines };
+  root.PPUTracks = { CARRIERS, parse, pack, label, display, displayOrRaw, fromGroup, fromPO, store, same, linkedCount, syncsTogether, valid, cleanNum, trackLink, track17, track17All, editorHtml, rowHtml, read, bind, linksHtml, shareLines };
 })(typeof window !== "undefined" ? window : globalThis);

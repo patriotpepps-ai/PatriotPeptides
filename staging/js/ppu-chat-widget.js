@@ -1,6 +1,6 @@
 /* Patriot Peptides USA · embeddable AI chat widget (Dec 20 2026)
    One script tag on a storefront page:
-     <script defer src="js/ppu-chat-widget.js?v=2"></script>
+     <script defer src="js/ppu-chat-widget.js?v=3"></script>
    pst-core.js also loads this file on shop pages. The widget is on by default
    (6:00 AM–10:00 PM America/Los_Angeles, every day) and can be switched off in More → AI Chat.
    For laboratory research use only. */
@@ -198,11 +198,10 @@
     const mega = document.getElementById("mega");
     return !!(document.getElementById("gate") || document.querySelector(".sheetwrap") || (drawer && !drawer.hidden) || (mega && !mega.hidden));
   }
-  function placeChat() {
-    const root = $("#ppu-chat-root");
-    if (!root) return;
-    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
-    const mobile = window.matchMedia("(max-width:899px)").matches;
+  /* The launcher is measured against the page's resting (scrolled-to-top) layout and
+     then locked, so it stays in one fixed spot while the page scrolls under it. */
+  let lockedTop = null, lockedMobile = null;
+  function measureTop(vh, mobile) {
     let top = 0;
     document.querySelectorAll(TOP_CHROME).forEach(el => {
       const r = boxOf(el);
@@ -225,6 +224,22 @@
       });
       if (!bumped) break;
     }
+    return launchTop;
+  }
+  function placeChat() {
+    const root = $("#ppu-chat-root");
+    if (!root) return;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const mobile = window.matchMedia("(max-width:899px)").matches;
+    const sy = window.scrollY || window.pageYOffset || 0;
+    const atRest = sy >= 0 && sy < 2;
+    // Only re-measure while the page sits at the very top (or on first run / layout switch);
+    // otherwise keep the locked spot so scrolling never moves the button.
+    if (lockedTop === null || lockedMobile !== mobile || (atRest && !root.querySelector(".ppu-chat-draw.on"))) {
+      lockedTop = measureTop(vh, mobile);
+      lockedMobile = mobile;
+    }
+    const launchTop = lockedTop;
     let tab = 0;
     if (mobile) {
       const tabBox = boxOf(document.querySelector(".tabbar"));
@@ -245,9 +260,7 @@
     placeChat();
     window.addEventListener("resize", schedule);
     window.addEventListener("orientationchange", schedule);
-    window.addEventListener("scroll", schedule, { passive: true });
     window.visualViewport?.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("scroll", schedule);
     const mo = new MutationObserver(schedule);
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
     document.addEventListener("pst-installed", schedule);

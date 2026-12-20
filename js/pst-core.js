@@ -1409,7 +1409,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     try {
       if (document.body?.dataset.page === "owner" || /(?:^|\/)(?:owner|admin)\.html$/i.test(location.pathname)) return;
       if (document.querySelector('script[src*="ppu-chat-widget"]')) return;
-      const s = document.createElement("script"); s.src = "js/ppu-chat-widget.js?v=2"; s.defer = true; document.head.appendChild(s);
+      const s = document.createElement("script"); s.src = "js/ppu-chat-widget.js?v=3"; s.defer = true; document.head.appendChild(s);
     } catch {}
   });
   document.addEventListener("click", async e => { if (!e.target.closest("[data-signout-g]")) return; e.preventDefault(); try { (localStorage.removeItem("pst-shelf-cache"), await client().auth.signOut()); } catch {} location.href = "index.html"; });

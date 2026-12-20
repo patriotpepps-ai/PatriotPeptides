@@ -29,8 +29,14 @@
   const groupMsg = g => `Patriot Peptides group order for ${day(g.order_date)}${g.title ? ` (${g.title})` : ""}. Add your kits by ${when(g.cutoff_at)} Pacific. Nothing is charged until the order is placed.\n${LINK(g.id)}`;
   const callMail = async (action, group_id) => { const { data, error } = await db().functions.invoke("ppu-group-mail", { body: { action, group_id } }); if (error || data?.ok === false) throw new Error(data?.error || error?.message || "Email failed"); return data.sent || []; };
   const T = window.PPUTracks, tracksOf = g => T ? T.fromGroup(g) : (g?.tracking_number ? [{ c: g.tracking_carrier || "", n: g.tracking_number }] : []);
-  const poTracks = po => T ? T.fromPO(po) : (po?.tracking ? [{ c: po.carrier || "", n: po.tracking }] : []);
+  const poTracks = po => T ? T.fromPO(po) : (po?.tracking || po?.tracking_number ? [{ c: po.carrier || po.tracking_carrier || "", n: po.tracking || po.tracking_number }] : []);
   const trackLabel = (raw, car) => T ? T.display(raw, car) : String(raw || "");
+  const groupPos = () => board?.pos || (board?.po ? [board.po] : []);
+  const storePos = () => board?.storePos || [];
+  const linkedPoCount = () => groupPos().length + storePos().length;
+  const syncsTogether = () => T ? T.syncsTogether(groupPos(), storePos()) : linkedPoCount() === 1;
+  const poStore = list => T ? T.store(list) : { tracking: list[0]?.n || null, carrier: list[0]?.c || null, packed: { packed: list[0]?.n || null, carrier: list[0]?.c || null, number: list[0]?.n || null } };
+  const missingMulti = err => /unique|duplicate|ppu_group_pos_group/i.test(String(err?.message || err || ""));
 
   async function pane(el) {
     host = el; el.innerHTML = `<p class="muted small">Loading…</p>`;
@@ -96,9 +102,11 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const g = groups.find(x => x.id === id);
     const ord = (m.data || []).map(x => x.order_id).filter(Boolean);
     const o = ord.length ? (await db().from("orders").select("id,order_number,total,payment_status").in("id", ord)).data || [] : [];
-    const po = (await db().from("ppu_group_pos").select("*").eq("group_id", id).maybeSingle()).data || null;
+    const poRows = await db().from("ppu_group_pos").select("*").eq("group_id", id).order("created_at", { ascending: true });
+    const pos = poRows.data || [];
+    const storeLinked = await loadStorePOs(id);
     const linked = await loadLinked(id);
-    board = { g, po, linked, extra: linked.flatMap(o => o.lines), members: m.data || [], lines: (l.data || []).map(x => ({ ...x, pr: x.ppu_partner_prices || {} })), orders: o, costs: {} };
+    board = { g, po: pos[0] || null, pos, storePos: storeLinked, linked, extra: linked.flatMap(o => o.lines), members: m.data || [], lines: (l.data || []).map(x => ({ ...x, pr: x.ppu_partner_prices || {} })), orders: o, costs: {} };
     await loadCosts(g.supplier_vendor_id);
   }
   // linked orders (ppu_group_linked): partner orders placed on their own that ride with this group; their kits join the combined PO
@@ -109,6 +117,14 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const [o, it] = await Promise.all([db().from("orders").select("id,order_number,total,payment_status,order_status,status,shipping_name,customer_email,customer_id,user_id,created_at").in("id", ids),
       db().from("order_items").select("order_id,product_key,product_name,product_strength,quantity,unit_price").in("order_id", ids)]);
     return (o.data || []).map(x => ({ ...x, lines: (it.data || []).filter(i => i.order_id === x.id).map(fromItem) }));
+  }
+  async function loadStorePOs(id) {
+    const ln = await db().from("ppu_group_store_pos").select("po_number").eq("group_id", id);
+    if (ln.error) return []; // table appears after server/sql/99aa_group_multi_pos.sql
+    const nos = (ln.data || []).map(x => x.po_number).filter(Boolean); if (!nos.length) return [];
+    const { data } = await db().from("incoming_inventory").select("po_number,tracking_number,vendor_name,supplier_name,ordered_at,status,ordered_quantity,total_cost").in("po_number", nos);
+    const map = {}; (data || []).forEach(r => { const k = r.po_number; if (!k) return; (map[k] ||= { kind: "store", po_number: k, vendor_name: r.vendor_name || r.supplier_name || "", ordered_at: r.ordered_at, status: r.status, tracking_number: r.tracking_number || "", lines: 0, qty: 0, total: 0 }); map[k].lines += 1; map[k].qty += Number(r.ordered_quantity || 0); map[k].total += Number(r.total_cost || 0); if (!map[k].tracking_number && r.tracking_number) map[k].tracking_number = r.tracking_number; });
+    return nos.map(n => map[n] || { kind: "store", po_number: n, vendor_name: "", tracking_number: "", lines: 0, qty: 0, total: 0 });
   }
   async function linkSheet() {
     const g = board.g, since = new Date(Date.now() - 60 * 864e5).toISOString();
@@ -183,18 +199,20 @@ ${open ? `<div class="gbact"><a class="gbbtn wa" href="https://wa.me/?text=${enc
 <p class="gbmeta">${g.announced_at ? `Emailed ${esc(when(g.announced_at))}` : "Not emailed yet"} · ${g.reminded_at ? `reminder sent ${esc(when(g.reminded_at))}` : "reminder goes out about a day before the cutoff"}</p>` : ""}
 ${g.note ? `<div class="gbnote"><small>Your note to partners</small><p>${esc(g.note)}</p></div>` : ""}
 ${open ? `<button class="btn primary wide gbplace" type="button" data-gsubmit${nOrders ? "" : " disabled"}><span>Place the order</span><small>${nOrders} order${nOrders === 1 ? "" : "s"} · ${money(tSales)}</small></button><p class="gbmeta center">${past ? "The cutoff has passed." : "Closes changes now, even before the cutoff."} Partners get their payment email.</p>` : ""}
-${g.status === "submitted" ? `${board.po ? `<button type="button" class="gcard" data-popen="${esc(board.po.id)}" style="text-align:left;width:100%;color:inherit;font:inherit"><div><span class="kick">Group buy PO</span><b>${esc(board.po.po_number)} · ${esc(board.po.vendor_name || "Supplier not set")}</b><small>${poKits(board.po)} items · ${money(poTotal(board.po))}${poTracks(board.po).length ? ` · tracking ${esc(T ? T.label(poTracks(board.po)) : board.po.tracking)}` : ""}</small></div>${poChip(board.po)}</button>${poTracks(board.po).length ? T.linksHtml(poTracks(board.po), { label: "PO tracking", box: poTracks(board.po).length > 1 }) : ""}` : `<button class="btn ghost wide" type="button" data-gsavepo>Save the group buy PO</button>`}
-<form class="gbtrack" data-gtrack><h3>Shipment tracking <span>partners see this on their group order</span></h3>
-${T ? T.editorHtml(tracksOf(g).length ? tracksOf(g) : poTracks(board.po || {})) : `<div class="gbtrow"><select name="c" aria-label="Carrier">${[["", "Carrier: auto"], ["USPS", "USPS"], ["UPS", "UPS"], ["FedEx", "FedEx"], ["DHL", "DHL"], ["Other", "Other / international"]].map(([v, l]) => `<option value="${v}"${(g.tracking_carrier || "") === v ? " selected" : ""}>${l}</option>`).join("")}</select>
-<input name="n" value="${esc(g.tracking_number || board.po?.tracking || "")}" placeholder="Tracking number" autocomplete="off" spellcheck="false" aria-label="Tracking number"></div>`}
+${g.status === "submitted" ? `${!groupPos().length && !storePos().length ? `<button class="btn ghost wide" type="button" data-gsavepo>Save the group buy PO</button>` : ""}
+<form class="gbtrack" data-gtrack><h3>Shipment tracking <span>partners see this on their group order · tracked on 17Track</span></h3>
+${linkedPoCount() > 1 ? `<p class="muted small" style="margin:0">Each linked PO keeps its own tracking. Saving here updates the group shipment partners see, and does not change the other POs.</p>` : ""}
+${T ? T.editorHtml(tracksOf(g).length ? tracksOf(g) : (linkedPoCount() === 1 ? poTracks(groupPos()[0] || storePos()[0] || {}) : [])) : `<div class="gbtrow"><select name="c" aria-label="Carrier">${[["", "Carrier: auto"], ["USPS", "USPS"], ["UPS", "UPS"], ["FedEx", "FedEx"], ["DHL", "DHL"], ["Other", "Other / international"]].map(([v, l]) => `<option value="${v}"${(g.tracking_carrier || "") === v ? " selected" : ""}>${l}</option>`).join("")}</select>
+<input name="n" value="${esc(g.tracking_number || (linkedPoCount() === 1 ? (board.po?.tracking || storePos()[0]?.tracking_number || "") : ""))}" placeholder="Tracking number" autocomplete="off" spellcheck="false" aria-label="Tracking number"></div>`}
 <input name="note" value="${esc(g.tracking_note || "")}" placeholder="Note for partners (optional), e.g. arriving Friday, ships out Monday" aria-label="Tracking note">
 <label class="toggle small"><input type="checkbox" name="mail"${g.tracking_emailed_at ? "" : " checked"}> Email it to everyone in this group order${g.tracking_emailed_at ? ` <span class="muted">(last sent ${esc(new Date(g.tracking_emailed_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }))})</span>` : ""}</label>
-<div class="gbtrow"><button class="btn primary sm" type="submit">Save tracking</button>${tracksOf(g).length ? `<button class="btn ghost sm" type="button" data-gtshare>Share / copy</button>${tracksOf(g).length === 1 ? `<a class="btn ghost sm" href="${esc((T || PST).trackLink(tracksOf(g)[0].n, tracksOf(g)[0].c))}" target="_blank" rel="noopener">Open tracking</a>` : ""}` : ""}</div>
-${tracksOf(g).length > 1 && T ? T.linksHtml(tracksOf(g), { label: "Group shipment", box: true }) : ""}
+<div class="gbtrow"><button class="btn primary sm" type="submit">Save tracking</button>${tracksOf(g).length ? `<button class="btn ghost sm" type="button" data-gtshare>Share / copy</button>${tracksOf(g).length === 1 ? `<a class="btn ghost sm" href="${esc(T ? T.track17(tracksOf(g)[0].n) : `https://t.17track.net/en#nums=${encodeURIComponent(tracksOf(g)[0].n)}`)}" target="_blank" rel="noopener">Open 17Track</a>` : ""}` : ""}</div>
+${tracksOf(g).length && T ? T.linksHtml(tracksOf(g), { label: "Group shipment", box: tracksOf(g).length > 1, via: "17track" }) : ""}
 ${g.tracking_updated_at ? `<p class="gbmeta">Updated ${esc(new Date(g.tracking_updated_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</p>` : ""}</form>
 <button class="gtext" type="button" data-gplaced style="margin:4px 0 0">Resend payment emails</button>` : ""}
 <section class="gbsec"><h3>Partners <span>${inRows.length} in${outRows.length ? ` · ${outRows.length} not yet` : ""}</span></h3>${inRows.map(partnerRow).join("")}${outRows.length ? `<details class="gbmore"${inRows.length ? "" : " open"}><summary>${outRows.length} not in yet</summary>${outRows.map(partnerRow).join("")}</details>` : ""}${rows.length ? "" : `<p class="gbempty">No active Runners or Vendors yet.</p>`}</section>
-<section class="gbsec"><h3>Linked orders <span>${lk.length ? `${lk.length} · ${money(lkSales)}` : "none"}</span></h3>${lk.map(o => `<div class="gbrow"><span class="gbav">#</span><span class="gbmain"><b>${esc(o.order_number || "Order")}</b> <span class="gbtier">${esc(o.shipping_name || o.customer_email || "")}</span><small>${o.lines.map(l => `${l.qty} × ${esc(l.pr.name)} ${esc(l.pr.amount)}`).join(", ")}</small><small>${paidTxt(o)}${g.status !== "cancelled" ? ` <button class="gtext sm" type="button" data-gunlink="${esc(o.id)}">Unlink</button>` : ""}</small></span><span class="gbend"><b>${money(o.total)}</b></span></div>`).join("")}${g.status !== "cancelled" ? `<button class="gbadd" type="button" data-glink>+ Link an order a partner already placed</button>` : ""}</section>
+<section class="gbsec"><h3>Linked orders <span>${lk.length ? `${lk.length} · ${money(lkSales)}` : "none"}</span></h3>${lk.map(o => `<div class="gbrow"><span class="gbav">#</span><span class="gbmain"><b>${esc(o.order_number || "Order")}</b> <span class="gbtier">${esc(o.shipping_name || o.customer_email || "")}</span><small>${o.lines.map(l => `${l.qty} × ${esc(l.pr.name)} ${esc(l.pr.amount)}`).join(", ")}</small><small>${paidTxt(o)}${g.status !== "cancelled" ? ` <button class="gtext sm" type="button" data-gunlink="${esc(o.id)}">Unlink</button>` : ""}</small></span><span class="gbend"><b>${money(o.total)}</b></span></div>`).join("")}${g.status !== "cancelled" ? `<button class="gbadd" type="button" data-glink>+ Link an order a partner already placed</button><button class="gbadd" type="button" data-gpolink>+ Link a PO</button>` : ""}</section>
+<section class="gbsec"><h3>Linked POs <span>${linkedPoCount() ? `${linkedPoCount()} · each keeps its own tracking` : "none"}</span></h3>${groupPos().map(po => { const tr = poTracks(po); return `<div class="gpoitem"><button type="button" class="gcard" data-popen="${esc(po.id)}" style="text-align:left;width:100%;color:inherit;font:inherit"><div><span class="kick">Group buy PO</span><b>${esc(po.po_number)} · ${esc(po.vendor_name || "Supplier not set")}</b><small>${poKits(po)} items · ${money(poTotal(po))}${tr.length ? ` · ${esc(T ? T.label(tr) : po.tracking)}` : " · no tracking yet"}</small></div>${poChip(po)}</button>${tr.length && T ? T.linksHtml(tr, { label: po.po_number, box: tr.length > 1, via: "17track" }) : ""}${g.status !== "cancelled" ? `<button class="gtext sm" type="button" data-gpounlink="${esc(po.id)}">Unlink this PO</button>` : ""}</div>`; }).join("")}${storePos().map(po => { const tr = poTracks(po); return `<div class="gpoitem"><div class="gcard" style="text-align:left;width:100%"><div><span class="kick">Store PO</span><b>${esc(po.po_number)} · ${esc(po.vendor_name || "Supplier not set")}</b><small>${po.lines} line${po.lines === 1 ? "" : "s"} · ${po.qty} vials${tr.length ? ` · ${esc(T ? T.label(tr) : po.tracking_number)}` : " · no tracking yet"}</small></div></div>${tr.length && T ? T.linksHtml(tr, { label: po.po_number, box: tr.length > 1, via: "17track" }) : ""}${g.status !== "cancelled" ? `<button class="gtext sm" type="button" data-gstoreunlink="${esc(po.po_number)}">Unlink this PO</button>` : ""}</div>`; }).join("")}${!linkedPoCount() ? `<p class="gbempty">No POs linked yet. Link a group buy PO or a store PO; each one keeps its own tracking.</p>` : ""}${g.status !== "cancelled" ? `<button class="gbadd" type="button" data-gpolink>+ Link a PO</button>${g.status === "submitted" ? `<button class="gbadd" type="button" data-gsavepo>+ Save another group buy PO</button>` : ""}` : ""}</section>
 <section class="gbsec"><h3>By product <span>${tKits} kit${tKits === 1 ? "" : "s"}</span></h3>${prods.length ? `<label class="gbsel"><small>Supplier for the combined PO</small><select data-gvendor><option value="">Choose a supplier</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === g.supplier_vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>
 ${prods.map(x => { const c = board.costs[String(x.sku).toUpperCase()]; return `<div class="gbrow"><span class="gbmain"><b>${esc(x.name)} ${esc(x.amount)}</b><small>${esc(x.sku || "no SKU")}${g.supplier_vendor_id ? c != null ? ` · ${money(c)}/${packOf(x) <= 1 ? "ea" : "kit"}` : ` · <span class="short">not on this supplier's list</span>` : ""}</small></span><span class="gbend"><b>${units(x, x.kits)}</b></span></div>`; }).join("")}
 ${g.supplier_vendor_id ? `<div class="gbsum"><div><span>Supplier cost${costKnown ? "" : " (known items)"}</span><b>${money(cost)}</b></div><div><span>Partner total</span><b>${money(tSales)}</b></div>${costKnown ? `<div class="tot"><span>Margin</span><b>${money(tSales - cost)}</b></div>` : ""}</div>${missing.length ? `<p class="gbmeta">Not on this supplier's list: ${missing.map(x => esc(x.sku || x.name)).join(", ")}</p>` : ""}${g.status === "open" ? `<button class="btn ghost wide" type="button" data-gpo>Print a draft supplier PO</button><p class="gbmeta center">The final PO saves to Group POs when you place the order.</p>` : ""}` : ""}` : `<p class="gbempty">Nothing added yet.</p>`}</section>
@@ -226,8 +244,9 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     let no = base, i = 2; while ((taken || []).some(x => x.po_number === no)) no = `${base}-${i++}`;
     const lines = byProduct().map(x => ({ sku: x.sku, name: x.name, amount: x.amount, pack: x.pack, kits: x.kits, kit_cost: board.costs[String(x.sku).toUpperCase()] ?? null }));
     const u = await P.getUser().catch(() => null);
-    const { data, error } = await db().from("ppu_group_pos").insert({ group_id: g.id, po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, ordered_at: new Date().toLocaleDateString("en-CA", { timeZone: TZ }), created_by: u?.id || null }).select("*").single();
-    if (error) throw error; return data;
+    const first = !linkedPoCount(), inherit = first ? poStore(tracksOf(g)) : { tracking: null, carrier: null };
+    const { data, error } = await db().from("ppu_group_pos").insert({ group_id: g.id, po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, tracking: inherit.tracking, carrier: inherit.carrier, ordered_at: new Date().toLocaleDateString("en-CA", { timeZone: TZ }), created_by: u?.id || null }).select("*").single();
+    if (error) throw new Error(missingMulti(error) ? "This group order can keep more than one PO after server/sql/99aa_group_multi_pos.sql is run in Supabase." : error.message); return data;
   }
   function printSavedPO(po, pdf) {
     if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
@@ -242,7 +261,7 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     if (r.error) { el.innerHTML = `<p class="notice err">${esc(r.error.message)}</p>`; return; }
     pos = r.data || []; vendors = v.data || vendors;
     el.innerHTML = `<p class="muted small">Supplier POs for group buys. Kept apart from your store POs, so they never change your stock, reorder suggestions or costs. One is saved each time you place a group order.</p>
-${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); return `<div class="gpoitem"><button type="button" class="gcard${po.status === "arrived" ? " placed" : po.status === "cancelled" ? " closed" : ""}" data-popen="${esc(po.id)}" style="text-align:left;width:100%;color:inherit;font:inherit"><div><span class="kick">${esc(dDay(po.ordered_at))}</span><b>${esc(po.po_number)} · ${esc(po.vendor_name || "Supplier not set")}</b><small>${poKits(po)} items · ${money(poTotal(po))}${tr.length ? ` · ${esc(T ? T.label(tr) : po.tracking)}` : ""}</small></div>${poChip(po)}</button>${tr.length && T ? T.linksHtml(tr, { label: "PO tracking", box: tr.length > 1 }) : ""}</div>`; }).join("")}</div>` : `<div class="nalbox"><p class="muted small" style="margin:0">No group buy POs yet. Place a group order and its PO lands here.</p></div>`}`;
+${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); return `<div class="gpoitem"><button type="button" class="gcard${po.status === "arrived" ? " placed" : po.status === "cancelled" ? " closed" : ""}" data-popen="${esc(po.id)}" style="text-align:left;width:100%;color:inherit;font:inherit"><div><span class="kick">${esc(dDay(po.ordered_at))}</span><b>${esc(po.po_number)} · ${esc(po.vendor_name || "Supplier not set")}</b><small>${poKits(po)} items · ${money(poTotal(po))}${tr.length ? ` · ${esc(T ? T.label(tr) : po.tracking)}` : ""}</small></div>${poChip(po)}</button>${tr.length && T ? T.linksHtml(tr, { label: "PO tracking", box: tr.length > 1, via: "17track" }) : ""}</div>`; }).join("")}</div>` : `<div class="nalbox"><p class="muted small" style="margin:0">No group buy POs yet. Place a group order and its PO lands here.</p></div>`}`;
     if (!el.dataset.pobound) { el.dataset.pobound = "1"; el.addEventListener("click", e => { const o = e.target.closest("[data-popen]"); if (o) openPO(o.dataset.popen); }); }
   }
   async function openPO(id) {
@@ -252,8 +271,8 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     const w = P.sheet(`<form class="pmform" data-poform novalidate><h2 class="serif">${esc(po.po_number)} ${poChip(po)}</h2><p class="muted small">Group buy PO · ordered ${esc(dDay(po.ordered_at))}${po.shipped_at ? ` · shipped ${esc(P.fmtDate(po.shipped_at))}` : ""}${po.arrived_at ? ` · arrived ${esc(P.fmtDate(po.arrived_at))}` : ""}</p>
 <label>Supplier<select name="vendor"><option value="">Not set</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === po.vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>
 <div class="gob" data-polines></div>
-<div class="pm2"><label>Shipping &amp; fees ($)<input name="shipping" type="number" min="0" step="0.01" inputmode="decimal" value="${Number(po.shipping || 0) ? Number(po.shipping).toFixed(2) : ""}"></label><label>Carrier<input name="carrier" maxlength="40" value="${esc(po.carrier || "")}" placeholder="e.g. DHL"></label></div>
-<div class="gbtrack"><h3>Tracking numbers</h3>${T ? T.editorHtml(poTracks(po)) : `<label>Tracking number<input name="tracking" value="${esc(po.tracking || "")}" autocapitalize="characters"></label>`}${T && poTracks(po).length ? T.linksHtml(poTracks(po), { label: "PO tracking", box: poTracks(po).length > 1 }) : ""}</div>
+<div class="pm2"><label>Shipping &amp; fees ($)<input name="shipping" type="number" min="0" step="0.01" inputmode="decimal" value="${Number(po.shipping || 0) ? Number(po.shipping).toFixed(2) : ""}"></label></div>
+<div class="gbtrack"><h3>Tracking numbers <span>this PO only</span></h3>${T ? T.editorHtml(poTracks(po)) : `<label>Tracking number<input name="tracking" value="${esc(po.tracking || "")}" autocapitalize="characters"></label>`}${T && poTracks(po).length ? T.linksHtml(poTracks(po), { label: "PO tracking", box: poTracks(po).length > 1, via: "17track" }) : ""}</div>
 <label>Notes<textarea name="notes" rows="2" maxlength="500">${esc(po.notes || "")}</textarea></label>
 <div class="pinvb" style="flex-wrap:wrap;margin:10px 0">${po.status === "ordered" ? `<button class="btn ghost sm" type="button" data-post="shipped">Mark shipped</button>` : ""}${["ordered", "shipped"].includes(po.status) ? `<button class="btn ghost sm" type="button" data-post="arrived">Mark arrived</button>` : ""}${po.status !== "cancelled" && po.status !== "arrived" ? `<button class="btn ghost sm" type="button" data-post="cancelled" style="color:var(--bad)">Cancel PO</button>` : `<button class="btn ghost sm" type="button" data-post="ordered">Reopen</button>`}</div>
 <button class="btn primary wide" type="submit">Save</button><button class="btn ghost wide" type="button" data-popdf style="margin-top:8px">Download PDF</button><button class="btn ghost wide" type="button" data-poprint style="margin-top:8px">Print PO</button>${po.group_id ? `<button class="btn ghost wide" type="button" data-pogroup style="margin-top:8px">Open the group order</button>` : ""}<p class="status" data-post2 role="status"></p></form>`, { label: po.po_number });
@@ -263,9 +282,18 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     drawLines();
     f.addEventListener("input", e => { const c = e.target.closest("[data-pocost]"); if (c) { const v = c.value === "" ? null : Math.round(Number(c.value) * 100) / 100; lines[Number(c.dataset.pocost)].kit_cost = v; } if (c || e.target.name === "shipping") { const pos2 = e.target.selectionStart; const name = e.target.name, idx = c?.dataset.pocost; drawLines(); const back = idx != null ? $(`[data-pocost="${idx}"]`, w) : f[name]; back?.focus(); try { back?.setSelectionRange(pos2, pos2); } catch {} } });
     f.vendor.addEventListener("change", async () => { const c = await costsFor(f.vendor.value, lines.map(l => l.sku).filter(Boolean)); lines = lines.map(l => ({ ...l, kit_cost: c[String(l.sku).toUpperCase()] ?? null })); drawLines(); st.textContent = f.vendor.value ? "Costs filled from this supplier's price list. Save to keep them." : ""; st.className = "status"; });
-    const row = () => { const v = vendors.find(x => x.id === f.vendor.value), packed = T ? T.pack(T.read(w)) : { packed: f.tracking?.value.trim() || null, carrier: f.carrier.value.trim() || null }; return { vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, shipping: Math.round(Number(f.shipping.value || 0) * 100) / 100, carrier: packed.carrier || f.carrier.value.trim() || null, tracking: packed.packed || null, notes: f.notes.value.trim() || null, updated_at: new Date().toISOString() }; };
+    const row = () => { const v = vendors.find(x => x.id === f.vendor.value), packed = T ? T.store(T.read(w)) : { tracking: f.tracking?.value.trim() || null, carrier: null }; return { vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, shipping: Math.round(Number(f.shipping.value || 0) * 100) / 100, carrier: packed.carrier, tracking: packed.tracking, notes: f.notes.value.trim() || null, updated_at: new Date().toISOString() }; };
     const save = async extra => { const { data, error } = await db().from("ppu_group_pos").update({ ...row(), ...extra }).eq("id", po.id).select("*").single(); if (error) throw error; return data; };
-    f.addEventListener("submit", async e => { e.preventDefault(); try { if (T && T.read(w).some(x => !T.valid(x.n))) throw new Error("That tracking number doesn't look right."); await save({}); P.toast("PO saved"); P.closeSheet(); refreshPO(); } catch (err) { st.textContent = err.message; st.className = "status bad"; } });
+    const syncGroupFromPO = async saved => {
+      if (!po.group_id) return;
+      const others = await db().from("ppu_group_pos").select("id").eq("group_id", po.group_id);
+      const store = await db().from("ppu_group_store_pos").select("po_number").eq("group_id", po.group_id);
+      const n = (others.data || []).length + (store.error ? 0 : (store.data || []).length);
+      if (n !== 1) return; // several POs: leave the group shipment and the other POs alone
+      const packed = T ? T.store(T.fromPO(saved)) : { number: saved.tracking || null, carrier: saved.carrier || null };
+      await db().from("ppu_group_orders").update({ tracking_number: packed.number ?? packed.tracking ?? null, tracking_carrier: packed.carrier, tracking_updated_at: new Date().toISOString(), updated_at: new Date().toISOString() }).eq("id", po.group_id);
+    };
+    f.addEventListener("submit", async e => { e.preventDefault(); try { if (T && T.read(w).some(x => !T.valid(x.n))) throw new Error("That tracking number doesn't look right."); const saved = await save({}); await syncGroupFromPO(saved); P.toast("PO saved"); P.closeSheet(); refreshPO(); } catch (err) { st.textContent = err.message; st.className = "status bad"; } });
     w.addEventListener("click", async e => {
       const s2 = e.target.closest("[data-post]"); if (s2) { const to = s2.dataset.post; if (to === "cancelled" && !confirm(`Cancel ${po.po_number}?`)) return; s2.disabled = true;
         try { await save({ status: to, ...(to === "shipped" ? { shipped_at: new Date().toISOString() } : {}), ...(to === "arrived" ? { arrived_at: new Date().toISOString() } : {}), ...(to === "ordered" ? { arrived_at: null } : {}) }); P.toast(`${po.po_number}: ${PO_ST[to][0]}`); P.closeSheet(); refreshPO(); } catch (err) { st.textContent = err.message; st.className = "status bad"; s2.disabled = false; } return; }
@@ -274,7 +302,37 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
       if (e.target.closest("[data-pogroup]")) { P.closeSheet(); if (host && document.body.contains(host)) { await loadList().catch(() => {}); openBoard(po.group_id); } else P.toast("Open Partner program → Group orders to see it."); }
     });
   }
-  function refreshPO() { if (poHost && document.body.contains(poHost)) poPane(poHost); if (board?.po && host && document.body.contains(host)) openBoard(board.g.id); }
+  function refreshPO() { if (poHost && document.body.contains(poHost)) poPane(poHost); if (board?.g && host && document.body.contains(host)) openBoard(board.g.id); }
+  async function linkPOSheet() {
+    const g = board.g;
+    const [gb, storeTaken, storeRows] = await Promise.all([
+      db().from("ppu_group_pos").select("id,po_number,vendor_name,group_id,tracking,carrier,status,ordered_at").is("group_id", null).order("created_at", { ascending: false }).limit(40),
+      db().from("ppu_group_store_pos").select("po_number"),
+      db().from("incoming_inventory").select("po_number,vendor_name,supplier_name,ordered_at,status,tracking_number").order("ordered_at", { ascending: false }).limit(200)
+    ]);
+    const takenStore = new Set((storeTaken.data || []).map(x => x.po_number));
+    const seen = new Set(), stores = [];
+    (storeRows.data || []).forEach(r => { const n = r.po_number; if (!n || seen.has(n) || takenStore.has(n)) return; seen.add(n); stores.push(r); });
+    const freeGb = gb.data || [];
+    const w = P.sheet(`<div class="gob"><h2 class="serif">Link a PO</h2><p class="muted small">Each PO stays its own order with its own tracking. Linking it here shows it on ${esc(gName(g))} without combining shipments.</p>
+${g.status === "submitted" ? `<button class="btn ghost wide" type="button" data-gsavepo style="margin:8px 0">Save another group buy PO</button>` : ""}
+<h3 class="kick">Unlinked group buy POs</h3>
+${freeGb.map(po => `<button type="button" class="r" data-gpopick="${esc(po.id)}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;font:inherit;text-align:left;cursor:pointer"><span><b>${esc(po.po_number)}</b> · ${esc(po.vendor_name || "Supplier not set")}<small>${esc(dDay(po.ordered_at))}${po.tracking ? ` · ${esc(trackLabel(po.tracking, po.carrier))}` : ""}</small></span></button>`).join("") || `<p class="muted small">No unlinked group buy POs.</p>`}
+<h3 class="kick">Store POs</h3>
+${storeTaken.error ? `<p class="muted small">Store POs can be linked after server/sql/99aa_group_multi_pos.sql is run in Supabase.</p>` : stores.slice(0, 40).map(po => `<button type="button" class="r" data-gstorepick="${esc(po.po_number)}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;font:inherit;text-align:left;cursor:pointer"><span><b>${esc(po.po_number)}</b> · ${esc(po.vendor_name || po.supplier_name || "Supplier not set")}<small>${esc(P.fmtDate(po.ordered_at))}${po.tracking_number ? ` · ${esc(trackLabel(po.tracking_number))}` : ""}</small></span></button>`).join("") || `<p class="muted small">No free store POs in the latest incoming list.</p>`}</div>`, { label: "Link a PO" });
+    w.addEventListener("click", async e => {
+      if (e.target.closest("[data-gsavepo]")) { P.closeSheet(); try { const po = await savePO(g); P.toast(`Saved ${po.po_number}`); openBoard(g.id); } catch (err) { P.toast(err.message); } return; }
+      const gbPick = e.target.closest("[data-gpopick]");
+      if (gbPick) { gbPick.disabled = true; const { error } = await db().from("ppu_group_pos").update({ group_id: g.id, updated_at: new Date().toISOString() }).eq("id", gbPick.dataset.gpopick).is("group_id", null);
+        if (error) { gbPick.disabled = false; return P.toast(missingMulti(error) ? "Run server/sql/99aa_group_multi_pos.sql in Supabase to link more than one PO." : error.message); }
+        P.closeSheet(); P.toast("PO linked"); openBoard(g.id); return; }
+      const stPick = e.target.closest("[data-gstorepick]");
+      if (stPick) { stPick.disabled = true; const u = await P.getUser().catch(() => null);
+        const { error } = await db().from("ppu_group_store_pos").insert({ group_id: g.id, po_number: stPick.dataset.gstorepick, linked_by: u?.id || null });
+        if (error) { stPick.disabled = false; return P.toast(/does not exist|schema cache|ppu_group_store_pos/i.test(error.message) ? "Run server/sql/99aa_group_multi_pos.sql in Supabase to link store POs." : /duplicate|unique/i.test(error.message) ? "That PO is already linked to a group order." : error.message); }
+        P.closeSheet(); P.toast("PO linked"); openBoard(g.id); }
+    });
+  }
 
   async function onClick(e) {
     const t = e.target, b = sel => t.closest(sel);
@@ -292,7 +350,10 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     if (b("[data-gtshare]")) return shareTrack(g);
     if (b("[data-gpo]")) return printPO();
     if (b("[data-glink]")) return linkSheet();
+    if (b("[data-gpolink]")) return linkPOSheet();
     if (b("[data-gunlink]")) return busy(b("[data-gunlink]"), async () => { if (!confirm("Unlink this order from the group order? The order itself isn't changed.")) return; const { error } = await db().from("ppu_group_linked").delete().eq("group_id", g.id).eq("order_id", b("[data-gunlink]").dataset.gunlink); if (error) throw error; P.toast("Unlinked"); openBoard(g.id); });
+    if (b("[data-gpounlink]")) return busy(b("[data-gpounlink]"), async () => { if (!confirm("Unlink this PO from the group order? The PO itself isn't deleted, and its tracking stays on the PO.")) return; const { error } = await db().from("ppu_group_pos").update({ group_id: null, updated_at: new Date().toISOString() }).eq("id", b("[data-gpounlink]").dataset.gpounlink); if (error) throw error; P.toast("PO unlinked"); openBoard(g.id); });
+    if (b("[data-gstoreunlink]")) return busy(b("[data-gstoreunlink]"), async () => { if (!confirm("Unlink this store PO from the group order? The PO itself isn't changed.")) return; const { error } = await db().from("ppu_group_store_pos").delete().eq("group_id", g.id).eq("po_number", b("[data-gstoreunlink]").dataset.gstoreunlink); if (error) throw error; P.toast("PO unlinked"); openBoard(g.id); });
     if (b("[data-gsavepo]")) return busy(b("[data-gsavepo]"), async () => { const po = await savePO(g); P.toast(`Saved ${po.po_number}`); openBoard(g.id); });
     if (b("[data-gcancel]")) return busy(b("[data-gcancel]"), async () => { if (!confirm("Cancel this group order? Partners won't be able to add to it. Nobody is emailed.")) return; const { error } = await db().from("ppu_group_orders").update({ status: "cancelled", updated_at: new Date().toISOString() }).eq("id", g.id); if (error) throw error; P.toast("Cancelled"); await loadList(); openBoard(g.id); });
     if (b("[data-gsubmit]")) return busy(b("[data-gsubmit]"), async () => {
@@ -316,18 +377,29 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     const f = e.target.closest("[data-gtrack]"); if (!f || !board) return; e.preventDefault();
     const list = T ? T.read(f) : [{ c: f.c?.value || "", n: (f.n?.value || "").trim().replace(/\s+/g, "") }].filter(x => x.n);
     if (list.some(x => !(T ? T.valid(x.n) : /^[A-Za-z0-9-]{6,40}$/.test(x.n)))) return P.toast("That tracking number doesn't look right.");
-    const packed = T ? T.pack(list) : { number: list[0]?.n || null, carrier: list[0]?.c || null, packed: list[0]?.n || null };
+    const packed = T ? T.store(list) : { number: list[0]?.n || null, carrier: list[0]?.c || null, tracking: list[0]?.n || null };
     const patch = { tracking_number: packed.number, tracking_carrier: packed.carrier, tracking_note: f.note.value.trim() || null, tracking_updated_at: new Date().toISOString(), updated_at: new Date().toISOString() };
     const { error } = await db().from("ppu_group_orders").update(patch).eq("id", board.g.id);
     if (error) return P.toast(error.message);
-    if (board.po) { const poPatch = { tracking: packed.packed, carrier: packed.carrier || board.po.carrier || null, updated_at: new Date().toISOString() }; await db().from("ppu_group_pos").update(poPatch).eq("id", board.po.id).then(() => { board.po.tracking = packed.packed; if (packed.carrier) board.po.carrier = packed.carrier; }, () => {}); }
+    if (syncsTogether() && groupPos()[0]) {
+      const po = groupPos()[0], poPatch = { tracking: packed.tracking, carrier: packed.carrier, updated_at: new Date().toISOString() };
+      const up = await db().from("ppu_group_pos").update(poPatch).eq("id", po.id);
+      if (up.error) P.toast(`Group tracking saved, but the PO didn't update: ${up.error.message}`);
+      else { po.tracking = packed.tracking; po.carrier = packed.carrier; if (board.po?.id === po.id) { board.po.tracking = packed.tracking; board.po.carrier = packed.carrier; } }
+    } else if (syncsTogether() && storePos()[0]) {
+      const po = storePos()[0];
+      const up = await db().from("incoming_inventory").update({ tracking_number: packed.tracking, updated_at: new Date().toISOString() }).eq("po_number", po.po_number);
+      if (up.error) P.toast(`Group tracking saved, but the store PO didn't update: ${up.error.message}`);
+      else po.tracking_number = packed.tracking;
+    }
     Object.assign(board.g, patch);
     if (list.length && f.mail.checked) { try { const r = await callMail("tracking", board.g.id), k = r.filter(x => x.ok).length; board.g.tracking_emailed_at = new Date().toISOString(); P.toast(`Tracking saved and emailed to ${k} partner${k === 1 ? "" : "s"}`); } catch (err) { P.toast(`Saved, but the emails didn't go: ${err.message}`); } }
     else P.toast(list.length ? "Tracking saved. Partners see it on their partner page." : "Tracking removed");
     drawBoard();
   }
   // one message with the tracking link, for WhatsApp / text / the group chat
-  const trackMsg = g => { const list = tracksOf(g), body = T ? T.shareLines(list, PST.trackLink) : `${g.tracking_carrier && g.tracking_carrier !== "Other" ? g.tracking_carrier + " " : ""}tracking: ${g.tracking_number}\n${PST.trackLink(g.tracking_number, g.tracking_carrier)}`;
+  const trackMsg = g => { const list = tracksOf(g), link17 = n => T ? T.track17(n) : `https://t.17track.net/en#nums=${encodeURIComponent(n)}`;
+    const body = T ? T.shareLines(list, n => link17(n)) : `${g.tracking_carrier && g.tracking_carrier !== "Other" ? g.tracking_carrier + " " : ""}tracking: ${g.tracking_number}\n${link17(g.tracking_number)}`;
     return `${g.title || "Group order"} (${new Date(`${g.order_date}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}) shipped!\n${body}${g.tracking_note ? `\n${g.tracking_note}` : ""}\nIt's on your partner page too: https://www.patriotpeptides-usa.com/vendor.html`; };
   async function shareTrack(g) {
     const text = trackMsg(g);

@@ -83,4 +83,61 @@ ok("validation matches the existing 6-40 tracking rule", () => {
   assert.ok(!T.valid("bad number!"));
 });
 
+ok("clearing every row stores null, not a leftover packed value", () => {
+  const stored = T.store([]);
+  assert.strictEqual(stored.tracking, null);
+  assert.strictEqual(stored.carrier, null);
+  assert.strictEqual(T.pack([{ c: "UPS", n: "" }]).packed, null);
+});
+
+ok("one linked PO still syncs together; two stay independent", () => {
+  assert.strictEqual(T.syncsTogether([{ id: 1 }], []), true);
+  assert.strictEqual(T.syncsTogether([{ id: 1 }], [{ po_number: "PP-PO1" }]), false);
+  assert.strictEqual(T.syncsTogether([{ id: 1 }, { id: 2 }], []), false);
+});
+
+ok("17Track links for a single group tracking number", () => {
+  assert.strictEqual(T.track17("9400111899223197428490"), "https://t.17track.net/en#nums=9400111899223197428490");
+  const html = T.linksHtml([{ c: "USPS", n: "9400111899223197428490" }], { label: "Group shipment", via: "17track" });
+  assert.ok(html.includes("https://t.17track.net/en#nums=9400111899223197428490"));
+  assert.ok(!html.includes("tools.usps.com"));
+});
+
+ok("17Track links for every box plus a track-all URL", () => {
+  const list = [{ c: "USPS", n: "9400111899223197428490" }, { c: "UPS", n: "1Z999AA10123456784" }];
+  const html = T.linksHtml(list, { label: "Group shipment", box: true, via: "17track" });
+  assert.ok(html.includes("https://t.17track.net/en#nums=9400111899223197428490"));
+  assert.ok(html.includes("https://t.17track.net/en#nums=1Z999AA10123456784"));
+  assert.ok(html.includes("Track all on 17Track"));
+  assert.strictEqual(T.track17All(list), "https://t.17track.net/en#nums=9400111899223197428490,1Z999AA10123456784");
+  const share = T.shareLines(list, n => T.track17(n));
+  assert.ok(share.includes("https://t.17track.net/en#nums=9400111899223197428490"));
+  assert.ok(share.includes("https://t.17track.net/en#nums=1Z999AA10123456784"));
+});
+
+ok("domestic partner-order links still go to the carrier page", () => {
+  assert.ok(T.trackLink("1Z999AA10123456784", "UPS").includes("ups.com/track"));
+});
+
+ok("group mail, partner page, and share text use 17Track", () => {
+  const mail = fs.readFileSync(path.join(root, "server/functions/ppu-group-mail/index.ts"), "utf8");
+  const partner = fs.readFileSync(path.join(root, "js/ppu-partner.js"), "utf8");
+  const owner = fs.readFileSync(path.join(root, "js/ppu-owner-group.js"), "utf8");
+  assert.ok(mail.includes("function track17(") && mail.includes("Track on 17Track"));
+  assert.ok(partner.includes("via: \"17track\"") && partner.includes("track17"));
+  assert.ok(owner.includes("via: \"17track\"") && owner.includes("T.track17"));
+});
+
+ok("inventory editor keeps per-box carriers and admin/CSV show clean tracking", () => {
+  const inv = fs.readFileSync(path.join(root, "inventory.html"), "utf8");
+  const admin = fs.readFileSync(path.join(root, "admin.html"), "utf8");
+  const writer = fs.readFileSync(path.join(root, "report-writer.html"), "utf8");
+  const ops7 = fs.readFileSync(path.join(root, "js/pst-owner-ops7.js"), "utf8");
+  assert.ok(inv.includes("PPUTracks.editorHtml") && inv.includes("askIncomingTracking"));
+  assert.ok(!inv.includes("separate numbers with commas"));
+  assert.ok(admin.includes("PPUTracks.display(incoming.tracking_number)"));
+  assert.ok(writer.includes('field==="tracking_number"&&window.PPUTracks?PPUTracks.display(value)'));
+  assert.ok(ops7.includes("fmt(f, value(r, f))"));
+});
+
 console.log(`\n${n} checks passed`);

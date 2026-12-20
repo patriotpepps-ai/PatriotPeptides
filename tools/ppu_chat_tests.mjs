@@ -131,6 +131,7 @@ const fn = read("server/functions/ppu-chat/index.ts");
 ok("ppu-chat defaults to OpenAI", /CHAT_PROVIDER"\) \|\| "openai"/.test(fn));
 ok("ppu-chat defaults to gpt-6-luna", /gpt-6-luna/.test(fn) && /OPENAI_API_KEY/.test(fn));
 ok("OpenAI payload uses max_completion_tokens", /api\.openai\.com\/v1\/chat\/completions[\s\S]*max_completion_tokens:\s*400/.test(fn) && !/api\.openai\.com\/v1\/chat\/completions[\s\S]*max_tokens:/.test(fn));
+ok("OpenAI payload omits temperature", /api\.openai\.com\/v1\/chat\/completions[\s\S]*JSON\.stringify\(\{ model: MODEL, max_completion_tokens: 400, messages:/.test(fn) && !/api\.openai\.com\/v1\/chat\/completions[\s\S]*temperature/.test(fn));
 ok("Anthropic payload still uses max_tokens", /api\.anthropic\.com\/v1\/messages[\s\S]*max_tokens:\s*400/.test(fn));
 ok("Talk to Jeff alerts use owner push", /ppu-owner-push/.test(fn) && /pst_inbox/.test(fn));
 ok("Talk to Jeff alerts use Resend owner email", /api.resend.com\/emails/.test(fn) && /ADMIN_ALERT_EMAILS/.test(fn));

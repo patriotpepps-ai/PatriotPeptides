@@ -895,6 +895,9 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     <nav aria-label="Account"><b>Account</b><a href="account.html">My account</a><a href="account.html#orders">Track an order</a><a href="saved.html">Saved items</a><a href="rewards.html">Researcher rewards</a><a href="install.html">Get the app</a><a href="account.html#alerts">Notifications</a></nav>
     <nav aria-label="Company"><b>Company</b><a href="about.html">About us</a><a href="https://www.starnstone.com" target="_blank" rel="noopener">Skin care <span aria-hidden="true">↗</span><span class="sr"> (Star N Stone, opens in a new tab)</span></a><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a></nav>
   </div>
+  <div class="socials" aria-label="Follow Patriot Peptides USA" style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:6px 0 16px"><b style="width:100%;text-align:center;font-size:14px;letter-spacing:.08em;text-transform:uppercase">Follow us for drops, restocks &amp; giveaways</b>
+    <a class="btn ghost sm" href="https://www.facebook.com/share/1ESatDqV3b/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H8v3h2.5V21h3z"/></svg> Facebook<span class="sr"> (opens in a new tab)</span></a>
+    <a class="btn ghost sm" href="https://www.instagram.com/inkfreak_69/" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg> Instagram<span class="sr"> (opens in a new tab)</span></a></div>
   <div class="pays" aria-label="Ways to pay">${pay.map(x => `<span>${x}</span>`).join("")}</div>
   <p class="ruof">Research use only <span>·</span> Not for human or veterinary use <span>·</span> Not evaluated by the FDA <span>·</span> ${CFG.minAge}+</p>
   <p class="copy">© ${new Date().getFullYear()} Patriot Peptides USA · Proudly American</p></div></footer>`;
@@ -1279,7 +1282,7 @@ ${prefs ? `<p class="kick" style="margin:22px 0 6px">What you'll hear about</p><
 ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === addedKey ? " new" : ""}">${vial(r.product, 30)}<span><b>${esc(titleParts(r.product).main)}</b><small>${esc(r.product.strength || "")}</small><span class="mbq"><button type="button" data-mbq="${esc(r.key)}" data-d="-1" aria-label="${r.quantity > 1 ? "One fewer" : "Remove"}">−</button><b>${r.quantity}</b><button type="button" data-mbq="${esc(r.key)}" data-d="1" aria-label="One more"${qty(r.product) > 0 && r.quantity >= qty(r.product) ? " disabled" : ""}>+</button><button type="button" class="mbrm" data-mbrm="${esc(r.key)}">Remove</button></span></span><em>${money(unitPrice(r.product) * r.quantity)}</em></div>`).join("")}</div>
 <div class="ship"><div class="shipbar"><i style="width:${pct}%"></i></div><span>${left > 0 ? `${money(left)} away from free shipping` : "You've got free shipping"}</span></div>
 <div class="sum"><div class="r tot"><span>Subtotal</span><b>${money(sub)}</b></div></div>
-<a class="btn primary wide" href="cart.html">Check out</a><button class="btn ghost wide" type="button" data-act="close-sheet" style="margin-top:8px">Keep shopping</button>`
+<a class="btn primary wide" href="cart.html">Check out</a><button class="btn ghost wide" type="button" data-act="close-sheet" style="margin-top:8px">Keep shopping</button><div style="margin-top:14px">${followBlock("Followers hear about restocks and giveaways first.")}</div>`
       : `<p class="muted">Nothing in your bag yet.</p><a class="btn primary wide" href="catalog.html">Browse the collection</a>`}</div>`, { label: "Bag" });
     w.classList.add("side", "bagpop"); // Patriot: red-and-white bag popup so it stands out from the navy site
     // v39: change quantity or remove right from the bag sheet
@@ -1401,7 +1404,33 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     }
     document.addEventListener("DOMContentLoaded", () => setTimeout(show, st.views >= 2 ? 4000 : 20000));
   })();
-  window.PST = { kitCfg, kitRules, kitText, isMerch, merchProducts, allProducts, shipQuote, isWholesale, WS_ZONES, giftLines, flipper, mountFlip, activePromotions, vialCanvas, US_STATES, stateCode, stateSelect, kitInfo, SMS_CONSENT, usPhone, fmtPhone, PREVIEW, lockScroll, CFG, FOCUS, REMIND, $, $$, esc, money, round, params, store, fmtDate, isStandalone, isIOS, client, getUser, getProfile, isAdmin, customerName, firstName,
+  /* Dec 20 2026 (Jeff): one "follow, like & share" block, used on the site and after every order,
+     plus a once-per-visitor invite. Same two links as the footer and the emails. */
+  const SOCIAL = { fb: "https://www.facebook.com/share/1ESatDqV3b/", ig: "https://www.instagram.com/inkfreak_69/" };
+  const FB_ICON = `<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H8v3h2.5V21h3z"/></svg>`;
+  const IG_ICON = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>`;
+  function followBlock(line = "Restocks, new lab reports and giveaways go up there first.") {
+    return `<div class="followblk"><b>Follow, like &amp; share Patriot Peptides USA</b><span>${esc(line)}</span>
+<div class="followbtns"><a class="btn fbbtn" href="${SOCIAL.fb}" target="_blank" rel="noopener">${FB_ICON} Follow on Facebook<span class="sr"> (opens in a new tab)</span></a><a class="btn primary" href="${SOCIAL.ig}" target="_blank" rel="noopener">${IG_ICON} Follow on Instagram<span class="sr"> (opens in a new tab)</span></a></div></div>`;
+  }
+  (function followInvite() {
+    const KEY = "ppu-follow-invite";
+    const seen = () => { try { return Number(localStorage.getItem(KEY) || 0); } catch { return Date.now(); } };
+    const mark = () => { try { localStorage.setItem(KEY, String(Date.now())); } catch {} };
+    document.addEventListener("DOMContentLoaded", () => {
+      if (document.body.dataset.page === "owner" || /owner\.html|admin\.html/.test(location.pathname)) return;
+      if (seen()) return;                       // asked once per device, and never again
+      setTimeout(() => {
+        if ($("#sheet") || $("#gate")) return;  // never over the age gate or an open sheet
+        mark();
+        const el = document.createElement("div"); el.className = "followpop"; el.setAttribute("role", "complementary");
+        el.innerHTML = `<button class="fpx" type="button" aria-label="Close">${icon("x", 16)}</button>${followBlock("Be first to see restocks, lab reports and giveaways.")}`;
+        document.body.appendChild(el); requestAnimationFrame(() => el.classList.add("in"));
+        el.addEventListener("click", e => { if (e.target.closest(".fpx") || e.target.closest("a")) el.remove(); });
+      }, 25000);
+    });
+  })();
+  window.PST = { followBlock, SOCIAL, kitCfg, kitRules, kitText, isMerch, merchProducts, allProducts, shipQuote, isWholesale, WS_ZONES, giftLines, flipper, mountFlip, activePromotions, vialCanvas, US_STATES, stateCode, stateSelect, kitInfo, SMS_CONSENT, usPhone, fmtPhone, PREVIEW, lockScroll, CFG, FOCUS, REMIND, $, $$, esc, money, round, params, store, fmtDate, isStandalone, isIOS, client, getUser, getProfile, isAdmin, customerName, firstName,
     products, groups, cycles, suggestDays, myHistory, myProducts, isDone, handedOff, stageOf, vialLiquid, paidNotice, gIn, gBest, gMin, unitPrice, onSale, qty, stock, focuses, isBlend, titleParts, productUrl, coaHref, vial, cmpProduct,
     readCart, writeCart, addToCart, setQty, count, refreshCount, cartRows, reminders, setReminder,
     photo: () => VIAL_ON, vialStudio, bakeBottle, vialSig, vialColorName, LABEL_COLORS, track, validateDiscount, discountAmount, codeBase, payDiscount, payLabel, OTHER_PAY, isOtherPay, backordersOn, creditBalance, freeVials, choiceRewards, paymentMethods, payCard, submitOrder, venmoLink, openAvailability,

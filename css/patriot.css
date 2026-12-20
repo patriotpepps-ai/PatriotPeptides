@@ -827,3 +827,15 @@ body:not([data-chrome="none"]):has(>main:first-child){padding-top:121px}
 .sister{text-align:center;font-size:12px;letter-spacing:.03em;padding:5px 12px;border-bottom:1px solid var(--line,rgba(255,255,255,.08));background:rgba(255,255,255,.02)}.sister a{color:inherit;opacity:.78;text-decoration:none}.sister a:hover{opacity:1;text-decoration:underline}.sister b{font-weight:600}
 @media print{.sister{display:none}}
 .refbox{margin-top:22px;padding:16px;border:1px solid var(--line2,rgba(255,255,255,.15));border-radius:8px}.refbox h3{margin:0 0 6px}.refcode{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}.refcode b{font-size:1.2rem;letter-spacing:.06em;padding:6px 12px;border:1px dashed var(--gold,#c9a54a);border-radius:6px}
+
+/* Dec 20 2026 (Jeff): follow, like & share block, plus the one-time invite */
+.followblk{display:grid;gap:6px;justify-items:center;text-align:center;padding:18px;border-radius:14px;background:var(--card,#101a33);border:1px solid var(--line,#1e2a47)}
+.followblk b{font-size:1.02rem}
+.followblk span{font-size:.88rem;opacity:.78;max-width:38ch}
+.followbtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.followbtns .btn{display:inline-flex;align-items:center;gap:7px}
+.btn.fbbtn{background:#1877F2;border-color:#1877F2;color:#fff}
+.followpop{position:fixed;left:12px;right:12px;bottom:84px;z-index:70;max-width:420px;margin:0 auto;opacity:0;transform:translateY(12px);transition:opacity .25s,transform .25s;box-shadow:0 10px 30px rgba(0,0,0,.35);border-radius:14px}
+.followpop.in{opacity:1;transform:none}
+.fpx{position:absolute;top:6px;right:8px;z-index:1;background:none;border:0;color:inherit;opacity:.6;padding:6px;cursor:pointer}
+@media(min-width:760px){.followpop{left:auto;right:18px;bottom:76px}}  /* clear of the owner Shop|Owner chip */

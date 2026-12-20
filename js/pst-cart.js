@@ -186,7 +186,8 @@ ${r.due > 0 && !isO ? `<p class="holdnote">${P.icon("clock", 15)} We're holding 
 ${r.backorder?.length ? `<p class="holdnote">${P.icon("box", 15)} ${r.backorder.map(esc).join("<br>")}. Backordered vials go out as soon as they arrive.</p>` : ""}
 <ol class="track"><li class="ok"><b>Order placed</b><span>Just now</span></li><li class="cur"><b>Payment confirmed</b><span>${isO ? "Our team will contact you to arrange payment" : "We match it to your order number"}</span></li><li><b>${r.delivery === "pickup" ? "Ready for pickup" : "Packed"}</b><span>${r.delivery === "pickup" ? "We'll text you where and when" : "Goes out the same night"}</span></li><li><b>${r.delivery === "pickup" ? "Picked up" : "Shipped"}</b><span>${r.delivery === "pickup" ? "" : "Tracking in your account"}</span></li></ol>
 <div data-alertcta></div>
-<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><a class="btn ghost" href="account.html">Track this order</a><a class="btn ghost" href="catalog.html">Keep browsing</a></div></div>`;
+<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><a class="btn ghost" href="account.html">Track this order</a><a class="btn ghost" href="catalog.html">Keep browsing</a></div>
+${P.followBlock("Follow for restocks, lab reports and giveaways. Rate this order when it lands and we'll pack a surprise gift in your next one.")}</div>`;
     if (r.due > 0) P.payCard(r.method, r.due, r.no, r.id).then(h => { const el = $("[data-paycard]"); if (el) el.innerHTML = h; }).catch(() => {});
     const cta = $("[data-alertcta]"), st = await P.pushState().catch(() => "unsupported");
     if (st === "off" || st === "needs-install") {

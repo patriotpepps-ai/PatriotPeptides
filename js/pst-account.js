@@ -120,6 +120,7 @@ ${due.length ? due.map(d => `<div class="dueitem"><div><b>${esc(d.x.product_name
   }
   async function paneRewards(el) {
     el.innerHTML = `<h2 class="serif" style="font-size:2rem">Researcher Rewards</h2><div class="tiles"><div class="tile"><small>Store credit</small><b data-credit>…</b></div><div class="tile"><small>Level</small><b data-tier>…</b></div></div><div data-tierinfo class="muted small"></div><p style="margin-top:16px"><a class="lnk" href="rewards.html">How rewards work →</a></p>
+<div style="margin-top:18px">${P.followBlock("Followers see restocks, lab reports and giveaways first.")}</div>
 <section class="refbox" data-ref><h3 class="serif">Refer a friend</h3><p class="muted small">Loading your code…</p></section>`;
     referral(el.querySelector("[data-ref]"));
     P.creditBalance().then(v => $("[data-credit]").textContent = money(v)).catch(() => $("[data-credit]").textContent = "—");

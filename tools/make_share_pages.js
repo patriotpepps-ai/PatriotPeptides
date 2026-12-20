@@ -25,8 +25,8 @@ const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").re
       const t = P.titleParts(x), main = String(t.main || "");
       const slug = main.toLowerCase().replace(/\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "product";
       const cv = await P.vialCanvas(x, 3);
-      const em = document.createElement("canvas"); em.width = 63; em.height = 144; const eg = em.getContext("2d"); eg.imageSmoothingQuality = "high";
-      const r = Math.min(63 / cv.width, 144 / cv.height), w = cv.width * r, h = cv.height * r; eg.drawImage(cv, (63 - w) / 2, (144 - h) / 2, w, h);
+      const em = document.createElement("canvas"); em.width = 191; em.height = 480; const eg = em.getContext("2d"); eg.imageSmoothingEnabled = true; eg.imageSmoothingQuality = "high";
+      const r = Math.min(191 / cv.width, 480 / cv.height), w = cv.width * r, h = cv.height * r; eg.drawImage(cv, (191 - w) / 2, 480 - h, w, h);
       out.push({ sig: x.product_key + "|" + (x.display_name || "") + "|" + (x.strength || ""), key: x.product_key, slug: `${slug}-${String(x.product_key).toLowerCase()}`, name: main, strength: x.strength || t.sub || "", cat: x.category || "", vial: cv.toDataURL("image/png"), email: em.toDataURL("image/png") });
     }
     return out;

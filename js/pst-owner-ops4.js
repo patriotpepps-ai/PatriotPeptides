@@ -79,6 +79,11 @@ ${last ? `<p class="muted small" style="margin:6px 0 0">Last one went to ${last.
 <label>Feature details<textarea name="feature_body" rows="3" maxlength="3000"></textarea></label>
 <div class="pm2"><label>Button text<input name="button_text" maxlength="60" placeholder="Shop now"></label><label>Button link<input name="button_url" type="url" maxlength="500" placeholder="https://www.patriotpeptides-usa.com/catalog.html"></label></div>
 <label>Picture (up to 5 MB)<input name="img" type="file" accept="image/png,image/jpeg,image/webp,image/gif"></label><p class="muted small" data-bimg></p>
+<div class="pm2"><label>Promo code<input name="promo_code" maxlength="40" placeholder="WELCOME10"></label><label>Promo label<input name="promo_label" maxlength="80"></label></div>
+<label>Promo headline<input name="promo_headline" maxlength="160"></label>
+<label>Promo subtext<input name="promo_subtext" maxlength="600"></label>
+<label class="small" style="display:flex;gap:8px;align-items:center"><input name="show_hero" type="checkbox" checked style="width:18px;height:18px"> Show hero banner</label>
+<label class="small" style="display:flex;gap:8px;align-items:center"><input name="show_vials" type="checkbox" checked style="width:18px;height:18px"> Show six-vial showcase</label>
 <label>Closing note<textarea name="final_note" rows="2" maxlength="1200"></textarea></label></details>
 <p class="kick" style="margin:10px 0 4px">Send to</p><div class="chips" data-bseg>${SEG.map(([k, l]) => `<button type="button" class="chip${k === "all" ? " on" : ""}" data-sg="${k}">${l}</button>`).join("")}</div>
 <input class="psearch" type="search" data-bq placeholder="Search name or email" aria-label="Search recipients"><div class="austools"><span class="muted small" data-bn></span><button type="button" class="linkish" data-bsv>Select shown</button><button type="button" class="linkish" data-bcv>Clear shown</button></div>
@@ -90,7 +95,7 @@ ${last ? `<p class="muted small" style="margin:6px 0 0">Last one went to ${last.
     const inSeg = r => r.dataset.bsg.split(" ").includes(seg), chosen = () => $$(".aurow", list).filter(r => inSeg(r) && r.querySelector("input").checked).map(r => r.querySelector("input").value);
     const count = () => { const all = $$(".aurow", list).filter(inSeg).length, n = chosen().length; f.querySelector("[data-bn]").textContent = `${n} of ${all} will get it`; f.querySelector("[data-bsend]").textContent = n ? `Send to ${n}` : "Send"; return n; };
     const filter = () => { const q = f.querySelector("[data-bq]").value.trim().toLowerCase(); $$(".aurow", list).forEach(r => r.hidden = !inSeg(r) || (!!q && !r.dataset.bk.includes(q))); };
-    const body = prev => { const g = n => String(f[n].value || "").trim(); return { preview_only: prev, recipients: chosen(), subject: g("subject"), category: g("category"), headline: g("headline"), message: g("message"), feature_label: g("feature_label"), feature_title: g("feature_title"), feature_body: g("feature_body"), button_text: g("button_text"), button_url: g("button_url"), final_note: g("final_note"), image_url: imageUrl }; };
+    const body = prev => { const g = n => String(f[n]?.value || "").trim(); return { preview_only: prev, recipients: chosen(), subject: g("subject"), category: g("category"), headline: g("headline"), message: g("message"), feature_label: g("feature_label"), feature_title: g("feature_title"), feature_body: g("feature_body"), button_text: g("button_text"), button_url: g("button_url"), final_note: g("final_note"), image_url: imageUrl, promo_code: g("promo_code"), promo_label: g("promo_label"), promo_headline: g("promo_headline"), promo_subtext: g("promo_subtext"), show_hero: f.show_hero ? f.show_hero.checked : true, show_vials: f.show_vials ? f.show_vials.checked : true }; };
     const check = (d, need) => { if (!d.subject) return "Add a subject."; if (!d.headline) return "Add a headline."; if (!d.message) return "Write the message."; if (need && !d.recipients.length) return "Pick at least one person."; if (!!d.button_text !== !!d.button_url) return "Fill in both the button text and link, or leave both blank."; return ""; };
     const preview = async () => { const d = body(true), m = check(d, false); if (m) { st.textContent = m; return false; } st.textContent = "Building preview…";
       try { const r = await callBlast(d); const fr = f.querySelector("[data-bfr]"); fr.hidden = false; fr.srcdoc = r.preview?.html || ""; st.textContent = "Preview below. This is what each person gets, with their own name."; return true; } catch (e) { st.textContent = e.message; return false; } };
@@ -100,8 +105,8 @@ ${last ? `<p class="muted small" style="margin:6px 0 0">Last one went to ${last.
       const b = e.currentTarget; b.disabled = true; b.textContent = "Writing…"; st.textContent = "";
       try {
         const r = await callRoundup({ action: "draft", discount_id: roundupCfg?.next_discount_id || null }), c = r.content || {};
-        ["subject", "category", "headline", "message", "feature_label", "feature_title", "feature_body", "button_text", "button_url", "final_note"].forEach(k => { if (f[k]) f[k].value = c[k] || ""; });
-        if (c.feature_title || c.feature_body) f.querySelector("details.omore").open = true;
+        ["subject", "category", "headline", "message", "feature_label", "feature_title", "feature_body", "button_text", "button_url", "final_note", "promo_code", "promo_label", "promo_headline", "promo_subtext"].forEach(k => { if (f[k]) f[k].value = c[k] || ""; });
+        if (c.feature_title || c.feature_body || c.promo_code) f.querySelector("details.omore").open = true;
         /* Dec 18 2026 (Jeff): attach the promoted product's picture */
         if (c.image_url) { imageUrl = c.image_url; f.img.value = ""; f.querySelector("[data-bimg]").innerHTML = `Added: picture of ${esc(c.image_alt || "the product")} · <button type="button" class="linkish" data-bix>Remove</button>`; f.querySelector("details.omore").open = true; }
         st.textContent = r.news ? "Filled in from the last 7 days. Change anything you like, then Preview." : "Nothing new in the last 7 days, so this is a general note. Edit it, or pick a discount code above.";

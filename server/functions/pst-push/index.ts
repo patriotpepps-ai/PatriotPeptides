@@ -1,4 +1,5 @@
 // pst-push · Patriot Peptides USA web push (v8, Oct 26 2026: owners hear when an update is published; v7: problem reports alert Mike by push + email; v6: a "Hand Delivered" shipment means delivered). Deploy with verify_jwt = false (it checks callers itself).
+import { brandedShell } from "../_shared/ppu-email.ts";
 //   GET                                   -> { publicKey }   (VAPID keys are created on first use, kept in pst_app_secrets)
 //   POST {subscribe, role, ua} + user JWT -> saves this device (role "owner" only for active admin_users)
 //   POST {unsubscribe}         + user JWT -> removes this device
@@ -233,15 +234,14 @@ async function ticketEvent(kind: string, id: string) {
   if (key && !STAGING) {
     const base = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/$/, ""), shots = Array.from({ length: Number(t.shot_count || 0) }, (_, i) => `${base}/functions/v1/pst-support-shot?t=${t.id}&k=${t.view_key}&i=${i}`);
     const d = (t.diag || {}) as Row;
-    const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#24303b;max-width:620px">
-<p style="margin:0 0 6px;color:#C8102E;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">Patriot Peptides USA · problem report</p>
-<h1 style="margin:0 0 12px;font-family:Georgia,serif;font-weight:500;font-size:24px;color:#12266E">${escH(title)}</h1>
+    const html = brandedShell(`<p style="margin:0 0 6px;color:#C8102E;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase">Patriot Peptides USA · problem report</p>
+<h1 style="margin:0 0 12px;font-family:Georgia,serif;font-weight:500;font-size:28px;color:#12266E">${escH(title)}</h1>
 ${kind === "new" ? `<p style="margin:0 0 6px"><b>How bad:</b> ${escH(urg)} · <b>Where:</b> ${escH(t.screen || "")}</p><p style="margin:0 0 12px;white-space:pre-wrap;font-size:15px;line-height:1.5">${escH(t.what)}</p>${t.expected ? `<p style="margin:0 0 12px"><b>Expected:</b> ${escH(t.expected)}</p>` : ""}`
   : `<p style="margin:0 0 12px;white-space:pre-wrap;font-size:15px;line-height:1.5">${escH(last?.text || "")}</p><p style="margin:0 0 12px;color:#66717d">Original report: ${escH(t.what)}</p>`}
 ${shots.length ? `<p style="margin:0 0 6px"><b>Screenshots:</b> ${shots.map((u, i) => `<a href="${u}" style="color:#12266E">#${i + 1}</a>`).join(" · ")}</p>` : ""}
 <p style="margin:0 0 16px;color:#66717d;font-size:12px">App ${escH(d.app || "?")} · ${escH(d.viewport || "")} · ${escH(d.theme || "")} theme · ${d.standalone ? "installed app" : "browser"}${Array.isArray(d.log) && d.log.length ? ` · ${d.log.length} error${d.log.length === 1 ? "" : "s"} recorded` : ""}</p>
-<p><a href="${SITE}owner.html#help" style="display:inline-block;background:#12266E;color:#fff;text-decoration:none;font-weight:700;padding:11px 16px;border-radius:4px">Open the report</a></p>
-<p style="color:#66717d;font-size:12px">The hourly report watch picks this up too. Fixes land in Updates for you to publish.</p></div>`;
+<p><a href="${SITE}owner.html#help" style="display:inline-block;background:#C8102E;color:#fff;text-decoration:none;font-weight:700;padding:15px 34px;border-radius:10px">Open the report</a></p>
+<p style="color:#66717d;font-size:12px">The hourly report watch picks this up too. Fixes land in Updates for you to publish.</p>`, title, { show_hero: false, show_vials: false });
     try {
       const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
         body: JSON.stringify({ from: Deno.env.get("FROM_EMAIL") ?? "Patriot Peptides USA <onboarding@resend.dev>", to, subject: title, html, text: `${title}\n\n${text}\n\n${SITE}owner.html#help` }) });
@@ -277,14 +277,13 @@ async function releaseEvent(id: string) {
   const key = Deno.env.get("RESEND_API_KEY") ?? "", to = [...new Set(team.map((x: Row) => lower(x.email)))];
   if (key && !STAGING && to.length) {
     const rows = list.map(t => `<tr><td style="padding:8px 10px 8px 0;vertical-align:top;font-weight:700;color:#12266E">#${t.ticket_no}</td><td style="padding:8px 0;vertical-align:top"><div style="color:#66717d;font-size:13px">You said: ${escH(String(t.what || "").slice(0, 240))}</div></td></tr>`).join("");
-    const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#24303b;max-width:620px">
-<p style="margin:0 0 6px;color:#C8102E;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">Patriot Peptides USA · app update</p>
-<h1 style="margin:0 0 12px;font-family:Georgia,serif;font-weight:500;font-size:24px;color:#12266E">${escH(title)}</h1>
+    const html = brandedShell(`<p style="margin:0 0 6px;color:#C8102E;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase">Patriot Peptides USA · app update</p>
+<h1 style="margin:0 0 12px;font-family:Georgia,serif;font-weight:500;font-size:28px;color:#12266E">${escH(title)}</h1>
 <p style="margin:0 0 12px;font-size:15px;line-height:1.5"><b>${escH(r.title)}</b></p>
 ${r.notes ? `<p style="margin:0 0 12px;white-space:pre-wrap;font-size:14px;line-height:1.5">${escH(r.notes)}</p>` : ""}
 ${rows ? `<p style="margin:12px 0 4px;font-weight:700">Your reports in this update</p><table style="border-collapse:collapse;font-size:14px">${rows}</table>` : ""}
 <p style="margin:14px 0 12px">Close and reopen the app to get it. If something's still not right, open the report in the app and tap "Still happening".</p>
-<p><a href="${SITE}owner.html#updates" style="display:inline-block;background:#12266E;color:#fff;text-decoration:none;font-weight:700;padding:11px 16px;border-radius:4px">See what changed</a></p></div>`;
+<p><a href="${SITE}owner.html#updates" style="display:inline-block;background:#C8102E;color:#fff;text-decoration:none;font-weight:700;padding:15px 34px;border-radius:10px">See what changed</a></p>`, title, { show_hero: false, show_vials: false });
     const text = `${title}\n\n${r.title}\n${r.notes || ""}\n\n${list.map(t => `#${t.ticket_no}: ${t.what}`).join("\n")}\n\nClose and reopen the app to get it.\n${SITE}owner.html#updates`;
     try {
       const res = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },

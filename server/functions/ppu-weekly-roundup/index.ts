@@ -16,6 +16,7 @@
 // Uses the same RESEND_API_KEY / FROM_EMAIL / REPLY_TO_EMAIL / SITE_URL / LOGO_URL secrets as send-email-blast,
 // and its unsubscribe links (same signing key), so unsubscribing works exactly as it does for blasts.
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import { buildBrandedEmail, firstName } from "../_shared/ppu-email.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
@@ -221,6 +222,12 @@ function compose(g: Rec, tz: string) {
     subject, category: allWh ? "Wholesale Products" : "Weekly Roundup", headline, message, ...feature,
     button_text: allWh ? "Shop wholesale" : "Shop now", button_url: `${SITE_URL}/${allWh ? "wholesale.html" : "catalog.html"}${code ? `?code=${encodeURIComponent(code)}` : ""}`,
     image_url, image_alt: star ? label(star) : "",
+    promo_code: code || "",
+    promo_label: d ? "This week's code" : sale?.live ? "On now" : "",
+    promo_headline: d ? `${offText(d)[0].toUpperCase()}${offText(d).slice(1)} this week` : sale?.live ? `${sale.off[0].toUpperCase()}${sale.off.slice(1)} this weekend` : "",
+    promo_subtext: d || sale?.live ? "Enter the code in your bag. Comes off items that aren't already on sale or kit-priced." : "",
+    show_hero: true,
+    show_vials: true,
     final_note: "Every lot is third-party tested before it ships. Products are for research use only.",
     owner_digest: referralDigest(g.referrals),
   };
@@ -238,17 +245,33 @@ function referralDigest(r: Rec | undefined) {
   return lines.join("\n");
 }
 
-/* ---------- email (same look as send-email-blast) ---------- */
-function paras(v: any) { return esc(v).split(/\r?\n/).filter(Boolean).map(l => /^[A-Z][A-Z ]+$/.test(l.trim())
-  ? `<p style="margin:20px 0 8px;color:#C8102E;font-size:12px;font-weight:700;letter-spacing:.14em">${l}</p>`
-  : `<p style="margin:0 0 ${l.startsWith("•") ? 6 : 13}px;color:#24303b;font-size:16px;line-height:1.6">${l}</p>`).join(""); }
-function buildEmail(c: Rec, firstName: string, unsub: string, banner = "") {
-  const name = String(firstName || "").trim() || "there";
-  const feature = c.feature_title || c.feature_body ? `<div style="margin:24px 0;padding:24px;border:1px solid #e8e3da;border-radius:8px;background:#faf9f6">${c.feature_label ? `<p style="margin:0 0 8px;color:#C8102E;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase">${esc(c.feature_label)}</p>` : ""}${c.feature_title ? `<h2 style="margin:0 0 12px;color:#12266E;font-family:Georgia,'Times New Roman',serif;font-size:25px;line-height:1.25;font-weight:500">${esc(c.feature_title)}</h2>` : ""}${paras(c.feature_body)}</div>` : "";
-  const button = c.button_text && c.button_url ? `<p style="margin:26px 0"><a href="${esc(c.button_url)}" style="display:inline-block;padding:13px 22px;border-radius:5px;background:#12266E;color:#fff;text-decoration:none;font-weight:700">${esc(c.button_text)}</a></p>` : "";
-  const body = `<!doctype html><html><body style="margin:0;padding:0;background:#f4f2ed">${banner}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#f4f2ed"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;border-collapse:collapse;background:#fff;border:1px solid #e3ded3;border-radius:12px;overflow:hidden"><tr><td align="center" style="padding:28px 24px 24px;border-bottom:1px solid #C7CCD4"><a href="${esc(SITE_URL)}"><img src="${esc(LOGO_URL)}" width="245" alt="Patriot Peptides USA" style="display:block;width:245px;max-width:72%;height:auto;border:0"></a></td></tr><tr><td style="padding:36px 34px 38px;font-family:Arial,Helvetica,sans-serif"><p style="margin:0 0 12px;color:#C8102E;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase">${esc(c.category)}</p><h1 style="margin:0 0 18px;color:#12266E;font-family:Georgia,'Times New Roman',serif;font-size:36px;line-height:1.12;font-weight:500">${esc(c.headline)}</h1><p style="margin:0 0 15px;color:#24303b;font-size:16px;line-height:1.7">Hi ${esc(name)},</p>${paras(c.message)}${c.image_url ? `<p style="margin:22px 0"><img src="${esc(c.image_url)}" alt="${esc(c.image_alt || "Product")}" width="560" style="display:block;width:560px;max-width:100%;height:auto;border:0;border-radius:8px"></p>` : ""}${feature}${button}${c.final_note ? `<div style="margin-top:20px;color:#66717d;font-size:13px;line-height:1.65">${esc(c.final_note)}</div>` : ""}</td></tr><tr><td style="padding:24px 34px 26px;background:#12266E;font-family:Arial,Helvetica,sans-serif"><p style="margin:0 0 8px;color:#fff;font-size:14px;font-weight:700">Patriot Peptides USA</p><p style="margin:0 0 14px;color:#C7CCD4;font-size:13px;line-height:1.6">Products and information are provided for research purposes only. Not for human consumption.</p><p style="margin:0;color:#c9d1d9;font-size:12px;line-height:1.7"><a href="${esc(SITE_URL)}" style="color:#fff;text-decoration:none">patriotpeptides-usa.com</a> &nbsp;|&nbsp; <a href="mailto:${esc(REPLY_TO_EMAIL)}" style="color:#fff;text-decoration:none">${esc(REPLY_TO_EMAIL)}</a></p><p style="margin:14px 0 0;color:#9eabb7;font-size:11px;line-height:1.6">You are receiving this email because you subscribed to Patriot Peptides USA updates. <a href="${esc(unsub)}" style="color:#C7CCD4">Unsubscribe</a></p></td></tr></table></td></tr></table></body></html>`;
-  const text = [c.headline, `Hi ${name},`, c.message, c.feature_title, c.feature_body, c.button_text && c.button_url ? `${c.button_text}: ${c.button_url}` : "", c.final_note, `Unsubscribe: ${unsub}`].filter(Boolean).join("\n\n");
-  return { html: body, text };
+/* ---------- email (shared branded Patriot Peptides USA template) ---------- */
+function buildEmail(c: Rec, first: string, unsub: string, banner = "") {
+  const name = firstName(first);
+  return buildBrandedEmail({
+    first_name: name,
+    category: c.category,
+    headline: c.headline,
+    message: c.message,
+    feature_label: c.feature_label,
+    feature_title: c.feature_title,
+    feature_body: c.feature_body,
+    promo_code: c.promo_code,
+    promo_label: c.promo_label,
+    promo_headline: c.promo_headline,
+    promo_subtext: c.promo_subtext,
+    button_text: c.button_text,
+    button_url: c.button_url,
+    image_url: c.image_url,
+    show_hero: c.show_hero !== false,
+    show_vials: c.show_vials !== false,
+    final_note: c.final_note,
+    banner_html: banner,
+    unsubscribe_url: unsub,
+    site_url: SITE_URL,
+    logo_url: LOGO_URL,
+    reply_to: REPLY_TO_EMAIL,
+  });
 }
 async function subscribers() { // same rule as send-email-blast: opted in, and not opted out anywhere
   const [a, b] = await Promise.all([rest("customer_profiles?select=email,first_name,marketing_opt_in,marketing_opt_out"), rest("manual_customers?select=email,first_name,marketing_opt_in,marketing_opt_out")]);

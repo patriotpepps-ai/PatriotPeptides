@@ -8,6 +8,7 @@
 // Each partner gets their own email (never a shared To/CC), so nobody sees another partner. Deploy with verify_jwt off.
 // v5 (Dec 3 2026): flat partner shipping (ppu_partner_ship_fee, owner setting) named in the confirm email and shown as its own line in the placed email.
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import { brandedShell } from "../_shared/ppu-email.ts";
 
 const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "", FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>";
@@ -37,15 +38,7 @@ const isOwner = async (uid: string) => (await rest(`admin_users?select=user_id&i
 const hookOk = async (req: Request) => { const k = req.headers.get("x-hook-key") || ""; if (!k) return false; const r = await rest("pst_app_secrets?select=value&key=eq.hook_key"); return !!r?.[0]?.value && r[0].value === k; };
 
 function shell(inner: string, pre: string) {
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"></head><body style="margin:0;padding:0;background:#eef1f5">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(pre)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eef1f5"><tr><td align="center" style="padding:18px 10px 28px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#fff;border-radius:14px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#24303b">
-<tr><td bgcolor="#0A1020" style="background:#0A1020;padding:18px 20px" align="center"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding-right:10px"><img src="${ASSET}/img/email/emblem-96.png" alt="" width="40" height="40" style="display:block;border:0"></td><td style="font-size:19px;font-weight:800;letter-spacing:.08em;color:#fff;white-space:nowrap">PATRIOT PEPTIDES</td></tr></table></td></tr>
-<tr><td style="padding:0;font-size:0;line-height:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="33%" height="4" bgcolor="#C8102E"></td><td width="34%" height="4" bgcolor="#ffffff"></td><td width="33%" height="4" bgcolor="#12266E"></td></tr></table></td></tr>
-<tr><td style="padding:26px 22px 12px">${inner}</td></tr>
-<tr><td bgcolor="#0A1020" style="background:#0A1020;padding:18px;text-align:center"><p style="margin:0;font-size:12px;line-height:1.55;color:#a9b3c7">Partner email from Patriot Peptides USA. Questions? Just reply.<br>For research use only. Not for human consumption.</p></td></tr>
-</table></td></tr></table></body></html>`;
+  return brandedShell(inner, pre, { site_url: SITE, reply_to: REPLY, show_hero: false, show_vials: false });
 }
 const pill = (t: string, c = "#12266E") => `<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${c}1a;color:${c};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">${esc(t)}</span>`;
 const h1 = (t: string) => `<h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:#0A1020">${esc(t)}</h1>`;
@@ -173,9 +166,9 @@ async function tracking(g: Rec) {
   const lead = tracks[0] || pos[0]?.tracks[0], url = track17(lead.n), carrier = lead.c && lead.c !== "Other" ? lead.c : (g.tracking_carrier && g.tracking_carrier !== "Other" ? g.tracking_carrier : "Tracking");
   const many = tracks.length > 1;
   const groupHtml = !tracks.length ? "" : many
-    ? tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Box ${i + 1}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>${i === 0 && g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(track17(t.n), `Track box ${i + 1} on 17Track`)}`).join("") + btn(track17All(tracks.map(t => t.n)), "Track all boxes on 17Track")
-    : `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Group shipment</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(carrier)} · ${esc(lead.n)}</p>${g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(url, "Track on 17Track")}`;
-  const poHtml = pos.map(po => po.tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">${esc(po.po)}${po.tracks.length > 1 ? ` · Box ${i + 1}` : ""}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>`)}${btn(track17(t.n), po.tracks.length > 1 ? `Track ${esc(po.po)} box ${i + 1}` : `Track ${esc(po.po)} on 17Track`)}`).join("") + (po.tracks.length > 1 ? btn(track17All(po.tracks.map(t => t.n)), `Track all ${esc(po.po)} boxes`) : "")).join("");
+    ? tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Box ${i + 1}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>${i === 0 && g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(track17(t.n), `Track box ${i + 1}`)}`).join("") + btn(track17All(tracks.map(t => t.n)), "Track all boxes")
+    : `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Group shipment</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(carrier)} · ${esc(lead.n)}</p>${g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(url, "Track package")}`;
+  const poHtml = pos.map(po => po.tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">${esc(po.po)}${po.tracks.length > 1 ? ` · Box ${i + 1}` : ""}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>`)}${btn(track17(t.n), po.tracks.length > 1 ? `Track ${esc(po.po)} box ${i + 1}` : `Track ${esc(po.po)}`)}`).join("") + (po.tracks.length > 1 ? btn(track17All(po.tracks.map(t => t.n)), `Track all ${esc(po.po)} boxes`) : "")).join("");
   const shipHtml = `${groupHtml}${poHtml}`;
   const shipText = [
     tracks.length ? (many ? tracks.map((t, i) => `Box ${i + 1}: ${t.c && t.c !== "Other" ? t.c + " " : ""}${t.n}\nTrack it: ${track17(t.n)}`).join("\n") + (many ? `\nTrack all boxes: ${track17All(tracks.map(t => t.n))}` : "") : `${carrier}: ${lead.n}\nTrack it: ${url}`) : "",

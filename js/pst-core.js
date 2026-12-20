@@ -700,6 +700,36 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     }
     return out;
   }
+  /* Every promotion that belongs in the red top banner, in sort order (the banner rotates through them) */
+  async function bannerPromotions(user) {
+    const { data, error } = await client().from("site_promotions").select("id,title,body,badge,button_text,button_link,is_active,starts_at,ends_at,sort_order,accent_color,audience,promotion_type").eq("is_active", true).order("sort_order", { ascending: true, nullsFirst: false });
+    if (error) return [];
+    const now = Date.now(), out = [];
+    for (const p of data || []) {
+      if (p.promotion_type === "free_product" && !p.body) continue;
+      if ((p.starts_at && Date.parse(p.starts_at) > now) || (p.ends_at && Date.parse(p.ends_at) < now)) continue;
+      const href = String(p.button_link || "").toLowerCase(), acct = href.includes("register.html") || /create account/i.test(p.button_text || "") || /welcome/i.test(p.title || "");
+      if (user && acct) continue;
+      if (p.audience === "selected_customers") { const r = await client().rpc("pst_promotion_visible_to_current_customer", { p_id: p.id }); if (r.error || !r.data) continue; }
+      out.push(p);
+    }
+    return out;
+  }
+  /* Slim one-line banner: one promotion at a time, the whole line is the link, rotates every 5 s (pauses on hover/focus) */
+  let anncTimer = 0;
+  function paintBanner(el, promos) {
+    clearInterval(anncTimer);
+    const slide = p => { const m = String(p.title || "").match(/^([^:]{3,28}):\s+(.+)$/), title = m ? `<span class="annc-lead">${esc(m[1])}: </span>${esc(m[2])}` : esc(p.title); const txt = `${p.badge ? `<b>${esc(p.badge)}</b> ` : ""}${title}`; return p.button_link ? `<a class="annc-s" href="${esc(p.button_link)}" title="${esc(p.button_text || p.title)}"><span class="annc-t">${txt}</span><span class="annc-go" aria-hidden="true">→</span></a>` : `<span class="annc-s"><span class="annc-t">${txt}</span></span>`; };
+    el.dataset.live = "1";
+    el.innerHTML = `<div class="annc-rot" aria-live="polite">${promos.map((p, i) => slide(p).replace('class="annc-s"', `class="annc-s${i ? "" : " on"}"${i ? ' aria-hidden="true" tabindex="-1"' : ""}`)).join("")}</div>${promos.length > 1 ? `<span class="annc-dots" aria-hidden="true">${promos.map((_, i) => `<i class="${i ? "" : "on"}"></i>`).join("")}</span>` : ""}`;
+    if (promos.length < 2) return;
+    const slides = [...el.querySelectorAll(".annc-s")], dots = [...el.querySelectorAll(".annc-dots i")];
+    let i = 0, paused = false;
+    const show = n => { slides.forEach((s, k) => { const on = k === n; s.classList.toggle("on", on); if (on) { s.removeAttribute("aria-hidden"); s.removeAttribute("tabindex"); } else { s.setAttribute("aria-hidden", "true"); s.setAttribute("tabindex", "-1"); } }); dots.forEach((d, k) => d.classList.toggle("on", k === n)); };
+    el.addEventListener("mouseenter", () => { paused = true; }); el.addEventListener("mouseleave", () => { paused = false; });
+    el.addEventListener("focusin", () => { paused = true; }); el.addEventListener("focusout", () => { paused = false; });
+    anncTimer = setInterval(() => { if (paused || document.hidden) return; i = (i + 1) % slides.length; show(i); }, 5000);
+  }
   async function activePromotion(user) {
     const { data, error } = await client().from("site_promotions").select("id,title,body,badge,button_text,button_link,is_active,starts_at,ends_at,sort_order,accent_color,audience,promotion_type").eq("is_active", true).order("sort_order", { ascending: true, nullsFirst: false });
     if (error) return null;
@@ -945,8 +975,8 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
       else { $("#drawer nav")?.insertAdjacentHTML("afterend", `<div class="dsign"><a class="btn primary wide" href="login.html">Sign in</a><a class="btn ghost wide" href="register.html">Create account</a></div>`); }
       if (!u) a.href = `login.html?redirect=${encodeURIComponent((location.pathname.split("/").pop() || "index.html") + location.search)}`;
       $$("[data-reflink]").forEach(el => { el.href = u ? "account.html#refer" : "login.html?redirect=" + encodeURIComponent("account.html#refer"); });
-      const promo = await activePromotion(u).catch(() => null), el = $("[data-annc]");
-      if (el) { if (promo) { el.dataset.live = "1"; el.innerHTML = `<span>${promo.badge ? `<b>${esc(promo.badge)}</b> ` : ""}${esc(promo.title)}</span>${promo.button_link ? `<a href="${esc(promo.button_link)}">${esc(promo.button_text || "Learn more")} →</a>` : ""}`; } else delete el.dataset.live; el.hidden = false; }
+      const promos = await bannerPromotions(u).catch(() => []), el = $("[data-annc]");
+      if (el) { if (promos.length) paintBanner(el, promos); else delete el.dataset.live; el.hidden = false; }
     });
   }
 

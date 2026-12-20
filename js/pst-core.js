@@ -686,7 +686,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     } catch {}
     return [{ id: "venmo", label: "Venmo", pct: 0 }];
   }
-  // v5.12: every live promotion this shopper can see (the top bar shows only the first; the home page lists them all)
+  // v5.12: every live promotion this shopper can see (the home page lists them all; the top bar can pair the lead banner with free BAC water)
   async function activePromotions(user) {
     const { data, error } = await client().from("site_promotions").select("id,title,body,badge,button_text,button_link,starts_at,ends_at,sort_order,audience,promotion_type,reward_product_key,minimum_paid_quantity,reward_quantity,reward_mode").eq("is_active", true).order("sort_order", { ascending: true, nullsFirst: false });
     if (error) return [];
@@ -858,6 +858,48 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
   const EMB = "img/pst-emblem-96.webp", EMB2 = "img/pst-emblem-192.webp";
   // v107: the default announcement is drawn with the header, so the page doesn't jump down when it fills in (a promotion replaces it)
   const ANNC_DEFAULT = `<span><a href="kit.html" class="nw"><b>Build a kit</b> 3 vials 5% <i>★</i> 5 vials 10%</a> <span class="nw"><i>★</i> Free shipping over $200</span><span class="lg"> <i>★</i> Third-party tested</span></span>`;
+  const promoBlob = p => `${p?.badge || ""} ${p?.title || ""} ${p?.body || ""} ${p?.button_link || ""} ${p?.reward_product_key || ""}`;
+  const isXmasPromo = p => /xmas10|christmas/i.test(promoBlob(p));
+  const isWaterPromo = p => /bac water|bacteriostatic/i.test(promoBlob(p));
+  const promoBarInner = (p, compact) => {
+    const badge = p.badge ? `<b>${esc(p.badge)}</b> ` : "";
+    const title = compact
+      ? `${badge}<span class="annc-full">${esc(p.title)}</span><span class="annc-short">${esc(compact.title)}</span>`
+      : `${badge}${esc(p.title)}`;
+    const btn = p.button_text || "Learn more";
+    const link = p.button_link ? `<a href="${esc(p.button_link)}">${compact ? `<span class="annc-full">${esc(btn)} →</span><span class="annc-short">${esc(compact.cta)} →</span>` : `${esc(btn)} →`}</a>` : "";
+    return `<span>${title}</span>${link}`;
+  };
+  let waterRotate = 0;
+  function paintWaterBar(anchor, waters) {
+    document.querySelector("[data-annc-water]")?.remove();
+    clearInterval(waterRotate); waterRotate = 0;
+    if (!anchor || !waters.length) return;
+    const bar = document.createElement("div");
+    bar.className = "annc annc-water";
+    bar.dataset.anncWater = "1";
+    bar.dataset.live = "1";
+    let i = 0;
+    const draw = () => { bar.innerHTML = promoBarInner(waters[i]); };
+    draw();
+    anchor.insertAdjacentElement("afterend", bar);
+    if (waters.length > 1) waterRotate = setInterval(() => { i = (i + 1) % waters.length; draw(); }, 4500);
+  }
+  function paintTopPromos(promos) {
+    const el = $("[data-annc]"); if (!el) return;
+    const list = (promos || []).filter(p => !(p.promotion_type === "free_product" && !p.body));
+    const xmas = list.find(isXmasPromo);
+    const waters = list.filter(isWaterPromo);
+    const lead = xmas || list[0] || null;
+    document.querySelector("[data-annc-water]")?.remove();
+    clearInterval(waterRotate); waterRotate = 0;
+    if (!lead) { delete el.dataset.live; delete el.dataset.xmas; el.innerHTML = ANNC_DEFAULT; el.hidden = false; return; }
+    el.dataset.live = "1";
+    if (xmas) el.dataset.xmas = "1"; else delete el.dataset.xmas;
+    el.innerHTML = promoBarInner(lead, xmas ? { title: "10% off + Santa gift", cta: "Shop sale" } : null);
+    el.hidden = false;
+    if (waters.length && !isWaterPromo(lead)) paintWaterBar(el, waters);
+  }
   function header(page) {
     const a = (h, t, k) => `<a href="${h}"${page === k ? ' aria-current="page"' : ""}>${t}</a>`;
     return `<a class="skip" href="#main">Skip to content</a>
@@ -945,8 +987,8 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
       else { $("#drawer nav")?.insertAdjacentHTML("afterend", `<div class="dsign"><a class="btn primary wide" href="login.html">Sign in</a><a class="btn ghost wide" href="register.html">Create account</a></div>`); }
       if (!u) a.href = `login.html?redirect=${encodeURIComponent((location.pathname.split("/").pop() || "index.html") + location.search)}`;
       $$("[data-reflink]").forEach(el => { el.href = u ? "account.html#refer" : "login.html?redirect=" + encodeURIComponent("account.html#refer"); });
-      const promo = await activePromotion(u).catch(() => null), el = $("[data-annc]");
-      if (el) { if (promo) { el.dataset.live = "1"; el.innerHTML = `<span>${promo.badge ? `<b>${esc(promo.badge)}</b> ` : ""}${esc(promo.title)}</span>${promo.button_link ? `<a href="${esc(promo.button_link)}">${esc(promo.button_text || "Learn more")} →</a>` : ""}`; } else delete el.dataset.live; el.hidden = false; }
+      const promos = await activePromotions(u).catch(() => []);
+      paintTopPromos(promos);
     });
   }
 

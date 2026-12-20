@@ -851,3 +851,24 @@ body:not([data-chrome="none"]):has(>main:first-child){padding-top:121px}
 .followpop.in{opacity:1;transform:none}
 .fpx{position:absolute;top:6px;right:8px;z-index:1;background:none;border:0;color:inherit;opacity:.6;padding:6px;cursor:pointer}
 @media(min-width:760px){.followpop{left:auto;right:18px;bottom:76px}}  /* clear of the owner Shop|Owner chip */
+
+/* Dec 20 2026: slim live promo bars. Christmas stays one line; free BAC water sits under it without filling the phone screen. */
+.annc[data-live]{padding:3px 10px;font-size:11.5px;line-height:1.2;letter-spacing:.02em;flex-wrap:nowrap;align-items:center;gap:8px;min-height:26px}
+.annc[data-live] span{min-width:0}
+.annc[data-live] > span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.annc[data-live] a{min-height:0;height:auto;padding:1px 0;flex:none;white-space:nowrap;font-size:11.5px;line-height:1.2}
+.annc .annc-short{display:none}
+.annc-water{background:#12266E;color:#fff;border-bottom:0}
+.annc-water b,.annc-water a{color:#FFE2B0}
+@media(max-width:700px){
+  .annc[data-xmas] .annc-full{display:none}
+  .annc[data-xmas] .annc-short{display:inline}
+}
+@media(min-width:701px){
+  .annc[data-live]{padding:4px 14px;font-size:12px;min-height:28px}
+  .annc[data-live] a{font-size:12px}
+}
+@media(display-mode:standalone){
+  .annc[data-live]{padding-top:calc(3px + env(safe-area-inset-top,0px))}
+  .annc-water[data-live]{padding-top:3px}
+}

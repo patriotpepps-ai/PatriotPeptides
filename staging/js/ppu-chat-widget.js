@@ -1,6 +1,6 @@
 /* Patriot Peptides USA · embeddable AI chat widget (Dec 20 2026)
    One script tag on a storefront page:
-     <script defer src="js/ppu-chat-widget.js?v=2"></script>
+     <script defer src="js/ppu-chat-widget.js?v=3"></script>
    pst-core.js also loads this file on shop pages. The widget is on by default
    (6:00 AM–10:00 PM America/Los_Angeles, every day) and can be switched off in More → AI Chat.
    For laboratory research use only. */
@@ -27,7 +27,7 @@
 #ppu-chat-root{all:initial;font-family:Inter,system-ui,sans-serif;--ppu-chat-top:calc(env(safe-area-inset-top,0px) + 148px);--ppu-chat-left:calc(12px + env(safe-area-inset-left,0px));--ppu-chat-tab:calc(64px + env(safe-area-inset-bottom,0px))}
 #ppu-chat-root *{box-sizing:border-box}
 @media (min-width:900px){#ppu-chat-root{--ppu-chat-top:calc(env(safe-area-inset-top,0px) + 128px);--ppu-chat-left:calc(16px + env(safe-area-inset-left,0px));--ppu-chat-tab:0px}}
-.ppu-chat-launch{position:fixed;left:var(--ppu-chat-left);top:var(--ppu-chat-top);right:auto;bottom:auto;z-index:9200;width:52px;height:52px;border:0;border-radius:50%;background:linear-gradient(180deg,#E0203E,#A80C26);color:#fff;box-shadow:0 10px 24px rgba(0,0,0,.38);cursor:pointer;display:grid;place-items:center}
+.ppu-chat-launch{position:fixed;left:var(--ppu-chat-left);top:var(--ppu-chat-top);right:auto;bottom:auto;z-index:9200;width:52px;height:52px;border:0;border-radius:50%;background:linear-gradient(180deg,#E0203E,#A80C26);color:#fff;box-shadow:0 10px 24px rgba(0,0,0,.38);cursor:pointer;display:grid;place-items:center;transform:none;transition:none}
 .ppu-chat-launch svg{display:block}
 .ppu-chat-launch[hidden]{display:none!important}
 .ppu-chat-back{position:fixed;inset:0;background:rgba(4,8,18,.55);z-index:9201;opacity:0;pointer-events:none;transition:opacity .2s}
@@ -149,8 +149,8 @@
     const add = (text, cls) => { const d = document.createElement("div"); d.className = `ppu-chat-b ${cls}`; d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight; };
     const sayErr = t => { err.hidden = !t; err.textContent = t || ""; };
     const launch = $(".ppu-chat-launch", root);
-    const open = () => { placeChat(); draw.hidden = false; launch.hidden = true; requestAnimationFrame(() => { draw.classList.add("on"); back.classList.add("on"); }); paintHours(); if (!log.childElementCount) add(settings.greeting || FALLBACK.greeting, "bot"); };
-    const close = () => { draw.classList.remove("on"); back.classList.remove("on"); setTimeout(() => { draw.hidden = true; launch.hidden = overlayOpen(); placeChat(); }, 200); jeff.classList.remove("on"); };
+    const open = () => { syncLaunch(); draw.hidden = false; launch.hidden = true; requestAnimationFrame(() => { draw.classList.add("on"); back.classList.add("on"); }); paintHours(); if (!log.childElementCount) add(settings.greeting || FALLBACK.greeting, "bot"); };
+    const close = () => { draw.classList.remove("on"); back.classList.remove("on"); setTimeout(() => { draw.hidden = true; launch.hidden = overlayOpen(); syncLaunch(); }, 200); jeff.classList.remove("on"); };
 
     launch.onclick = open;
     $("[data-chat-close]", root).onclick = close;
@@ -184,7 +184,9 @@
     return `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 6h14v9H8l-3 3z"/></svg>`;
   }
 
-  const TOP_CHROME = ".pvbar,.annc,.sister,.hd,#updnote.in,#pushnote.in";
+  const TOP_CHROME = ".pvbar,.annc,.sister,.hd";
+  const TOP_NOTES = "#updnote.in,#pushnote.in";
+  let lockedTop = null, lockedTab = null, headerSeen = false;
   function boxOf(el) {
     if (!el || el.hidden) return null;
     const st = getComputedStyle(el);
@@ -198,13 +200,24 @@
     const mega = document.getElementById("mega");
     return !!(document.getElementById("gate") || document.querySelector(".sheetwrap") || (drawer && !drawer.hidden) || (mega && !mega.hidden));
   }
-  function placeChat() {
-    const root = $("#ppu-chat-root");
-    if (!root) return;
+  function docOffsetTop(el) {
+    let y = 0, n = el;
+    while (n) { y += n.offsetTop || 0; n = n.offsetParent; }
+    return y;
+  }
+  function flowBottom(el) {
+    if (!el || el.hidden) return 0;
+    const st = getComputedStyle(el);
+    if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return 0;
+    if (el.offsetWidth < 2 || el.offsetHeight < 2) return 0;
+    return docOffsetTop(el) + el.offsetHeight;
+  }
+  function measureLaunchTop() {
     const vh = window.innerHeight || document.documentElement.clientHeight || 0;
     const mobile = window.matchMedia("(max-width:899px)").matches;
     let top = 0;
-    document.querySelectorAll(TOP_CHROME).forEach(el => {
+    document.querySelectorAll(TOP_CHROME).forEach(el => { top = Math.max(top, flowBottom(el)); });
+    document.querySelectorAll(TOP_NOTES).forEach(el => {
       const r = boxOf(el);
       if (!r || r.bottom <= 0 || r.top > vh * 0.55) return;
       top = Math.max(top, r.bottom);
@@ -212,45 +225,73 @@
     if (top < 48) top = mobile ? 118 : 96;
     let launchTop = Math.ceil(top + 10);
     const launchLeft = mobile ? 12 : 16, launchSize = 52;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
     for (let i = 0; i < 6; i++) {
       let bumped = false;
       document.querySelectorAll("a,button").forEach(el => {
         if (el.closest("#ppu-chat-root") || el.closest(".hd") || el.closest(".tabbar") || el.closest(".annc") || el.closest(".sister")) return;
         const r = boxOf(el);
-        if (!r || r.top > launchTop + launchSize || r.bottom < launchTop) return;
+        if (!r) return;
+        const docTop = r.top + scrollY, docBottom = r.bottom + scrollY;
+        if (docTop > launchTop + launchSize || docBottom < launchTop) return;
         const hitX = r.left < launchLeft + launchSize + 4 && r.right > launchLeft - 4;
         if (!hitX) return;
-        const next = Math.ceil(r.bottom + 8);
+        const next = Math.ceil(docBottom + 8);
         if (next > launchTop) { launchTop = next; bumped = true; }
       });
       if (!bumped) break;
     }
-    let tab = 0;
-    if (mobile) {
-      const tabBox = boxOf(document.querySelector(".tabbar"));
-      tab = tabBox && tabBox.bottom >= vh - 4 ? Math.max(0, Math.ceil(vh - tabBox.top)) : 64;
-    }
-    const topPx = `${launchTop}px`, tabPx = `${tab}px`;
+    return launchTop;
+  }
+  function measureTab() {
+    const mobile = window.matchMedia("(max-width:899px)").matches;
+    if (!mobile) return 0;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    const tabBox = boxOf(document.querySelector(".tabbar"));
+    return tabBox && tabBox.bottom >= vh - 4 ? Math.max(0, Math.ceil(vh - tabBox.top)) : 64;
+  }
+  function applyLockedPlace() {
+    const root = $("#ppu-chat-root");
+    if (!root || lockedTop == null) return;
+    const topPx = `${lockedTop}px`, tabPx = `${lockedTab}px`;
     if (root.style.getPropertyValue("--ppu-chat-top") !== topPx) root.style.setProperty("--ppu-chat-top", topPx);
     if (root.style.getPropertyValue("--ppu-chat-tab") !== tabPx) root.style.setProperty("--ppu-chat-tab", tabPx);
+  }
+  function chatOpen() {
+    const draw = document.querySelector("#ppu-chat-root .ppu-chat-draw");
+    return !!(draw && !draw.hidden);
+  }
+  function syncLaunch() {
+    const root = $("#ppu-chat-root");
+    if (!root) return;
+    applyLockedPlace();
     const launch = $(".ppu-chat-launch", root);
-    if (launch && !root.querySelector(".ppu-chat-draw.on")) {
-      const hide = overlayOpen();
+    if (launch) {
+      const hide = overlayOpen() || chatOpen();
       if (launch.hidden !== hide) launch.hidden = hide;
     }
   }
+  function placeChat() {
+    lockedTop = measureLaunchTop();
+    lockedTab = measureTab();
+    headerSeen = !!document.querySelector(".hd");
+    syncLaunch();
+  }
   function watchChatPlace() {
     let tick = 0;
-    const schedule = () => { if (tick) return; tick = requestAnimationFrame(() => { tick = 0; placeChat(); }); };
+    const scheduleMeasure = () => { if (tick) return; tick = requestAnimationFrame(() => { tick = 0; placeChat(); }); };
     placeChat();
-    window.addEventListener("resize", schedule);
-    window.addEventListener("orientationchange", schedule);
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.visualViewport?.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("scroll", schedule);
-    const mo = new MutationObserver(schedule);
+    requestAnimationFrame(() => placeChat());
+    setTimeout(placeChat, 350);
+    window.addEventListener("resize", scheduleMeasure);
+    window.addEventListener("orientationchange", scheduleMeasure);
+    window.visualViewport?.addEventListener("resize", scheduleMeasure);
+    const mo = new MutationObserver(() => {
+      if (!headerSeen && document.querySelector(".hd")) placeChat();
+      else syncLaunch();
+    });
     mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class"] });
-    document.addEventListener("pst-installed", schedule);
+    document.addEventListener("pst-installed", scheduleMeasure);
   }
 
   async function boot() {

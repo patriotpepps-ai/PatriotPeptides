@@ -14,6 +14,7 @@ Fork of the Pep Shop Texas Black Label platform, rebranded to Patriot's **Old Gl
 - Shipping only. Flat $20, free over $200 (`CFG.shipRate`, `CFG.freeShip` in `js/pst-core.js`).
 - Kit savings: 3–4 research vials in the bag = 5% off those vials, 5+ = 10%. BAC water and 10-vial wholesale kits don't count. Logic: `kitInfo()` in `js/pst-core.js`; saved to `orders.vial_discount_amount`.
 - Payments: Venmo `@Patriot-peptides-USA` (one-tap), Cash App `$inkfreak69`. Read from `site_payment_options` at runtime; the CFG values are fallbacks.
+- AI chat widget: `js/ppu-chat-widget.js` on every public storefront page (also loaded by `pst-core.js`). Edge function `server/functions/ppu-chat`. Migration `supabase/migrations/20261220_ai_chat.sql`. On by default after deploy; Jeff can switch it off in More → AI Chat. Default hours: 6:00 AM–10:00 PM `America/Los_Angeles`, every day. Secrets: `OPENAI_API_KEY`; optional `CHAT_PROVIDER`, `CHAT_MODEL` (default OpenAI `gpt-6-luna`). Talk to Jeff alerts go to the owner bell, push, and email.
 - Age gate 21+.
 - Order numbers `PP-O######`, customers `PP-C######` (set in `server/sql/90_patriot_overrides.sql`).
 
@@ -29,7 +30,7 @@ python3 tools/configure.py --ref <live_ref>    --anon <anon> --repo <owner/repo>
 Run `python3 tools/configure.py` first (it fills the project ref inside the SQL too), then apply in order from `server/sql/` in the SQL editor: `00_extensions.sql`, `02_tables.sql`, `07_constraints_indexes.sql`, `01_migrations.sql`, `03_functions.sql`, `04_views.sql`, `05_triggers.sql`, `06_rls_policies.sql`, `08_cron_jobs.sql`, `90_patriot_overrides.sql`, `95_seed_catalog.sql`. Everything is idempotent, so a file can be re-run. Storage buckets `product-bottles` and `email-assets` are created by 01. `tools/import_pst_schema.py` refreshes 00–08 from the PST dump.
 
 ## Edge functions
-Deploy each folder under `server/functions/` with **JWT verification off** (they check callers themselves). Secrets: `RESEND_API_KEY`, `FROM_EMAIL` ("Patriot Peptides USA <orders@patriotpeptides-usa.com>"), `REPLY_TO_EMAIL`, `SITE_URL`, `ADMIN_ALERT_EMAILS`, `PUBLISHERS`, `RELEASE_NOTIFY`, `GITHUB_REPO`, `GITHUB_TOKEN`; Twilio vars only if SMS is turned on; `STAGING=1` on the staging project.
+Deploy each folder under `server/functions/` with **JWT verification off** (they check callers themselves). Secrets: `RESEND_API_KEY`, `FROM_EMAIL` ("Patriot Peptides USA <orders@patriotpeptides-usa.com>"), `REPLY_TO_EMAIL`, `SITE_URL`, `ADMIN_ALERT_EMAILS`, `PUBLISHERS`, `RELEASE_NOTIFY`, `GITHUB_REPO`, `GITHUB_TOKEN`; `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` plus optional `CHAT_PROVIDER` / `CHAT_MODEL` for `ppu-chat`; Twilio vars only if SMS is turned on; `STAGING=1` on the staging project.
 
 ## Release flow
 Same as PST: bump `?v=` on css/js links and `V` in `sw.js`, push, phones pick it up on next open. Staging first, live second.

@@ -1404,7 +1404,33 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     }
     document.addEventListener("DOMContentLoaded", () => setTimeout(show, st.views >= 2 ? 4000 : 20000));
   })();
-  window.PST = { kitCfg, kitRules, kitText, isMerch, merchProducts, allProducts, shipQuote, isWholesale, WS_ZONES, giftLines, flipper, mountFlip, activePromotions, vialCanvas, US_STATES, stateCode, stateSelect, kitInfo, SMS_CONSENT, usPhone, fmtPhone, PREVIEW, lockScroll, CFG, FOCUS, REMIND, $, $$, esc, money, round, params, store, fmtDate, isStandalone, isIOS, client, getUser, getProfile, isAdmin, customerName, firstName,
+  /* Dec 20 2026 (Jeff): one "follow, like & share" block, used on the site and after every order,
+     plus a once-per-visitor invite. Same two links as the footer and the emails. */
+  const SOCIAL = { fb: "https://www.facebook.com/share/1ESatDqV3b/", ig: "https://www.instagram.com/inkfreak_69/" };
+  const FB_ICON = `<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M13.5 21v-7.5h2.6l.4-3h-3V8.6c0-.9.3-1.5 1.5-1.5h1.6V4.4c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.3H8v3h2.5V21h3z"/></svg>`;
+  const IG_ICON = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>`;
+  function followBlock(line = "Restocks, new lab reports and giveaways go up there first.") {
+    return `<div class="followblk"><b>Follow, like &amp; share Patriot Peptides USA</b><span>${esc(line)}</span>
+<div class="followbtns"><a class="btn fbbtn" href="${SOCIAL.fb}" target="_blank" rel="noopener">${FB_ICON} Follow on Facebook<span class="sr"> (opens in a new tab)</span></a><a class="btn primary" href="${SOCIAL.ig}" target="_blank" rel="noopener">${IG_ICON} Follow on Instagram<span class="sr"> (opens in a new tab)</span></a></div></div>`;
+  }
+  (function followInvite() {
+    const KEY = "ppu-follow-invite";
+    const seen = () => { try { return Number(localStorage.getItem(KEY) || 0); } catch { return Date.now(); } };
+    const mark = () => { try { localStorage.setItem(KEY, String(Date.now())); } catch {} };
+    document.addEventListener("DOMContentLoaded", () => {
+      if (document.body.dataset.page === "owner" || /owner\.html|admin\.html/.test(location.pathname)) return;
+      if (seen()) return;                       // asked once per device, and never again
+      setTimeout(() => {
+        if ($("#sheet") || $("#gate")) return;  // never over the age gate or an open sheet
+        mark();
+        const el = document.createElement("div"); el.className = "followpop"; el.setAttribute("role", "complementary");
+        el.innerHTML = `<button class="fpx" type="button" aria-label="Close">${icon("x", 16)}</button>${followBlock("Be first to see restocks, lab reports and giveaways.")}`;
+        document.body.appendChild(el); requestAnimationFrame(() => el.classList.add("in"));
+        el.addEventListener("click", e => { if (e.target.closest(".fpx") || e.target.closest("a")) el.remove(); });
+      }, 25000);
+    });
+  })();
+  window.PST = { followBlock, SOCIAL, kitCfg, kitRules, kitText, isMerch, merchProducts, allProducts, shipQuote, isWholesale, WS_ZONES, giftLines, flipper, mountFlip, activePromotions, vialCanvas, US_STATES, stateCode, stateSelect, kitInfo, SMS_CONSENT, usPhone, fmtPhone, PREVIEW, lockScroll, CFG, FOCUS, REMIND, $, $$, esc, money, round, params, store, fmtDate, isStandalone, isIOS, client, getUser, getProfile, isAdmin, customerName, firstName,
     products, groups, cycles, suggestDays, myHistory, myProducts, isDone, handedOff, stageOf, vialLiquid, paidNotice, gIn, gBest, gMin, unitPrice, onSale, qty, stock, focuses, isBlend, titleParts, productUrl, coaHref, vial, cmpProduct,
     readCart, writeCart, addToCart, setQty, count, refreshCount, cartRows, reminders, setReminder,
     photo: () => VIAL_ON, vialStudio, bakeBottle, vialSig, vialColorName, LABEL_COLORS, track, validateDiscount, discountAmount, codeBase, payDiscount, payLabel, OTHER_PAY, isOtherPay, backordersOn, creditBalance, freeVials, choiceRewards, paymentMethods, payCard, submitOrder, venmoLink, openAvailability,

@@ -27,7 +27,7 @@
     { go: "more", t: "[data-more=insights]", h: "Insights", p: "Your analytics: who's on the site right now, where visitors come from, what they look at, what they add to the bag and what sells." },
     { go: "more", t: "[data-more=reports]", h: "Reports", p: "Sales, profit, expenses and stock moves for any date range. Download any of them as a spreadsheet." },
     { go: "more", t: "[data-more=discounts]", h: "Codes, promotions and email", p: "Discount codes with limits, banner promotions and free-vial offers, and email blasts to your subscribers all live in this list." },
-    { go: "more", t: "[data-more=help]", h: "Something not right?", p: "Report a problem with a screenshot right from the app. Fixes come back as updates; What's new at the top of this page shows what changed." },
+    { go: "more", t: "[data-more=help]", h: "Something not right?", p: "Report a problem with a screenshot right from the app. Fixes come back as updates; What's new at the bottom of this page shows what changed." },
     { go: "today", t: null, h: "Pull down to refresh", p: "On any screen, pull down from the top to load the latest orders and pick up app updates. That's the tour. Replay it any time from More → Take the tour." }
   ];
 

@@ -1404,6 +1404,14 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     } catch { /* private mode */ }
   }
   document.addEventListener("DOMContentLoaded", ownerChip);
+  // Storefront AI chat: one widget script, skipped on owner/admin pages. Hidden until More → AI Chat is enabled.
+  document.addEventListener("DOMContentLoaded", () => {
+    try {
+      if (document.body?.dataset.page === "owner" || /(?:^|\/)(?:owner|admin)\.html$/i.test(location.pathname)) return;
+      if (document.querySelector('script[src*="ppu-chat-widget"]')) return;
+      const s = document.createElement("script"); s.src = "js/ppu-chat-widget.js?v=1"; s.defer = true; document.head.appendChild(s);
+    } catch {}
+  });
   document.addEventListener("click", async e => { if (!e.target.closest("[data-signout-g]")) return; e.preventDefault(); try { (localStorage.removeItem("pst-shelf-cache"), await client().auth.signOut()); } catch {} location.href = "index.html"; });
   // pages with a Build-A-Kit line (homepage) show his current tiers, or hide it when kits are off
   document.addEventListener("DOMContentLoaded", () => { if (!document.querySelector("[data-kittext]")) return;

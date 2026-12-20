@@ -1,13 +1,17 @@
-/* Patriot Peptides USA · owner app: arrange the More cards (v2.0, Nov 1 2026)
+/* Patriot Peptides USA · owner app: arrange the More cards (v2.1, Dec 20 2026)
    No grip handles (they sat where a thumb scrolls and moved cards by accident).
    Press and hold a card for about half a second until it lifts, then drag it. A normal swipe just scrolls; a tap opens the card.
    "Reset order" sits at the top. The order is saved on this device right away and to the owner's account
-   (auth user metadata), so phone and computer match. */
+   (auth user metadata), so phone and computer match.
+   ORDER_V bumps when the default More list changes, so a saved custom order from the previous default
+   does not hide the new top items after an update. After that, press-and-hold still saves a custom order. */
 (() => {
-  const P = window.PST, KEY = "ppu-more-order", META = "ppu_more_order", HOLD = 450, SLOP = 10;
+  const P = window.PST, KEY = "ppu-more-order", KEY_V = "ppu-more-order-v", META = "ppu_more_order", META_V = "ppu_more_order_v", ORDER_V = 3, HOLD = 450, SLOP = 10;
   const keyOf = c => c.dataset.more || c.getAttribute("href") || c.textContent.trim();
   const read = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
   const write = a => { try { a ? localStorage.setItem(KEY, JSON.stringify(a)) : localStorage.removeItem(KEY); } catch {} };
+  const readV = () => { try { return Number(localStorage.getItem(KEY_V) || 0); } catch { return 0; } };
+  const writeV = () => { try { localStorage.setItem(KEY_V, String(ORDER_V)); } catch {} };
   let box = null, defaults = [], syncT = 0;
 
   const current = () => [...box.querySelectorAll(":scope > .mrow")].map(r => r.dataset.mk);
@@ -20,8 +24,12 @@
   }
   function save() {
     const a = current(), same = a.join("|") === defaults.join("|");
-    write(same ? null : a); topBar();
-    clearTimeout(syncT); syncT = setTimeout(() => { P.client()?.auth.updateUser({ data: { [META]: same ? null : a } }).catch(() => {}); }, 800);
+    write(same ? null : a); writeV(); topBar();
+    clearTimeout(syncT); syncT = setTimeout(() => { P.client()?.auth.updateUser({ data: { [META]: same ? null : a, [META_V]: ORDER_V } }).catch(() => {}); }, 800);
+  }
+  function adoptDefault() {
+    apply(defaults); write(null); writeV();
+    P.client()?.auth.updateUser({ data: { [META]: null, [META_V]: ORDER_V } }).catch(() => {});
   }
   function topBar() {
     if (!box) return; let bar = box.parentElement.querySelector(".mtopbar");
@@ -42,8 +50,13 @@
       c.replaceWith(row); row.appendChild(c);
     });
     defaults = current();
+    if (readV() !== ORDER_V) { write(null); writeV(); }
     apply(read()); topBar();
-    P.client()?.auth.getUser().then(({ data }) => { const a = data?.user?.user_metadata?.[META]; if (Array.isArray(a)) { apply(a); write(a); } }).catch(() => {});
+    P.client()?.auth.getUser().then(({ data }) => {
+      const meta = data?.user?.user_metadata || {}, remoteV = Number(meta[META_V] || 0), a = meta[META];
+      if (remoteV !== ORDER_V) { adoptDefault(); return; }
+      if (Array.isArray(a)) { apply(a); write(a); writeV(); }
+    }).catch(() => {});
     el.addEventListener("contextmenu", e => { if (press || drag) e.preventDefault(); }); // Android: no menu on the hold
   }
 

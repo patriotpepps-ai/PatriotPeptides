@@ -414,9 +414,14 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     localStorage.setItem(CODE_KEY, JSON.stringify({ code: incoming, at: Date.now() }));
   }
   // ?code= / ?coupon= on any page: remember the code (applied in the bag once the shopper is signed in), then drop it from the address, keeping UTM tags
+  let promoFromLink = "";
   (function codeFromLink() {
     try { const q = new URLSearchParams(location.search), c = String(q.get("code") || q.get("coupon") || "").trim().toUpperCase(); if (!c) return;
-      if (/^[A-Z0-9_-]{2,30}$/.test(c)) writePending(c);
+      if (/^[A-Z0-9_-]{2,30}$/.test(c)) {
+        writePending(c);
+        const saved = String(readPendingRaw()?.code || "").toUpperCase();
+        if (!isRefCode(c) && saved === c) promoFromLink = c; // REF-… arrivals keep the referral banner; no second toast
+      }
       const u = new URL(location.href); u.searchParams.delete("code"); u.searchParams.delete("coupon"); history.replaceState(null, "", u.pathname + u.search + u.hash);
     } catch {}
   })();
@@ -941,7 +946,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
       if (!u) a.href = `login.html?redirect=${encodeURIComponent((location.pathname.split("/").pop() || "index.html") + location.search)}`;
       $$("[data-reflink]").forEach(el => { el.href = u ? "account.html#refer" : "login.html?redirect=" + encodeURIComponent("account.html#refer"); });
       const promo = await activePromotion(u).catch(() => null), el = $("[data-annc]");
-      if (el) { if (promo) el.innerHTML = `<span>${promo.badge ? `<b>${esc(promo.badge)}</b> ` : ""}${esc(promo.title)}</span>${promo.button_link ? `<a href="${esc(promo.button_link)}">${esc(promo.button_text || "Learn more")} →</a>` : ""}`; el.hidden = false; }
+      if (el) { if (promo) { el.dataset.live = "1"; el.innerHTML = `<span>${promo.badge ? `<b>${esc(promo.badge)}</b> ` : ""}${esc(promo.title)}</span>${promo.button_link ? `<a href="${esc(promo.button_link)}">${esc(promo.button_text || "Learn more")} →</a>` : ""}`; } else delete el.dataset.live; el.hidden = false; }
     });
   }
 
@@ -994,6 +999,54 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
       : `${esc(msg)}${link ? ` <a href="${link[0]}">${esc(link[1])}</a>` : ""}`;
     el.className = kind === "upd" ? "show upd" : "show"; clearTimeout(toast.t); toast.t = setTimeout(() => el.className = kind === "upd" ? "upd" : "", kind === "upd" ? 4200 : 2800);
   }
+  const promoSavedCopy = code => `Code ${code} saved — applies automatically in your bag`;
+  function showPromoToast(code) {
+    const c = String(code || "").trim().toUpperCase(); if (!c || isRefCode(c)) return;
+    toast(promoSavedCopy(c));
+    const el = $("#toast"); if (el) el.classList.add("promo");
+    clearTimeout(toast.t); toast.t = setTimeout(() => { const t = $("#toast"); if (t) t.className = ""; }, 4200);
+  }
+  const PROMO_PILL_X = "ppu_promo_pill_x";
+  function activePromoCode() { const c = pendingCode.get(); return c && !isRefCode(c) ? String(c).toUpperCase() : ""; }
+  function mountPromoPill(force) {
+    if (document.body?.dataset.page !== "catalog") return;
+    const grid = document.querySelector("[data-grid]"); if (!grid) return;
+    const code = activePromoCode();
+    let pill = document.querySelector("[data-promo-pill]");
+    if (!code) { pill?.remove(); return; }
+    let dismissed = ""; try { dismissed = sessionStorage.getItem(PROMO_PILL_X) || ""; } catch {}
+    if (force) { try { sessionStorage.removeItem(PROMO_PILL_X); } catch {} dismissed = ""; }
+    if (dismissed === code) { pill?.remove(); return; }
+    if (!pill) { pill = document.createElement("div"); pill.className = "promopill"; pill.dataset.promoPill = ""; pill.setAttribute("role", "status"); grid.insertAdjacentElement("beforebegin", pill); }
+    pill.innerHTML = `<span>Code <b>${esc(code)}</b> active — discount applies automatically in your bag</span><button type="button" class="promopillx" data-promo-pill-x aria-label="Dismiss">×</button>`;
+  }
+  function scrollToSale() {
+    const t = document.querySelector("[data-grid]") || document.getElementById("main");
+    t?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function pageFile(path) { return String(path || "").split("/").pop() || "index.html"; }
+  document.addEventListener("click", e => {
+    if (e.target.closest("[data-promo-pill-x]")) {
+      const code = activePromoCode(); try { if (code) sessionStorage.setItem(PROMO_PILL_X, code); } catch {}
+      document.querySelector("[data-promo-pill]")?.remove(); return;
+    }
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target.closest(".annc a, a.dealc"); if (!a || a.target === "_blank") return;
+    let u; try { u = new URL(a.href, location.href); } catch { return; }
+    if (u.origin !== location.origin || pageFile(u.pathname) !== pageFile(location.pathname)) return;
+    e.preventDefault();
+    const code = String(u.searchParams.get("code") || u.searchParams.get("coupon") || "").trim().toUpperCase();
+    if (code && /^[A-Z0-9_-]{2,30}$/.test(code)) {
+      pendingCode.set(code);
+      const saved = pendingCode.get();
+      if (saved && saved === code && !isRefCode(saved)) showPromoToast(saved);
+      mountPromoPill(true);
+    }
+    scrollToSale();
+  });
+  const bootPromoUi = () => { if (promoFromLink) showPromoToast(promoFromLink); mountPromoPill(); };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootPromoUi);
+  else bootPromoUi();
   // v5.2: real scroll lock for sheets on iPhone (overflow:hidden alone lets the page underneath scroll and shift fixed bars)
   let lockY = 0;
   function lockScroll(on) {

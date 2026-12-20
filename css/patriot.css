@@ -150,7 +150,8 @@ body.kdragging{cursor:grabbing;user-select:none;-webkit-user-select:none}
 .kitcta{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px;border:1px solid var(--line2);border-left:3px solid var(--red);border-radius:12px;background:var(--card);color:var(--ink);text-decoration:none}
 .kitcta.alt{border-left-color:var(--navy)}
 .kitcta b{display:block;font:700 1.1rem/1.25 Inter,sans-serif;margin:2px 0}.kitcta small{color:var(--muted)}.kitcta em{font-style:normal;color:var(--gold);font:700 12px Inter,sans-serif;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
-.annc a{color:inherit;text-decoration:none}
+.annc a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.annc a:active{opacity:.88}
 .kghost canvas.vial{width:46px;height:auto;display:block}.kghost-ph{display:block;width:46px;height:106px;border-radius:10px;background:linear-gradient(180deg,#1D3FA6 0 18%,rgba(255,255,255,.85) 38% 78%,rgba(255,255,255,.35) 100%)}
 
 /* Compare suppliers */
@@ -306,8 +307,10 @@ html[data-theme=light] body .ft .pays span{color:#C9CFDC}
 /* v5.12: live deals get real space (home card under the hero, note on product pages) */
 .deals{display:grid;gap:12px;margin-top:22px}
 @media(min-width:800px){.deals{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}}
-.dealc{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:16px 18px;border:1px solid rgba(201,164,92,.55);background:linear-gradient(135deg,rgba(201,164,92,.14),rgba(201,164,92,.03) 60%),var(--card);color:inherit;text-decoration:none;transition:border-color .2s,transform .2s}
-.dealc:hover{border-color:var(--gold);transform:translateY(-2px)}
+.dealc{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:16px 18px;border:1px solid rgba(201,164,92,.55);background:linear-gradient(135deg,rgba(201,164,92,.14),rgba(201,164,92,.03) 60%),var(--card);color:inherit;text-decoration:none;transition:border-color .2s,transform .2s;cursor:pointer;-webkit-tap-highlight-color:rgba(201,164,92,.28);touch-action:manipulation}
+@media (hover:hover) and (pointer:fine){.dealc:hover{border-color:var(--gold);transform:translateY(-2px)}}
+.dealc:active{border-color:var(--gold)}
+.dealc:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .dealimg{position:relative;display:grid;place-items:center;width:64px}.dealimg i{position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);font-style:normal;font-size:10px;font-weight:800;letter-spacing:.12em;background:var(--gold);color:#111;padding:2px 7px;border-radius:999px}
 .dealic{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:rgba(201,164,92,.16);color:var(--gold)}
 .dealtx{display:flex;flex-direction:column;gap:3px;min-width:0}.dealtx .kick{margin:0}.dealtx b.serif{font-size:1.35rem;line-height:1.15}.dealtx .muted{font-size:13.5px}.dealtx .lnk{font-size:12px;margin-top:3px}
@@ -832,6 +835,10 @@ body:not([data-chrome="none"]):has(>main:first-child){padding-top:121px}
 .placedref{text-align:left;margin:18px 0}
 .refarrive{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 16px;padding:12px 14px;border:1px solid var(--gold,#c9a54a);border-radius:10px;background:rgba(201,165,74,.08)}
 .refarrive b{display:block}.refarrive span{display:block;font-size:.9rem;opacity:.85}.refarrive .sx{margin-left:auto;background:none;border:0;color:inherit;cursor:pointer}
+.promopill{display:flex;align-items:center;gap:10px;margin:0 0 14px;padding:10px 12px;border:1px solid var(--gold,#c9a54a);border-radius:999px;background:rgba(201,165,74,.1);font-size:13.5px;line-height:1.35}
+.promopill span{flex:1;min-width:0}.promopill b{letter-spacing:.04em}
+.promopillx{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:transparent;color:inherit;font-size:22px;line-height:1;cursor:pointer}
+[data-grid],#main{scroll-margin-top:112px}
 
 /* Dec 20 2026 (Jeff): follow, like & share block, plus the one-time invite */
 .followblk{display:grid;gap:6px;justify-items:center;text-align:center;padding:18px;border-radius:14px;background:var(--card,#101a33);border:1px solid var(--line,#1e2a47)}

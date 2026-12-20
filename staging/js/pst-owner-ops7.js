@@ -27,7 +27,7 @@
   const EXTRA = ["inventory_status", "last_order_date", "last_received_date"], PRODUCT_SRC = ["product_inventory", "product_catalog", "order_items", "incoming_inventory", "inventory_movements", "inventory_labels"];
   const lab = f => String(f).replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
   const MONEY = /(amount|total|price|cost|tax|subtotal|credit|refund_amount|amount_saved)$/i;
-  const fmt = (f, v) => { if (v === null || v === undefined) return ""; if (typeof v === "object") return JSON.stringify(v); if (typeof v === "number" && MONEY.test(f)) return money(v); if (typeof v === "string" && /^\d+(\.\d+)?$/.test(v) && MONEY.test(f)) return money(Number(v)); return String(v); }; // FIX: his preview blanked text like shipping_name
+  const fmt = (f, v) => { if (v === null || v === undefined) return ""; if (typeof v === "object") return JSON.stringify(v); if (typeof v === "number" && MONEY.test(f)) return money(v); if (typeof v === "string" && /^\d+(\.\d+)?$/.test(v) && MONEY.test(f)) return money(Number(v)); if (f === "tracking_number" && window.PPUTracks) return PPUTracks.display(v); return String(v); }; // FIX: his preview blanked text like shipping_name
   const z = n => String(n).padStart(2, "0"), ymd = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
   function presetDates(p) { const t = new Date(), back = n => { const d = new Date(t); d.setDate(d.getDate() - n); return ymd(d); }; // FIX: local days, not UTC
     return p === "today" ? [ymd(t), ymd(t)] : p === "7" ? [back(6), ymd(t)] : p === "30" ? [back(29), ymd(t)] : p === "mtd" ? [ymd(new Date(t.getFullYear(), t.getMonth(), 1)), ymd(t)] : p === "all" ? ["", ""] : null; }

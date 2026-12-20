@@ -823,3 +823,7 @@ body:not([data-chrome="none"]):has(>main:first-child){padding-top:121px}
 .pcset label{display:block;margin:6px 0}.pcset input{width:90px;margin:0 4px}
 .gbox:has(.pctab){overflow-x:auto}
 .pctab button.linkish{background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline}
+.refbox{margin-top:22px;padding:16px;border:1px solid var(--line2,rgba(255,255,255,.15));border-radius:8px}.refbox h3,.refbox h2{margin:0 0 6px}.refcode{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0}.refcode b{font-size:1.2rem;letter-spacing:.06em;padding:6px 12px;border:1px dashed var(--gold,#c9a54a);border-radius:6px}
+.placedref{text-align:left;margin:18px 0}
+.refarrive{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 16px;padding:12px 14px;border:1px solid var(--gold,#c9a54a);border-radius:10px;background:rgba(201,165,74,.08)}
+.refarrive b{display:block}.refarrive span{display:block;font-size:.9rem;opacity:.85}.refarrive .sx{margin-left:auto;background:none;border:0;color:inherit;cursor:pointer}

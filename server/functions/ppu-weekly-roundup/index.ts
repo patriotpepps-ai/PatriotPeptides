@@ -135,8 +135,49 @@ async function gather(since: Date, discountId: string | null, tz = "America/Los_
   });
   const labs = Array.isArray(coas) ? coas : [];
   // sale prices alone don't make a week "new": they can run for weeks. They ride along when something else is new.
-  const news = fresh.length + restocked.length + labs.length + newPromos.length + (discount ? 1 : 0) + sales.length;
-  return { fresh, restocked, onSale, labs, newPromos, discount, sales, news, shareIdx, summary: { new_products: fresh.length, back_in_stock: restocked.length, on_sale: onSale.length, lab_results: labs.length, promotions: newPromos.length, discount_code: discount?.code || null, sales: sales.map(x => x.code) } };
+  const referrals = await gatherReferrals(since);
+  const news = fresh.length + restocked.length + labs.length + newPromos.length + (discount ? 1 : 0) + sales.length + (referrals.orders ? 1 : 0);
+  return { fresh, restocked, onSale, labs, newPromos, discount, sales, referrals, news, shareIdx, summary: { new_products: fresh.length, back_in_stock: restocked.length, on_sale: onSale.length, lab_results: labs.length, promotions: newPromos.length, discount_code: discount?.code || null, sales: sales.map(x => x.code), referral_orders: referrals.orders, referral_credits: referrals.credits, referral_flags: referrals.flags } };
+}
+
+async function gatherReferrals(since: Date) {
+  const empty = { orders: 0, paid: 0, credits: 0, top: [] as Rec[], flags: 0, flagNotes: [] as string[] };
+  try {
+    const iso = since.toISOString();
+    const orders = await rest(`orders?select=id,order_number,created_at,payment_status,ppu_code,customer_name,customer_email,customer_phone,shipping_phone,shipping_address,shipping_city,shipping_state,shipping_zip&ppu_code=like.REF*&created_at=gte.${encodeURIComponent(iso)}&order=created_at.desc&limit=500`);
+    const rows = Array.isArray(orders) ? orders : [];
+    if (!rows.length) return empty;
+    const codes = [...new Set(rows.map((o: Rec) => String(o.ppu_code || "").toUpperCase()).filter(Boolean))];
+    const refs = codes.length ? await rest(`ppu_customer_referrals?select=*&code=in.(${codes.map(c => `"${c}"`).join(",")})`).catch(() => []) : [];
+    const ids = [...new Set((Array.isArray(refs) ? refs : []).map((r: Rec) => r.customer_id || r.referrer_id || r.user_id).filter(Boolean))];
+    const profiles = ids.length ? await rest(`customer_profiles?select=user_id,first_name,last_name,email,phone,shipping_address,shipping_city,shipping_state,shipping_zip&user_id=in.(${ids.join(",")})`).catch(() => []) : [];
+    const byCode = new Map((Array.isArray(refs) ? refs : []).map((r: Rec) => [String(r.code || "").toUpperCase(), r]));
+    const byId = new Map((Array.isArray(profiles) ? profiles : []).map((p: Rec) => [p.user_id, p]));
+    const tally = new Map<string, Rec>();
+    let paid = 0, flags = 0;
+    const flagNotes: string[] = [];
+    const digits = (v: any) => String(v || "").replace(/\D/g, "").replace(/^1(\d{10})$/, "$1");
+    const addr = (p: Rec) => [p.shipping_address, p.shipping_city, p.shipping_state, p.shipping_zip].filter(Boolean).join(" ").toLowerCase().replace(/[^a-z0-9]+/g, "");
+    for (const o of rows) {
+      const code = String(o.ppu_code || "").toUpperCase();
+      const ref = byCode.get(code) || {};
+      const owner = byId.get(ref.customer_id || ref.referrer_id || ref.user_id) || {};
+      const name = [owner.first_name, owner.last_name].filter(Boolean).join(" ") || owner.email || code;
+      const hit = tally.get(code) || { name, code, orders: 0, paid: 0 };
+      hit.orders++;
+      if (String(o.payment_status || "").toLowerCase() === "paid") { hit.paid++; paid++; }
+      tally.set(code, hit);
+      const reasons: string[] = [];
+      if (owner.email && o.customer_email && String(owner.email).toLowerCase() === String(o.customer_email).toLowerCase()) reasons.push("email");
+      if (digits(owner.phone) && digits(owner.phone) === digits(o.customer_phone || o.shipping_phone)) reasons.push("phone");
+      if (addr(owner) && addr(owner) === addr(o)) reasons.push("address");
+      if (reasons.length) { flags++; flagNotes.push(`${o.order_number || o.id} · ${reasons.join(", ")}`); }
+    }
+    const top = [...tally.values()].sort((a, b) => b.paid - a.paid || b.orders - a.orders).slice(0, 5);
+    return { orders: rows.length, paid, credits: paid * 10, top, flags, flagNotes };
+  } catch {
+    return empty;
+  }
 }
 
 function compose(g: Rec, tz: string) {
@@ -159,6 +200,7 @@ function compose(g: Rec, tz: string) {
   const d = g.discount, promo = g.newPromos[0], sale = g.sales?.[0];
   if (g.sales?.length && (d || g.sales.length > 1)) lines.push("SALES", ...g.sales.map((x: Rec) => `• ${x.off} with code ${x.code} · ${saleDates(x)}`));
   if (d && g.newPromos.length) lines.push("PROMOTIONS", ...g.newPromos.slice(0, 3).map((p: Rec) => `• ${p.title}`));
+  if (g.referrals?.orders) lines.push("REFER A FRIEND", "Give $10, Get $10. Share your link from Rewards. A friend gets $10 off their first order, and you get $10 store credit when they pay.");
   let message = lines.join("\n");
   if (message.length > 2900) message = message.slice(0, 2900).replace(/\n[^\n]*$/, "") + "\n…and more in the shop";
 
@@ -180,7 +222,20 @@ function compose(g: Rec, tz: string) {
     button_text: allWh ? "Shop wholesale" : "Shop now", button_url: `${SITE_URL}/${allWh ? "wholesale.html" : "catalog.html"}${code ? `?code=${encodeURIComponent(code)}` : ""}`,
     image_url, image_alt: star ? label(star) : "",
     final_note: "Every lot is third-party tested before it ships. Products are for research use only.",
+    owner_digest: referralDigest(g.referrals),
   };
+}
+
+function referralDigest(r: Rec | undefined) {
+  if (!r || !r.orders) return "REFERRALS THIS WEEK\nNo referred orders this week.";
+  const lines = [
+    "REFERRALS THIS WEEK",
+    `• ${r.orders} referred order${r.orders === 1 ? "" : "s"} · ${r.paid} paid`,
+    `• ${money(r.credits)} referral credit earned`,
+  ];
+  if (r.top?.length) lines.push("• Top referrers: " + r.top.map((x: Rec) => `${x.name} (${x.code}, ${x.paid} paid)`).join("; "));
+  lines.push(r.flags ? `• Flagged self-referrals: ${r.flags}${r.flagNotes?.length ? " · " + r.flagNotes.slice(0, 5).join("; ") : ""}` : "• No self-referral flags this week.");
+  return lines.join("\n");
 }
 
 /* ---------- email (same look as send-email-blast) ---------- */
@@ -219,7 +274,8 @@ async function emailPreview(c: Rec, opts: { skipUrl?: string; sendAt?: string; c
   const banner = `<div style="background:#fff8e6;border-bottom:2px solid #c9a45c;padding:16px 20px;font-family:Arial,Helvetica,sans-serif;text-align:center;color:#24303b">${opts.test
     ? `<b>Test preview.</b> Nothing is scheduled. This is what the weekly roundup would look like right now.`
     : `<b>Preview of this week's roundup.</b> It goes to ${opts.count} subscriber${opts.count === 1 ? "" : "s"} ${esc(when)}.${opts.skipUrl ? `<br><a href="${esc(opts.skipUrl)}" style="display:inline-block;margin-top:10px;padding:10px 18px;background:#C8102E;color:#fff;text-decoration:none;border-radius:5px;font-weight:700">Skip this week</a>` : ""}`}</div>`;
-  const built = buildEmail(c, "Jeff", `${SITE_URL}/account.html`, banner);
+  const preview = { ...c, message: [c.message, c.owner_digest].filter(Boolean).join("\n") };
+  const built = buildEmail(preview, "Jeff", `${SITE_URL}/account.html`, banner);
   await sendAll(to.map(addr => ({ from: FROM_EMAIL, to: [addr], reply_to: REPLY_TO_EMAIL, subject: `[Preview] ${c.subject}`.slice(0, 160), html: built.html, text: built.text, tags: [{ name: "message_type", value: "roundup_preview" }] })));
   return to.length;
 }

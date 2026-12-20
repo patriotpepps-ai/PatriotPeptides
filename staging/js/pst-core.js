@@ -403,17 +403,27 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     try { if (IS_BOT()) return; const a = partnerAttr(), partner = String(d.partner || a.source || "").toLowerCase(); if (!/^[a-z0-9_-]{2,30}$/.test(partner)) return; const { v, s } = ids();
       client().rpc("ppu_log_referral", { p: { partner, event, session: s.id, visitor: v, sku: d.sku || null, qty: d.qty ?? null, code: d.code || null, utm_source: a.source || null, utm_medium: a.medium || null, utm_campaign: a.campaign || null, utm_content: a.content || null } }).then(() => {}, () => {}); } catch {}
   }
+  const isRefCode = c => (window.PPUReferral?.isRefCode ? window.PPUReferral.isRefCode(c) : /^REF[-A-Z0-9]{2,27}$/.test(String(c || "").trim().toUpperCase()));
+  function readPendingRaw() { try { return JSON.parse(localStorage.getItem(CODE_KEY) || "null"); } catch { return null; } }
+  function writePending(code) {
+    const incoming = String(code || "").trim().toUpperCase(); if (!incoming) return;
+    const cur = readPendingRaw();
+    if (window.PPUReferral?.nextPending) { const n = window.PPUReferral.nextPending(cur, incoming); if (n) localStorage.setItem(CODE_KEY, JSON.stringify(n)); return; }
+    const have = cur && Date.now() - Number(cur.at || 0) < 14 * 864e5 ? String(cur.code || "").toUpperCase() : "";
+    if (/^REF[-A-Z0-9]{2,27}$/.test(have) && incoming === "WELCOME10") return;
+    localStorage.setItem(CODE_KEY, JSON.stringify({ code: incoming, at: Date.now() }));
+  }
   // ?code= / ?coupon= on any page: remember the code (applied in the bag once the shopper is signed in), then drop it from the address, keeping UTM tags
   (function codeFromLink() {
     try { const q = new URLSearchParams(location.search), c = String(q.get("code") || q.get("coupon") || "").trim().toUpperCase(); if (!c) return;
-      if (/^[A-Z0-9_-]{2,30}$/.test(c)) localStorage.setItem(CODE_KEY, JSON.stringify({ code: c, at: Date.now() }));
+      if (/^[A-Z0-9_-]{2,30}$/.test(c)) writePending(c);
       const u = new URL(location.href); u.searchParams.delete("code"); u.searchParams.delete("coupon"); history.replaceState(null, "", u.pathname + u.search + u.hash);
     } catch {}
   })();
   // a link inside the shop that keeps this visit's UTM tags (used when a partner link has to send the shopper somewhere else)
   function withUtm(href) { try { const u = new URL(href, location.href); new URLSearchParams(location.search).forEach((v, k) => { if (/^utm_/.test(k)) u.searchParams.set(k, v); }); return u.href; } catch { return href; } }
   document.addEventListener("DOMContentLoaded", () => { try { const q = new URLSearchParams(location.search); if (!q.get("utm_source") || document.body?.dataset.page === "partner") return; const k = "ppu_ref_land_" + q.get("utm_source"); if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1"); logReferral("landing", { partner: q.get("utm_source") }); } catch {} });
-  const pendingCode = { get() { try { const p = JSON.parse(localStorage.getItem(CODE_KEY) || "null"); return p && Date.now() - p.at < 14 * 864e5 ? p.code : ""; } catch { return ""; } }, clear() { try { localStorage.removeItem(CODE_KEY); } catch {} } };
+  const pendingCode = { get() { try { const p = JSON.parse(localStorage.getItem(CODE_KEY) || "null"); return p && Date.now() - p.at < 14 * 864e5 ? p.code : ""; } catch { return ""; } }, set(code) { writePending(code); }, clear() { try { localStorage.removeItem(CODE_KEY); } catch {} } };
   function addToCart(key, n = 1) { track("add_to_bag", { key, qty: n }); const c = readCart(), e = c.find(i => i.key === key); if (e) e.quantity += n; else c.push({ key, quantity: n }); writeCart(c); }
   function setQty(key, n) { n = Math.min(9999, Math.max(0, Math.floor(Number(n) || 0))); writeCart(readCart().map(i => i.key === key ? { ...i, quantity: n } : i).filter(i => i.quantity > 0)); }
   const count = () => readCart().reduce((s, i) => s + i.quantity, 0);
@@ -590,6 +600,12 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     if (speed === "express") return { ship: CFG.expressRate, wholesale: false, express: true, speed: "express" };
     return { ship: sub >= CFG.freeShip ? 0 : CFG.shipRate, wholesale: false, speed: "standard" };
   }
+  function codeBase(items, discount) {
+    const list = items || [];
+    if (isRefCode(discount?.code)) return round(list.reduce((s, i) => s + Number(i.t || 0), 0));
+    const sub = list.reduce((s, i) => s + Number(i.t || 0), 0), kit = kitInfo(list);
+    return round(Math.max(0, sub - kit.amount));
+  }
   function discountAmount(sub, d) {
     const base = Math.max(0, Number(sub || 0)); if (!d || base <= 0) return 0;
     const t = String(d.discount_type || "").toLowerCase(), pc = Math.max(0, d.percent_off || 0), am = Math.max(0, d.amount_off || 0);
@@ -746,9 +762,9 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     const ship = sq.ship, express = sq.speed === "express";
     await kitCfg(true); // price the kit with Jeff's current settings
     const kit = kitInfo(priced), kitDisc = kit.amount;
-    const codeDisc = discountAmount(sub - kitDisc, discount), payDisc = payDiscount(sub - kitDisc, payMethod, discount);
+    const codeDisc = discountAmount(codeBase(priced, discount), discount), payDisc = payDiscount(sub - kitDisc, payMethod, discount);
     const disc = round(codeDisc + payDisc + kitDisc);
-    const total = round(sub + ship - disc);
+    const total = Math.max(0, round(sub + ship - disc));
     const short = priced.filter(i => i.q > qty(i.p)).map(i => `${i.p.display_name} ${i.p.strength || ""}`.trim() + `: ${qty(i.p)} ready now, ${i.q - qty(i.p)} on backorder`);
     const rd = k => (rem[k] && rem[k].d > 0 ? rem[k] : null), rdays = i => { const r = rd(i.p.product_key); return r ? (r.a && r.pv ? Math.min(365, r.d * Math.max(1, i.q)) : r.d) : null; };
     const remindLines = priced.filter(i => rd(i.p.product_key)).map(i => `${i.p.display_name} ${i.p.strength || ""}`.trim() + ` ${rd(i.p.product_key).a ? "auto, ~" : "in "}${Math.round(rdays(i) / 7)} wks`);
@@ -766,7 +782,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
       shipping_service: express ? "express" : "standard",
       utm_source: attr.source || null, utm_medium: attr.medium || null, utm_campaign: attr.campaign || null, utm_content: attr.content || null,
       customer_notes: [express ? `Delivery method: Shipping · EXPRESS ($${ship.toFixed(2)})` : `Delivery method: Shipping`, sq.freeCode && discount?.code ? `Free shipping: code ${String(discount.code).toUpperCase()}` : "", priced.some(i => isWholesale(i.p)) ? `Wholesale shipping: ${stQ || "state unknown"} · $${ship.toFixed(2)}` : "", kitDisc ? `Kit savings: ${kit.label} (−$${kitDisc.toFixed(2)})` : "", remindLines.length ? `Reorder reminder: ${remindLines.join("; ")}` : "", payDisc ? `Payment discount: ${payMethod.label} ${payMethod.pct}% (−$${payDisc.toFixed(2)})` : "", short.length ? `Backorder: ${short.join("; ")}` : "", notes].filter(Boolean).join("\n"),
-      subtotal: sub, discount: disc, subtotal_before_discount: sub, discount_amount: disc, discount_code_amount: codeDisc, ppu_code: codeDisc > 0 && discount?.code ? String(discount.code).trim() : null, vial_discount_amount: kitDisc, discount_percent: payDisc ? payMethod.pct : undefined, store_credit_applied: 0,
+      subtotal: sub, discount: disc, subtotal_before_discount: sub, discount_amount: disc, discount_code_amount: codeDisc, ppu_code: (discount?.code && (codeDisc > 0 || isRefCode(discount.code))) ? String(discount.code).trim() : null, vial_discount_amount: kitDisc, discount_percent: payDisc ? payMethod.pct : undefined, store_credit_applied: 0,
       shipping: ship, tax: 0, tax_rate: 0, tax_region: "", tax_jurisdiction: "", total, source: "website_inquiry", created_at: now, updated_at: now,
       ...(sendPepkeep ? { send_pepkeep: true, send_pepkeep_at: now } : {})
     });
@@ -854,7 +870,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
   <nav aria-label="Menu">
   <details open><summary>Shop</summary><a href="catalog.html">All products</a><a href="catalog.html?stock=1">Available now</a><a href="catalog.html?sort=new">New arrivals</a><a href="catalog.html?sort=best">Best sellers</a><a href="catalog.html?category=Peptide">Peptides</a><a href="catalog.html?category=Multi-Peptide%20Product">Research blends</a><a href="catalog.html?category=Supply">Supplies</a><a href="merch.html">Merch</a></details>
   <details><summary>Research focus</summary><a href="catalog.html?focus=performance">Performance</a><a href="catalog.html?focus=recovery">Recovery</a><a href="catalog.html?focus=longevity">Longevity</a></details>
-  <details><summary>My account</summary><a href="index.html">My products</a><a href="account.html#orders">Orders &amp; tracking</a><a href="saved.html">Saved items</a><a href="account.html#rewards">Rewards &amp; credit</a><a href="account.html#alerts">Notifications</a></details>
+  <details><summary>My account</summary><a href="index.html">My products</a><a href="account.html#orders">Orders &amp; tracking</a><a href="saved.html">Saved items</a><a href="account.html#rewards">Rewards &amp; credit</a><a href="account.html#refer">Refer a friend — Give $10, Get $10</a><a href="account.html#alerts">Notifications</a></details>
   <details><summary>Help</summary><a href="testing.html">Lab reports</a><a href="research-library.html">Research notes</a><a href="research-peptides-a-z.html">Peptides A–Z</a><a href="shipping.html">Shipping &amp; returns</a><a href="faq.html">FAQ</a><a href="contact.html">Contact</a><a href="about.html">About us</a><a href="kit.html">Build a kit</a><a href="wholesale.html">Wholesale</a><a href="bulk-request.html">Bulk requests</a></details>
   <a href="https://www.starnstone.com" class="dlink" target="_blank" rel="noopener">Skin care <span aria-hidden="true">↗</span><span class="sr"> (Star N Stone, opens in a new tab)</span></a>
   </nav>
@@ -876,7 +892,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
   <div class="fcols f4">
     <nav aria-label="Shop"><b>Shop</b><a href="catalog.html">All products</a><a href="research-peptides-a-z.html">Peptides A–Z</a><a href="catalog.html?stock=1">Available now</a><a href="catalog.html?sort=new">New arrivals</a><a href="catalog.html?category=Multi-Peptide%20Product">Research blends</a><a href="kit.html">Build a kit</a><a href="wholesale.html">Wholesale</a><a href="bulk-request.html">Bulk requests</a><a href="merch.html">Merch</a></nav>
     <nav aria-label="Help"><b>Help</b><a href="shipping.html">Shipping &amp; returns</a><a href="faq.html">FAQ</a><a href="testing.html">Lab reports</a><a href="research-library.html">Research notes</a><a href="contact.html">Contact</a><a href="mailto:${CFG.support}">${CFG.support}</a></nav>
-    <nav aria-label="Account"><b>Account</b><a href="account.html">My account</a><a href="account.html#orders">Track an order</a><a href="saved.html">Saved items</a><a href="rewards.html">Researcher rewards</a><a href="install.html">Get the app</a><a href="account.html#alerts">Notifications</a></nav>
+    <nav aria-label="Account"><b>Account</b><a href="account.html">My account</a><a href="account.html#orders">Track an order</a><a href="saved.html">Saved items</a><a href="rewards.html">Researcher rewards</a><a href="account.html#refer" data-reflink>Refer a friend — Give $10, Get $10</a><a href="install.html">Get the app</a><a href="account.html#alerts">Notifications</a></nav>
     <nav aria-label="Company"><b>Company</b><a href="about.html">About us</a><a href="https://www.starnstone.com" target="_blank" rel="noopener">Skin care <span aria-hidden="true">↗</span><span class="sr"> (Star N Stone, opens in a new tab)</span></a><a href="terms.html">Terms</a><a href="privacy.html">Privacy</a></nav>
   </div>
   <div class="pays" aria-label="Ways to pay">${pay.map(x => `<span>${x}</span>`).join("")}</div>
@@ -905,6 +921,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
         } }
       else { $("#drawer nav")?.insertAdjacentHTML("afterend", `<div class="dsign"><a class="btn primary wide" href="login.html">Sign in</a><a class="btn ghost wide" href="register.html">Create account</a></div>`); }
       if (!u) a.href = `login.html?redirect=${encodeURIComponent((location.pathname.split("/").pop() || "index.html") + location.search)}`;
+      $$("[data-reflink]").forEach(el => { el.href = u ? "account.html#refer" : "login.html?redirect=" + encodeURIComponent("account.html#refer"); });
       const promo = await activePromotion(u).catch(() => null), el = $("[data-annc]");
       if (el) { if (promo) el.innerHTML = `<span>${promo.badge ? `<b>${esc(promo.badge)}</b> ` : ""}${esc(promo.title)}</span>${promo.button_link ? `<a href="${esc(promo.button_link)}">${esc(promo.button_text || "Learn more")} →</a>` : ""}`; el.hidden = false; }
     });
@@ -1098,7 +1115,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
   /* ---------- v3.7: notification center (bell), per-category settings, test alert ---------- */
   const PREFS = {
     customer: [["orders", "Order updates", "Payment confirmed, packed, shipped, delivered."], ["reminders", "Reorder reminders", "A heads-up a couple of days before you'd run low."]],
-    owner: [["new_orders", "New order", "Customer, items, total and payment method, the moment it's placed."], ["payments", "Customer says they paid", "When a customer taps \u201cI've sent payment\u201d on their order."], ["payments_in", "Venmo payment received", "Venmo says someone paid you, matched to the order by number and amount."], ["messages", "Contact messages", "Someone writes to you from the Contact page."], ["group_saves", "Group order changes", "A partner joins, changes or drops out of an open group order."], ["cancellations", "Order cancelled", "Including the 24-hour auto-cancel when an order isn't paid."], ["signups", "New account", "Someone signs up, with their email and city."], ["requests", "Requests", "Availability requests (with the running total) and bulk requests."], ["sold_out", "Sold out", "The moment an item hits 0."], ["low_stock", "Low stock", "One note a day when items are running low or out."]]
+    owner: [["new_orders", "New order", "Customer, items, total and payment method, the moment it's placed."], ["payments", "Customer says they paid", "When a customer taps \u201cI've sent payment\u201d on their order."], ["payments_in", "Venmo payment received", "Venmo says someone paid you, matched to the order by number and amount."], ["messages", "Contact messages", "Someone writes to you from the Contact page."], ["group_saves", "Group order changes", "A partner joins, changes or drops out of an open group order."], ["referrals", "Referrals", "A friend places a referral order, or a $10 referral credit lands."], ["cancellations", "Order cancelled", "Including the 24-hour auto-cancel when an order isn't paid."], ["signups", "New account", "Someone signs up, with their email and city."], ["requests", "Requests", "Availability requests (with the running total) and bulk requests."], ["sold_out", "Sold out", "The moment an item hits 0."], ["low_stock", "Low stock", "One note a day when items are running low or out."]]
   };
   async function getPrefs(role = "customer") {
     const u = await getUser(); if (!u) return null;
@@ -1348,10 +1365,47 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
       });
     } catch { /* private mode or old browser: the shopper can still add items by hand */ }
   })();
-  window.PST = { kitCfg, kitRules, kitText, isMerch, merchProducts, allProducts, shipQuote, isWholesale, WS_ZONES, giftLines, flipper, mountFlip, activePromotions, vialCanvas, US_STATES, stateCode, stateSelect, kitInfo, SMS_CONSENT, usPhone, fmtPhone, PREVIEW, lockScroll, CFG, FOCUS, REMIND, $, $$, esc, money, round, params, store, fmtDate, isStandalone, isIOS, client, getUser, getProfile, isAdmin, customerName, firstName,
+  (function referralArrival() {
+    const KEY = "ppu_ref_banner_x";
+    document.addEventListener("DOMContentLoaded", async () => {
+      try {
+        if (document.body.dataset.page === "owner" || document.body.dataset.chrome === "none") return;
+        const code = pendingCode.get(); if (!isRefCode(code)) return;
+        if (sessionStorage.getItem(KEY) === code) return;
+        const signedIn = !!(await getUser().catch(() => null));
+        const copy = window.PPUReferral?.arrivalCopy ? window.PPUReferral.arrivalCopy(signedIn) : (signedIn
+          ? { title: "Your friend's $10 off is ready", body: "$10 comes off your first order at checkout, including sale items and kits." }
+          : { title: "A friend sent you $10 off", body: "$10 off your first order from a friend. Sign in at checkout and the $10 applies automatically." });
+        const bar = document.createElement("div"); bar.className = "refarrive"; bar.setAttribute("role", "status");
+        bar.innerHTML = `<div><b>${esc(copy.title)}</b><span>${esc(copy.body)}</span></div><a class="btn primary sm" href="${signedIn ? "cart.html" : "login.html?redirect=cart.html"}">${signedIn ? "Go to bag" : "Sign in"}</a><button type="button" class="sx" data-refx aria-label="Dismiss">${icon("x", 16)}</button>`;
+        const main = document.getElementById("main"); (main || document.body).insertAdjacentElement("afterbegin", bar);
+        bar.addEventListener("click", e => { if (e.target.closest("[data-refx]")) { try { sessionStorage.setItem(KEY, code); } catch {} bar.remove(); } });
+      } catch {}
+    });
+  })();
+  (function rewardsReferral() {
+    document.addEventListener("DOMContentLoaded", async () => {
+      if (document.body.dataset.page !== "rewards") return;
+      const host = document.querySelector("[data-refpage]"); if (!host) return;
+      const user = await getUser().catch(() => null);
+      if (!user) { host.innerHTML = `<h2>Refer a friend — Give $10, Get $10</h2><p>Give a friend $10 off their first order. When their order is paid, you get $10 store credit. Sign in to get your link.</p><p><a class="btn primary" href="login.html?redirect=${encodeURIComponent("rewards.html")}">Sign in to get your link</a></p>`; return; }
+      host.innerHTML = `<h2>Refer a friend — Give $10, Get $10</h2><p class="muted">Loading your code…</p>`;
+      const r = await client().rpc("ppu_my_referral");
+      if (r.error || !r.data) { host.innerHTML = `<h2>Refer a friend — Give $10, Get $10</h2><p>Open <a href="account.html#refer">My Account → Rewards</a> to see your code.</p>`; return; }
+      const d = r.data, link = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}?code=${encodeURIComponent(d.code)}`;
+      host.innerHTML = `<h2>Refer a friend — Give $10, Get $10</h2><p>Give a friend <b>$10 off</b> their first order. When their order is paid, you get <b>$10 store credit</b>.</p>
+<div class="refcode"><b>${esc(d.code)}</b><button class="btn ghost sm" type="button" data-refcopy>Copy link</button><button class="btn ghost sm" type="button" data-refcodecopy>Copy code</button>${navigator.share ? `<button class="btn primary sm" type="button" data-refshare>Share</button>` : ""}</div>
+<p class="muted small">${esc(link)}</p><p class="small">${Number(d.friends || 0)} friend${Number(d.friends || 0) === 1 ? "" : "s"} · ${money(d.earned || 0)} earned</p>
+<p class="muted small">First order only, one use per friend. The $10 works on sale items and kits. You cannot use your own code.</p>`;
+      host.querySelector("[data-refcopy]").onclick = () => navigator.clipboard?.writeText(link).then(() => toast("Link copied"), () => toast(link));
+      host.querySelector("[data-refcodecopy]").onclick = () => navigator.clipboard?.writeText(d.code).then(() => toast("Code copied"), () => toast(d.code));
+      const sh = host.querySelector("[data-refshare]"); if (sh) sh.onclick = () => navigator.share({ title: "Patriot Peptides USA", text: `Here's $10 off your first order at Patriot Peptides USA with my code ${d.code}.`, url: link }).catch(() => {});
+    });
+  })();
+  window.PST = { isRefCode, kitCfg, kitRules, kitText, isMerch, merchProducts, allProducts, shipQuote, isWholesale, WS_ZONES, giftLines, flipper, mountFlip, activePromotions, vialCanvas, US_STATES, stateCode, stateSelect, kitInfo, SMS_CONSENT, usPhone, fmtPhone, PREVIEW, lockScroll, CFG, FOCUS, REMIND, $, $$, esc, money, round, params, store, fmtDate, isStandalone, isIOS, client, getUser, getProfile, isAdmin, customerName, firstName,
     products, groups, cycles, suggestDays, myHistory, myProducts, isDone, handedOff, stageOf, vialLiquid, paidNotice, gIn, gBest, gMin, unitPrice, onSale, qty, stock, focuses, isBlend, titleParts, productUrl, coaHref, vial, cmpProduct,
     readCart, writeCart, addToCart, setQty, count, refreshCount, cartRows, reminders, setReminder,
-    photo: () => VIAL_ON, vialStudio, bakeBottle, vialSig, vialColorName, LABEL_COLORS, track, validateDiscount, discountAmount, payDiscount, payLabel, OTHER_PAY, isOtherPay, backordersOn, creditBalance, freeVials, choiceRewards, paymentMethods, payCard, submitOrder, venmoLink, openAvailability,
+    photo: () => VIAL_ON, vialStudio, bakeBottle, vialSig, vialColorName, LABEL_COLORS, track, validateDiscount, discountAmount, codeBase, payDiscount, payLabel, OTHER_PAY, isOtherPay, backordersOn, creditBalance, freeVials, choiceRewards, paymentMethods, payCard, submitOrder, venmoLink, openAvailability,
     trackLink, partnerAttr, logReferral, pendingCode, withUtm,
     icon, toast, sheet, closeSheet, saved, isSaved, toggleSaved, heart, recordRecent, recent, badges, gkey, miniBag, addAndShow, openSearch, install, canPrompt, promptInstall, pushSupported, pushState, enablePush, disablePush, getPrefs, setPref, testPush, openInbox, refreshBell, notifyPanel, PREFS, emailPayload, postEmail };
 })();

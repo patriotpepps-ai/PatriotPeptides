@@ -22,7 +22,7 @@
     const kit = P.kitInfo(items), kd = kit.amount;
     const pm = methods.find(m => m.label === pay), pd = P.payDiscount(sub - kd - items.reduce((s, i) => s + (P.isWholesale(i.p) ? i.t : 0), 0), pm, discount); // Dec 19 2026: no payment savings on wholesale kits
     // Dec 17 2026: a code only comes off items that aren't already discounted (sale price or kit savings)
-    const disc = P.discountAmount(P.codeBase(items), discount), total = Math.max(0, round(sub + ship - kd - disc - pd));
+    const disc = P.discountAmount(P.codeBase(items, discount), discount), total = Math.max(0, round(sub + ship - kd - disc - pd));
     const cr = applyCredit ? Math.min(credit, total) : 0;
     return { q, sub, ship, kit, kd, disc, pd, pm, total, cr, due: Math.max(0, round(total - cr)) };
   }
@@ -56,7 +56,7 @@ ${t.cr ? `<div class="r disc"><span>Store credit</span><b>−${money(t.cr)}</b><
 ${delivery === "ship" && live.length && t.q.wholesale ? `<div class="ship"><span>Wholesale shipping${t.q.known ? ` (${t.q.label})` : ""}: ${money(t.ship)}. Arrives ${t.q.days} after your block is ordered.${t.q.known ? "" : " West Coast and Mountain states pay $20."}</span></div>` : ""}${delivery === "ship" && live.length && t.q.express ? `<div class="ship"><span>Express: UPS express shipping, usually 1–2 days once shipped.</span></div>` : ""}${delivery === "ship" && live.length && t.q.freeCode ? `<div class="ship"><span>Standard shipping is free with ${esc(discount?.code || "your code")}. Express is still ${money(P.CFG.expressRate)}.</span></div>` : ""}${delivery === "ship" && live.length && !t.q.wholesale && !t.q.express && !t.q.freeCode ? `<div class="ship"><div class="shipbar"><i style="width:${Math.min(100, t.sub / P.CFG.freeShip * 100)}%"></i></div><span>${t.ship ? `${money(P.CFG.freeShip - t.sub)} away from free shipping` : "You've got free shipping"}</span></div>` : ""}</div>`;
     const pc = P.pendingCode?.get();
     if (!user) return `<div class="box">${sum}</div><div class="signin"><h3 class="serif" style="font-size:1.5rem">Sign in to check out</h3>${pc ? `<p class="notice ok small" style="margin:0 0 10px">Sign in and <b>${esc(pc)}</b> applies automatically.</p>` : ""}<p class="muted small">Orders are saved to your account so you can track them and reorder in a tap.</p>
-<a class="btn primary wide" href="login.html?redirect=cart.html">Sign in</a><a class="btn ghost wide" style="margin-top:8px" href="register.html">Create an account</a></div>`;
+<a class="btn primary wide" href="login.html?redirect=cart.html">Sign in</a><a class="btn ghost wide" style="margin-top:8px" href="register.html?redirect=cart.html">Create an account</a></div>`;
     const addr = [profile?.shipping_address || profile?.address1 || profile?.address, [profile?.shipping_city || profile?.city, profile?.shipping_state || profile?.state, profile?.shipping_zip || profile?.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
     const otherM = methods.find(m => m.other), venmo = otherM || methods.find(m => /venmo/i.test(m.id + m.label)), others = methods.filter(m => m !== venmo);
     if (!pay || !methods.some(m => m.label === pay)) pay = venmo ? venmo.label : methods[0]?.label || "";
@@ -187,7 +187,9 @@ ${r.backorder?.length ? `<p class="holdnote">${P.icon("box", 15)} ${r.backorder.
 <ol class="track"><li class="ok"><b>Order placed</b><span>Just now</span></li><li class="cur"><b>Payment confirmed</b><span>${isO ? "Our team will contact you to arrange payment" : "We match it to your order number"}</span></li><li><b>${r.delivery === "pickup" ? "Ready for pickup" : "Packed"}</b><span>${r.delivery === "pickup" ? "We'll text you where and when" : "Goes out the same night"}</span></li><li><b>${r.delivery === "pickup" ? "Picked up" : "Shipped"}</b><span>${r.delivery === "pickup" ? "" : "Tracking in your account"}</span></li></ol>
 <div data-alertcta></div>
 <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><a class="btn ghost" href="account.html">Track this order</a><a class="btn ghost" href="catalog.html">Keep browsing</a></div>
+<div data-placedref></div>
 ${P.followBlock("Follow for restocks, lab reports and giveaways. Rate this order when it lands and we'll pack a surprise gift in your next one.")}</div>`;
+    fillPlacedReferral();
     if (r.due > 0) P.payCard(r.method, r.due, r.no, r.id).then(h => { const el = $("[data-paycard]"); if (el) el.innerHTML = h; }).catch(() => {});
     const cta = $("[data-alertcta]"), st = await P.pushState().catch(() => "unsupported");
     if (st === "off" || st === "needs-install") {
@@ -228,8 +230,22 @@ ${P.followBlock("Follow for restocks, lab reports and giveaways. Rate this order
     if (!e.target.matches("[data-codeform]")) return; e.preventDefault();
     const stat = $("[data-codestat]"), b = e.target.querySelector("button"); b.disabled = true; stat.textContent = "Checking…"; stat.className = "status";
     try { discount = await P.validateDiscount(e.target.code.value); ss.set("ppu_discount", discount); redrawSide();
-      if (!discount.free_shipping && totals().disc <= 0) P.toast("Your bag already has kit savings, sale prices or wholesale kits. Codes only come off items that aren't already discounted."); }
+      if (!discount.free_shipping && totals().disc <= 0 && !P.isRefCode?.(discount.code)) P.toast("Your bag already has kit savings, sale prices or wholesale kits. Codes only come off items that aren't already discounted.");
+      if (P.isRefCode?.(discount.code) && totals().disc <= 0) P.toast("This referral code is saved. $10 comes off when the bag has items to discount."); }
     catch (err) { stat.textContent = err.message || "That code isn't valid."; stat.className = "status bad"; b.disabled = false; }
   });
+  async function fillPlacedReferral() {
+    const box = $("[data-placedref]"); if (!box || !user) return;
+    box.innerHTML = `<section class="refbox placedref"><h3 class="serif">Give $10, Get $10</h3><p class="muted small">Loading your referral link…</p></section>`;
+    const r = await P.client().rpc("ppu_my_referral");
+    if (r.error || !r.data) { box.innerHTML = ""; return; }
+    const d = r.data, link = `https://www.patriotpeptides-usa.com/?code=${encodeURIComponent(d.code)}`;
+    box.innerHTML = `<section class="refbox placedref"><h3 class="serif">Give $10, Get $10</h3><p>Share your link. A friend gets <b>$10 off</b> their first order, and you get <b>$10 store credit</b> when they pay.</p>
+<div class="refcode"><b>${esc(d.code)}</b>${navigator.share ? `<button class="btn primary sm" type="button" data-prefshare>Share</button>` : ""}<button class="btn ghost sm" type="button" data-prefcopy>Copy link</button><button class="btn ghost sm" type="button" data-precode>Copy code</button></div>
+<p class="muted small">${esc(link)}</p></section>`;
+    box.querySelector("[data-prefcopy]").onclick = () => navigator.clipboard?.writeText(link).then(() => P.toast("Link copied"), () => P.toast(link));
+    box.querySelector("[data-precode]").onclick = () => navigator.clipboard?.writeText(d.code).then(() => P.toast("Code copied"), () => P.toast(d.code));
+    const sh = box.querySelector("[data-prefshare]"); if (sh) sh.onclick = () => navigator.share({ title: "Patriot Peptides USA", text: `Here's $10 off your first order at Patriot Peptides USA with my code ${d.code}.`, url: link }).catch(() => {});
+  }
   document.addEventListener("DOMContentLoaded", () => { if (document.body.dataset.page === "cart") load(); });
 })();

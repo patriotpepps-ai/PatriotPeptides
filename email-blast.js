@@ -23,7 +23,15 @@
     button_text:fieldValue("blastButtonText"),
     button_url:fieldValue("blastButtonUrl"),
     final_note:fieldValue("blastFinalNote"),
-    image_url:blastImageUrl
+    image_url:blastImageUrl,
+    promo_code:fieldValue("blastPromoCode"),
+    promo_label:fieldValue("blastPromoLabel"),
+    promo_headline:fieldValue("blastPromoHeadline"),
+    promo_subtext:fieldValue("blastPromoSubtext"),
+    show_hero:byId("blastShowHero")?.checked!==false,
+    show_vials:byId("blastShowVials")?.checked!==false,
+    preheader:fieldValue("blastPreheader"),
+    signoff:fieldValue("blastSignoff")
   }}
 
   function installComposer(){
@@ -50,7 +58,14 @@
           <div class="blast-field full"><label for="blastFeatureBody">Feature Details</label><textarea id="blastFeatureBody" maxlength="3000" placeholder="Optional supporting information..."></textarea></div>
           <div class="blast-field"><label for="blastButtonText">Button Text</label><input id="blastButtonText" maxlength="60" placeholder="Learn More"></div>
           <div class="blast-field"><label for="blastButtonUrl">Button Link</label><input id="blastButtonUrl" type="url" maxlength="500" placeholder="https://www.patriotpeptides-usa.com/"></div>
-          <div class="blast-field full"><label for="blastImageFile">Email Image (optional)</label><input id="blastImageFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><div id="blastImageInfo" style="font-size:12px;margin-top:6px;color:#48576a">Choose an image from your computer (up to 5 MB).</div><button class="blast-mini-button" type="button" id="blastRemoveImageBtn" hidden>Remove Image</button></div>
+          <div class="blast-field full"><label for="blastImageFile">Hero / Email Image (optional)</label><input id="blastImageFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><div id="blastImageInfo" style="font-size:12px;margin-top:6px;color:#48576a">Choose an image from your computer (up to 5 MB). Leave blank to use the vials-on-flag banner.</div><button class="blast-mini-button" type="button" id="blastRemoveImageBtn" hidden>Remove Image</button></div>
+          <div class="blast-field"><label for="blastPromoCode">Promo Code</label><input id="blastPromoCode" maxlength="40" placeholder="WELCOME10"></div>
+          <div class="blast-field"><label for="blastPromoLabel">Promo Label</label><input id="blastPromoLabel" maxlength="80" placeholder="Optional"></div>
+          <div class="blast-field"><label for="blastPromoHeadline">Promo Headline</label><input id="blastPromoHeadline" maxlength="160" placeholder="Optional"></div>
+          <div class="blast-field"><label for="blastPromoSubtext">Promo Subtext</label><input id="blastPromoSubtext" maxlength="600" placeholder="Optional"></div>
+          <div class="blast-field full blast-toggles"><label><input id="blastShowHero" type="checkbox" checked> Show hero banner</label><label><input id="blastShowVials" type="checkbox" checked> Show six-vial showcase</label></div>
+          <div class="blast-field"><label for="blastPreheader">Preheader</label><input id="blastPreheader" maxlength="180" placeholder="Inbox preview text"></div>
+          <div class="blast-field"><label for="blastSignoff">Signoff</label><input id="blastSignoff" maxlength="400" placeholder="Optional"></div>
           <div class="blast-field full"><label for="blastFinalNote">Final Note</label><textarea id="blastFinalNote" maxlength="1200" placeholder="Optional closing note or contact information."></textarea></div>
         </div><p class="blast-template-note">Customer names, Patriot Peptides USA branding, the research disclaimer, and each recipient’s unsubscribe link are inserted automatically.</p></section>
         <aside class="blast-recipient-pane"><div class="blast-recipient-title">Recipients</div><input class="blast-recipient-search" id="blastRecipientSearch" type="search" placeholder="Search name or email"><div class="blast-recipient-tools"><button class="blast-mini-button" type="button" id="blastSelectVisibleBtn">Select Visible</button><button class="blast-mini-button" type="button" id="blastClearVisibleBtn">Clear Visible</button></div><div class="blast-count" id="blastRecipientCount">0 selected</div><div class="blast-recipient-list" id="blastRecipientList"></div><iframe class="blast-preview-frame" id="blastPreviewFrame" title="Email preview"></iframe></aside>

@@ -3,6 +3,7 @@
 // short "we got your message". Spam guards: hidden honeypot field, at least 3 s on the page, 3 per hour per email or IP, 40 per hour overall.
 // Owner copies go to ADMIN_ALERT_EMAILS if set, else every active admin_users email. Deploy with verify_jwt off (public form).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import { brandedShell } from "../_shared/ppu-email.ts";
 
 type Rec = Record<string, any>;
 const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -25,11 +26,7 @@ async function send(to: string[], subject: string, html: string, text: string, r
   const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: FROM, to, subject, html, text, ...(replyTo ? { reply_to: replyTo } : REPLY ? { reply_to: REPLY } : {}) }) });
   return { ok: r.ok };
 }
-const shell = (inner: string) => `<!doctype html><html><body style="margin:0;padding:0;background:#eef1f5"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#eef1f5"><tr><td align="center" style="padding:18px 10px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border-radius:14px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#24303b">
-<tr><td bgcolor="#0A1020" align="center" style="background:#0A1020;padding:16px"><img src="${ASSET}/img/email/emblem-96.png" alt="" width="36" height="36" style="vertical-align:middle;border:0"> <span style="vertical-align:middle;font-size:18px;font-weight:800;letter-spacing:.08em;color:#fff">PATRIOT PEPTIDES</span></td></tr>
-<tr><td style="padding:24px 22px 18px">${inner}</td></tr>
-<tr><td bgcolor="#0A1020" style="background:#0A1020;padding:14px;text-align:center;font-size:12px;color:#a9b3c7">For research use only. Not for human consumption.</td></tr></table></td></tr></table></body></html>`;
+const shell = (inner: string) => brandedShell(inner, "Patriot Peptides USA", { site_url: SITE, show_hero: false, show_vials: false });
 
 serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });

@@ -1,4 +1,12 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
+import {
+  boolFlag,
+  buildBrandedEmail,
+  esc,
+  firstName,
+  safeUrl,
+  type Rec,
+} from "../_shared/ppu-email.ts";
 
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")||"";
 const SUPABASE_ANON_KEY=Deno.env.get("SUPABASE_ANON_KEY")||Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||"";
@@ -9,14 +17,9 @@ const REPLY_TO_EMAIL=Deno.env.get("REPLY_TO_EMAIL")||"info@patriotpeptides-usa.c
 const SITE_URL=Deno.env.get("SITE_URL")||"https://www.patriotpeptides-usa.com";
 const LOGO_URL=Deno.env.get("LOGO_URL")||`${SITE_URL}/img/patriot-lockup.png`;
 const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, x-client-info, apikey, content-type","Access-Control-Allow-Methods":"GET, POST, OPTIONS"};
-type Rec=Record<string,any>;
 
 function json(body:Rec,status=200){return new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}})}
-function esc(v:any){return String(v??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
-function lines(v:any){return esc(v).split(/\r?\n/).filter(Boolean).map(line=>`<p style="margin:0 0 13px;color:#24303b;font-size:16px;line-height:1.7">${line}</p>`).join("")}
-function textLines(v:any){return String(v??"").trim()}
 function email(v:any){const value=String(v??"").trim().toLowerCase();return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)?value:""}
-function safeUrl(v:any){const value=String(v??"").trim();if(!value)return"";const candidate=/^[a-z][a-z0-9+.-]*:\/\//i.test(value)?value:`https://${value}`;try{const parsed=new URL(candidate);return ["http:","https:"].includes(parsed.protocol)?parsed.toString():""}catch{return""}}
 function hex(bytes:ArrayBuffer){return [...new Uint8Array(bytes)].map(byte=>byte.toString(16).padStart(2,"0")).join("")}
 async function unsubscribeToken(address:string){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(SUPABASE_SERVICE_ROLE_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return hex(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(address)))}
 function equalToken(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
@@ -49,26 +52,77 @@ async function uploadBlastImage(payload:Rec){
  if(!response.ok)throw new Error("Image upload failed.");
  return json({ok:true,image_url:SUPABASE_URL+"/storage/v1/object/public/email-blast-images/"+key});
 }
-function cleanContent(payload:Rec){
-  const content={subject:String(payload.subject||"").trim().slice(0,140),category:String(payload.category||"Patriot Peptides USA Update").trim().slice(0,80),headline:String(payload.headline||"").trim().slice(0,140),message:String(payload.message||"").trim().slice(0,3000),featureLabel:String(payload.feature_label||"").trim().slice(0,80),featureTitle:String(payload.feature_title||"").trim().slice(0,160),featureBody:String(payload.feature_body||"").trim().slice(0,3000),buttonText:String(payload.button_text||"").trim().slice(0,60),buttonUrl:safeUrl(payload.button_url),finalNote:String(payload.final_note||"").trim().slice(0,1200),imageUrl:safeUrl(payload.image_url)};
-  if(!content.subject||!content.headline||!content.message)throw new Error("Subject, headline, and opening message are required.");if(Boolean(content.buttonText)!==Boolean(content.buttonUrl))throw new Error("Button text and button link must be provided together.");return content;
+function cleanPerks(raw:any){
+  if(!Array.isArray(raw))return [];
+  return raw.slice(0,8).map((p:Rec)=>({
+    title:String(p?.title||"").trim().slice(0,120),
+    body:String(p?.body||"").trim().slice(0,600),
+    link_text:String(p?.link_text||"").trim().slice(0,60),
+    link_url:safeUrl(p?.link_url),
+    accent:String(p?.accent||"").trim().slice(0,20),
+  })).filter((p:Rec)=>p.title||p.body);
 }
-// Dec 20 2026 (Jeff): every email asks people to follow, like and share
-const FOLLOW_FB = "https://www.facebook.com/share/1ESatDqV3b/", FOLLOW_IG = "https://www.instagram.com/inkfreak_69/";
-const FOLLOW_ROW = `<tr><td bgcolor="#f4f6fa" style="background:#f4f6fa;padding:18px 20px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;border-top:1px solid #e3e7ef"><p style="margin:0 0 4px;font-size:15px;font-weight:800;color:#12266E">Follow, like &amp; share Patriot Peptides USA</p><p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#4a5568">Restocks, new lab reports and giveaways go up there first.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td style="border-radius:8px;background:#1877F2" bgcolor="#1877F2"><a href="${FOLLOW_FB}" style="display:inline-block;padding:10px 18px;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;border-radius:8px">Follow on Facebook</a></td><td width="10" style="width:10px"></td><td style="border-radius:8px;background:#B22234" bgcolor="#B22234"><a href="${FOLLOW_IG}" style="display:inline-block;padding:10px 18px;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;border-radius:8px">Follow on Instagram</a></td></tr></table></td></tr>`;
+function cleanContent(payload:Rec){
+  const promo=String(payload.promo_code||payload.coupon_code||payload.discount_code||"").trim().slice(0,40);
+  const content={
+    subject:String(payload.subject||"").trim().slice(0,140),
+    category:String(payload.category||"Patriot Peptides USA Update").trim().slice(0,80),
+    headline:String(payload.headline||"").trim().slice(0,140),
+    message:String(payload.message||"").trim().slice(0,3000),
+    featureLabel:String(payload.feature_label||payload.promo_label||"").trim().slice(0,80),
+    featureTitle:String(payload.feature_title||payload.promo_headline||"").trim().slice(0,160),
+    featureBody:String(payload.feature_body||payload.promo_subtext||"").trim().slice(0,3000),
+    buttonText:String(payload.button_text||"").trim().slice(0,60),
+    buttonUrl:safeUrl(payload.button_url),
+    finalNote:String(payload.final_note||"").trim().slice(0,1200),
+    imageUrl:safeUrl(payload.image_url),
+    promoCode:promo,
+    promoLabel:String(payload.promo_label||"").trim().slice(0,80),
+    promoHeadline:String(payload.promo_headline||"").trim().slice(0,160),
+    promoSubtext:String(payload.promo_subtext||"").trim().slice(0,600),
+    showHero:boolFlag(payload.show_hero,true),
+    showVials:boolFlag(payload.show_vials,true),
+    perks:cleanPerks(payload.perks),
+    signoff:String(payload.signoff||"").trim().slice(0,400),
+    preheader:String(payload.preheader||"").trim().slice(0,180),
+  };
+  if(!content.subject||!content.headline||!content.message)throw new Error("Subject, headline, and opening message are required.");
+  if(Boolean(content.buttonText)!==Boolean(content.buttonUrl))throw new Error("Button text and button link must be provided together.");
+  return content;
+}
 function buildEmail(content:Rec,profile:Rec,unsubscribeUrl:string){
-  const name=String(profile.first_name||"").trim()||"there";
-  const feature=content.featureTitle||content.featureBody?`<div style="margin:24px 0;padding:24px;border:1px solid #e8e3da;border-radius:8px;background:#faf9f6">${content.featureLabel?`<p style="margin:0 0 8px;color:#C8102E;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase">${esc(content.featureLabel)}</p>`:""}${content.featureTitle?`<h2 style="margin:0 0 12px;color:#12266E;font-family:Georgia,'Times New Roman',serif;font-size:25px;line-height:1.25;font-weight:500">${esc(content.featureTitle)}</h2>`:""}${lines(content.featureBody)}</div>`:"";
-  const image=content.imageUrl?`<p style="margin:22px 0"><img src="${esc(content.imageUrl)}" alt="Email image" width="560" style="display:block;width:560px;max-width:100%;height:auto;border:0;border-radius:8px"></p>`:"";
-  const button=content.buttonText?`<p style="margin:26px 0"><a href="${esc(content.buttonUrl)}" style="display:inline-block;padding:13px 22px;border-radius:5px;background:#12266E;color:#fff;text-decoration:none;font-weight:700">${esc(content.buttonText)}</a></p>`:"";
-  const html=`<!doctype html><html><body style="margin:0;padding:0;background:#f4f2ed"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;background:#f4f2ed"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="640" cellpadding="0" cellspacing="0" style="width:100%;max-width:640px;border-collapse:collapse;background:#fff;border:1px solid #e3ded3;border-radius:12px;overflow:hidden"><tr><td align="center" style="padding:28px 24px 24px;border-bottom:1px solid #C7CCD4"><a href="${esc(SITE_URL)}"><img src="${esc(LOGO_URL)}" width="245" alt="Patriot Peptides USA" style="display:block;width:245px;max-width:72%;height:auto;border:0"></a></td></tr><tr><td style="padding:36px 34px 38px;font-family:Arial,Helvetica,sans-serif"><p style="margin:0 0 12px;color:#C8102E;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase">${esc(content.category)}</p><h1 style="margin:0 0 18px;color:#12266E;font-family:Georgia,'Times New Roman',serif;font-size:38px;line-height:1.12;font-weight:500">${esc(content.headline)}</h1><p style="margin:0 0 15px;color:#24303b;font-size:16px;line-height:1.7">Hi ${esc(name)},</p>${lines(content.message)}${image}${feature}${button}${content.finalNote?`<div style="margin-top:20px;color:#66717d;font-size:13px;line-height:1.65">${lines(content.finalNote)}</div>`:""}</td></tr>${FOLLOW_ROW}<tr><td style="padding:24px 34px 26px;background:#12266E;font-family:Arial,Helvetica,sans-serif"><p style="margin:0 0 8px;color:#fff;font-size:14px;font-weight:700">Patriot Peptides USA</p><p style="margin:0 0 14px;color:#C7CCD4;font-size:13px;line-height:1.6">Products and information are provided for research purposes only. Not for human consumption.</p><p style="margin:0;color:#c9d1d9;font-size:12px;line-height:1.7"><a href="${esc(SITE_URL)}" style="color:#fff;text-decoration:none">patriotpeptides-usa.com</a> &nbsp;|&nbsp; <a href="mailto:${esc(REPLY_TO_EMAIL)}" style="color:#fff;text-decoration:none">${esc(REPLY_TO_EMAIL)}</a></p><p style="margin:14px 0 0;color:#9eabb7;font-size:11px;line-height:1.6">You are receiving this email because you subscribed to Patriot Peptides USA updates. <a href="${esc(unsubscribeUrl)}" style="color:#C7CCD4">Unsubscribe</a></p></td></tr></table></td></tr></table></body></html>`;
-  const text=[content.headline,`Hi ${name},`,textLines(content.message),content.featureTitle,textLines(content.featureBody),content.buttonText&&content.buttonUrl?`${content.buttonText}: ${content.buttonUrl}`:"",textLines(content.finalNote),`Follow, like & share: Facebook ${FOLLOW_FB} · Instagram ${FOLLOW_IG}`,`Unsubscribe: ${unsubscribeUrl}`].filter(Boolean).join("\n\n");return{html,text};
+  const name=firstName(profile.first_name);
+  return buildBrandedEmail({
+    first_name:name,
+    category:content.category,
+    headline:content.headline,
+    message:content.message,
+    feature_label:content.featureLabel||content.promoLabel,
+    feature_title:content.featureTitle||content.promoHeadline,
+    feature_body:content.featureBody||content.promoSubtext,
+    promo_code:content.promoCode,
+    promo_label:content.promoLabel,
+    promo_headline:content.promoHeadline,
+    promo_subtext:content.promoSubtext,
+    button_text:content.buttonText,
+    button_url:content.buttonUrl,
+    final_note:content.finalNote,
+    image_url:content.imageUrl,
+    show_hero:content.showHero,
+    show_vials:content.showVials,
+    perks:content.perks,
+    signoff:content.signoff,
+    preheader:content.preheader||content.subject,
+    unsubscribe_url:unsubscribeUrl,
+    site_url:SITE_URL,
+    logo_url:LOGO_URL,
+    reply_to:REPLY_TO_EMAIL,
+  });
 }
 async function eligibleProfiles(requested:string[]){
   const [rows,manual]=await Promise.all([rest("customer_profiles?select=email,first_name,last_name,marketing_opt_in,marketing_opt_out"),rest("manual_customers?select=email,first_name,last_name,marketing_opt_in,marketing_opt_out")]);
   const primary=(Array.isArray(rows)?rows:[]),additional=(Array.isArray(manual)?manual:[]);
   const byEmail=new Map([...additional,...primary].filter(row=>row.marketing_opt_in===true&&row.marketing_opt_out!==true&&email(row.email)).map(row=>[email(row.email),row]));
-  // Any unsubscribed matching address blocks sending, even if duplicated in another source.
   const blocked=new Set([...primary,...additional].filter(row=>row.marketing_opt_out===true&&email(row.email)).map(row=>email(row.email)));
   return requested.filter(address=>!blocked.has(address)).map(address=>byEmail.get(address)).filter(Boolean);
 }
@@ -81,7 +135,7 @@ serve(async req=>{
     if(url.searchParams.has("email")&&url.searchParams.has("token"))return await unsubscribePage(req,url);
     if(req.method!=="POST")return json({ok:false,error:"Method not allowed."},405);
     const admin=await requireAdmin(req);const payload=await req.json().catch(()=>({}));if(payload.action==="upload_image")return await uploadBlastImage(payload);const content=cleanContent(payload);
-    if(payload.preview_only===true){const previewAddress=email(admin.email)||"preview@example.com";const token=await unsubscribeToken(previewAddress);const unsubscribeUrl=`${SUPABASE_URL}/functions/v1/send-email-blast?email=${encodeURIComponent(previewAddress)}&token=${token}`;return json({ok:true,preview:{subject:content.subject,...buildEmail(content,{first_name:"Preview"},unsubscribeUrl)}})}
+    if(payload.preview_only===true){const previewAddress=email(admin.email)||"preview@example.com";const token=await unsubscribeToken(previewAddress);const unsubscribeUrl=`${SUPABASE_URL}/functions/v1/send-email-blast?email=${encodeURIComponent(previewAddress)}&token=${token}`;return json({ok:true,preview:{subject:content.subject,...buildEmail(content,{first_name:payload.preview_first_name||"Preview"},unsubscribeUrl)}})}
     if(!RESEND_API_KEY)throw new Error("Email provider is not configured.");
     const requested=[...new Set((Array.isArray(payload.recipients)?payload.recipients:[]).map(email).filter(Boolean))];if(!requested.length)throw new Error("Select at least one recipient.");if(requested.length>500)throw new Error("A single blast is limited to 500 selected recipients.");
     const profiles=await eligibleProfiles(requested);if(!profiles.length)throw new Error("None of the selected recipients are currently subscribed.");

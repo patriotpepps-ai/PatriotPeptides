@@ -123,7 +123,7 @@ ok("group mail, partner page, and share text use 17Track", () => {
   const mail = fs.readFileSync(path.join(root, "server/functions/ppu-group-mail/index.ts"), "utf8");
   const partner = fs.readFileSync(path.join(root, "js/ppu-partner.js"), "utf8");
   const owner = fs.readFileSync(path.join(root, "js/ppu-owner-group.js"), "utf8");
-  assert.ok(mail.includes("function track17(") && mail.includes("Track on 17Track"));
+  assert.ok(mail.includes("function track17(") && mail.includes("Track package") && !/Track on 17Track/.test(mail));
   assert.ok(partner.includes("via: \"17track\"") && partner.includes("track17"));
   assert.ok(owner.includes("via: \"17track\"") && owner.includes("T.track17"));
 });

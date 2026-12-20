@@ -3,6 +3,8 @@
 // POST { action: "weekly", dry?: true } -> orders shipped 7-21 days ago that were never asked (pg_cron, Tuesdays)
 // Header x-roundup-token (same secret as ppu-weekly-roundup). Each order asked is kept in ppu_review_asks, so nobody is asked twice.
 // Unsubscribe links are send-email-blast's (same signing key); anyone opted out is skipped.
+import { buildBrandedEmail, firstName } from "../_shared/ppu-email.ts";
+
 const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "", FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>", REPLY = Deno.env.get("REPLY_TO_EMAIL") || "info@patriotpeptides-usa.com";
 const SITE = "https://www.patriotpeptides-usa.com", CODE = "THANKYOU10";
@@ -21,25 +23,28 @@ const unsub = async (e: string) => `${SB}/functions/v1/send-email-blast?email=${
 const SHIPPED = ["shipped", "delivered", "complete", "completed"];
 
 function email(first: string, order: string, u: string) {
-  const link = `${SITE}/rate.html?order=${encodeURIComponent(order)}`, shop = `${SITE}/catalog.html?code=${CODE}`, hi = first ? `Hi ${esc(first)},` : "Hi there,";
-  const p = (t: string) => `<p style="margin:0 0 14px;color:#24303b;font-size:16px;line-height:1.6">${t}</p>`;
-  const btn = (href: string, t: string, bg: string) => `<a href="${esc(href)}" style="display:inline-block;margin:4px 6px 4px 0;padding:13px 22px;border-radius:5px;background:${bg};color:#fff;text-decoration:none;font-weight:700">${t}</a>`;
-  const html = `<!doctype html><html><body style="margin:0;padding:0;background:#f4f2ed"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f2ed"><tr><td align="center" style="padding:24px 12px">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#fff;border:1px solid #e3ded3;border-radius:12px;overflow:hidden">
-<tr><td align="center" style="padding:26px 24px;border-bottom:1px solid #C7CCD4"><img src="${SITE}/img/patriot-lockup.png" width="230" alt="Patriot Peptides USA" style="display:block;width:230px;max-width:72%;height:auto;border:0"></td></tr>
-<tr><td style="padding:32px 32px 34px;font-family:Arial,Helvetica,sans-serif">
-<p style="margin:0 0 10px;color:#C8102E;font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase">Thank you</p>
-<h1 style="margin:0 0 18px;color:#12266E;font-family:Georgia,'Times New Roman',serif;font-size:32px;line-height:1.15;font-weight:500">A quick favor, and 10% off your next order</h1>
-${p(hi)}${p("Thank you for ordering from Patriot Peptides USA. If you have 20 seconds, would you rate your order? It's four quick star ratings: order accuracy, shipping, packaging and communication.")}
-<p style="margin:8px 0 20px">${btn(link, "Rate my order", "#12266E")}</p>
-<div style="margin:6px 0 22px;padding:20px 22px;border:1px solid #e8e3da;border-radius:8px;background:#faf9f6"><p style="margin:0 0 6px;color:#C8102E;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase">Our thank-you</p>
-<h2 style="margin:0 0 8px;color:#12266E;font-family:Georgia,'Times New Roman',serif;font-size:24px;font-weight:500">10% off with code ${CODE}</h2>
-<p style="margin:0 0 12px;color:#24303b;font-size:15px;line-height:1.6">Enter it in your bag on your next order. It comes off items that aren't already on sale or kit-priced.</p>${btn(shop, "Shop now", "#C8102E")}</div>
-${p("Anything we could do better? Just reply to this email.")}${p("Thank you,<br>Jeff")}
-</td></tr><tr><td style="padding:22px 32px;background:#12266E;font-family:Arial,Helvetica,sans-serif"><p style="margin:0 0 8px;color:#C7CCD4;font-size:13px;line-height:1.6">Products and information are provided for research purposes only. Not for human consumption.</p>
-<p style="margin:0;color:#9eabb7;font-size:11px;line-height:1.6">You're receiving this because you ordered from Patriot Peptides USA. <a href="${esc(u)}" style="color:#C7CCD4">Unsubscribe</a></p></td></tr></table></td></tr></table></body></html>`;
-  const text = [hi, "Thank you for ordering from Patriot Peptides USA. If you have 20 seconds, would you rate your order? Four quick star ratings: order accuracy, shipping, packaging and communication.", `Rate my order: ${link}`, `Our thank-you: 10% off your next order with code ${CODE}. It comes off items that aren't already on sale or kit-priced. Shop: ${shop}`, "Anything we could do better? Just reply to this email.", "Thank you,\nJeff", "Products are for research use only. Not for human consumption.", `Unsubscribe: ${u}`].join("\n\n");
-  return { html, text, subject: `${first ? `${first}, a` : "A"} quick favor + 10% off your next order` };
+  const name = firstName(first);
+  const link = `${SITE}/rate.html?order=${encodeURIComponent(order)}`, shop = `${SITE}/catalog.html?code=${CODE}`;
+  const built = buildBrandedEmail({
+    first_name: name,
+    category: "Thank you",
+    headline: "A quick favor, and 10% off your next order",
+    message: "Thank you for ordering from Patriot Peptides USA. If you have 20 seconds, would you rate your order? It's four quick star ratings: order accuracy, shipping, packaging and communication.",
+    extra_html: `<p style="margin:8px 0 18px"><a href="${link}" style="display:inline-block;padding:15px 34px;border-radius:10px;background:#C8102E;color:#ffffff;text-decoration:none;font-weight:700;font-size:16px">Rate my order</a></p>`,
+    promo_code: CODE,
+    promo_label: "Our thank-you",
+    promo_headline: "10% off your next order",
+    promo_subtext: "Enter it in your bag on your next order. It comes off items that aren't already on sale or kit-priced.",
+    button_text: "Shop now",
+    button_url: shop,
+    show_hero: true,
+    show_vials: true,
+    signoff: "Thank you,\nJeff",
+    final_note: "Anything we could do better? Just reply to this email.",
+    unsubscribe_url: u,
+    unsubscribe_reason: "You're receiving this because you ordered from Patriot Peptides USA.",
+  });
+  return { html: built.html, text: built.text, subject: `${name !== "there" ? `${name}, a` : "A"} quick favor + 10% off your next order` };
 }
 
 async function candidates(kind: "blast" | "weekly") {

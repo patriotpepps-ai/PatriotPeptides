@@ -187,8 +187,10 @@ ${isNew ? `<label>Cost per vial (optional)<input name="cost" type="number" step=
       const fields = { display_name: name, label_line_1: f.label_line_1.value.trim().toUpperCase() || null, strength, category, price, label_color: f.label_color.value || null, is_active: live, blend_stack: category === "Multi-Peptide Product",
         coming_soon: f.coming_soon.checked, sale_enabled: f.sale_enabled.checked, sale_price: f.sale_enabled.checked && Number(f.sale_price.value) > 0 ? Number(f.sale_price.value) : null, home_feature_rank: f.home_feature_rank.value ? Number(f.home_feature_rank.value) : null, updated_at: now };
       try {
+        let bakeKey = v.product_key;
         if (isNew) {
           const k = pmNextKey();
+          bakeKey = k;
           const ins = () => P.client().from("product_catalog").insert({ product_key: k, sort_name: name, coa_label: "View COA", current_inventory: 0, featured: false, hot_peptide: false, sale_label: null, created_at: now, ...fields }).select("product_key,label_color").single();
           let r1 = await ins(); if (r1.error && /coming_soon/.test(r1.error.message)) { delete fields.coming_soon; r1 = await ins(); } // before the v9 server update
           if (r1.error) throw r1.error;
@@ -205,7 +207,7 @@ ${isNew ? `<label>Cost per vial (optional)<input name="cost" type="number" step=
           P.toast("Saved");
         }
         // save a finished bottle picture for the shop (needs the v7 server update; the site draws it live until then)
-        try { const { data: fresh } = await P.client().from("product_catalog").select("*").eq("display_name", name).eq("strength", strength).order("updated_at", { ascending: false }).limit(1).maybeSingle(); if (fresh) await P.bakeBottle(fresh); } catch {}
+        try { const { data: fresh } = await P.client().from("product_catalog").select("*").eq("product_key", bakeKey).maybeSingle(); if (fresh) await P.bakeBottle(fresh); } catch {}
         P.closeSheet?.(); document.querySelector("#sheet")?.remove(); document.body.classList.remove("noscroll"); pmList();
       } catch (err) { st.textContent = err.message || "Couldn't save."; st.className = "status bad"; btn.disabled = false; }
     });

@@ -588,7 +588,7 @@ label.poline{cursor:pointer}.poline input{width:20px;height:20px;margin:0}.polin
 /* v50 stage 3 */
 .pmform .chip{display:inline-flex}.pmform textarea{padding:10px;background:var(--bg);border:1px solid var(--line2);color:var(--ink);border-radius:4px;font:inherit;font-size:16px}
 .pmmargin{display:grid;align-content:end;gap:2px;padding-bottom:6px}.pmmargin b{font-size:1.3rem;color:var(--gold2)}[data-pmsug]{justify-self:start;font-size:13px}
-.wnbar{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid rgba(201,164,92,.45);background:linear-gradient(135deg,rgba(201,164,92,.14),rgba(201,164,92,.04));padding:14px 16px;border-radius:14px;color:inherit;margin-bottom:12px}
+.wnbar{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:1px solid rgba(201,164,92,.45);background:linear-gradient(135deg,rgba(201,164,92,.14),rgba(201,164,92,.04));padding:14px 16px;border-radius:14px;color:inherit;margin:12px 0 0}
 .wnbar>svg{color:var(--gold2);flex:none}.wnbar span{flex:1}.wnbar b{display:block}.wnbar small{display:block;color:var(--muted);font-size:12.5px}
 .wnbar i{font-style:normal;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;background:var(--gold);color:#17120a;padding:3px 8px;border-radius:99px}
 .wncard{border:1px solid var(--line);background:var(--card);padding:16px;border-radius:14px;margin-bottom:12px}.wncard.now{border-color:rgba(201,164,92,.5)}

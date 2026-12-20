@@ -193,10 +193,14 @@
 ${match ? `<div class="vmatch ${match.status === "matched" ? "ok" : "warn"}">${P.icon(match.status === "matched" ? "check" : "bell", 18)}<span><b>Venmo ${money(match.amount)} from ${esc(match.payer || "someone")}</b><small>${match.status === "matched" ? "Matches this order." : match.status === "guessed" ? "No order number in the note, same total as this order." : `Order total is ${money(o.total)}.`}</small></span></div>` : ""}
 ${o.payment_deadline_at && st.k === "unpaid" ? (() => { const at = new Date(o.payment_deadline_at), held = at - Date.now() > 300 * 864e5; return `<p class="small hold">${P.icon("clock", 14)} ${held ? "Held until paid · auto-cancel off" : `Auto-cancels in ${Math.max(0, Math.round((at - Date.now()) / 36e5))}h if unpaid`} <button class="btn ghost sm" type="button" data-hold="${o.id}" data-on="${held ? "0" : "1"}">${held ? "Turn timer back on" : "Hold until paid"}</button></p>`; })() : ""}
 <div class="oitems">${its.map(i => { const s = shipped.get(String(i.id)) || 0; return `<div class="oline"><span>${esc(i.product_name)} ${esc(i.product_strength || "")} × ${i.quantity}${i.backorder_quantity ? ` <span class="bo">· ${i.backorder_quantity} on backorder</span>` : ""}${s ? ` <span class="muted small">· ${s} shipped</span>` : ""}</span><b>${money(i.line_total)}</b>${ctx.lineExtra ? ctx.lineExtra(o, i) : ""}</div>`; }).join("")}
-<div><span class="muted">${pk ? "Local pickup" : "Shipping"}</span><span>${Number(o.shipping) ? money(o.shipping) : "Free"}</span></div>${Number(o.discount_amount) ? `<div><span class="muted">Discount</span><span>−${money(o.discount_amount)}</span></div>` : ""}<div><b>Total</b><b>${money(o.total)}</b></div></div>
+<div><span class="muted">${pk ? "Local pickup" : "Shipping"}</span><span>${Number(o.shipping) ? money(o.shipping) : "Free"}</span></div>${Number(o.discount_amount) ? (() => { // Dec 20 2026 (Jeff): show the code they typed, not just "Discount"
+  const code = String(o.ppu_code || o.discount_code || "").trim().toUpperCase(), ca = Number(o.discount_code_amount || 0), ka = Number(o.vial_discount_amount || 0), pa = Math.max(0, Number(o.discount_amount || 0) - ca - ka);
+  const row = (l, a) => `<div><span class="muted">${l}</span><span>−${money(a)}</span></div>`;
+  let h = (code ? row(`Code <b class="ocode">${esc(code)}</b>`, ca) : "") + (ka > 0.004 ? row("Kit savings", ka) : "") + (pa > 0.004 ? row(`${esc(o.payment_method ? String(o.payment_method).replace(/_/g, " ") : "Payment")} discount`, pa) : "");
+  return h || row("Discount", o.discount_amount); })() : (String(o.ppu_code || o.discount_code || "").trim() ? `<div><span class="muted">Code</span><span><b class="ocode">${esc(String(o.ppu_code || o.discount_code).trim().toUpperCase())}</b></span></div>` : "")}<div><b>Total</b><b>${money(o.total)}</b></div></div>
 ${o.tracking_number ? `<p class="small">${P.icon("truck", 14)} ${esc(o.tracking_carrier || "")} ${esc(o.tracking_number)}</p>` : ""}<div data-lbmount></div>${!pk && (o.shipping_address || o.shipping_address_line1) ? `<p class="small muted">${P.icon("pin", 14)} ${esc([o.shipping_address || o.shipping_address_line1, o.shipping_city, o.shipping_state, o.shipping_zip].filter(Boolean).join(", "))}</p>` : ""}
 <p class="small muted">${esc(custEmail(o))}${ph ? ` · ${esc(o.customer_phone || o.shipping_phone)}` : ""}</p>
-${shipTo(o)}<div class="ocontact">${ph ? `<button class="btn ghost sm" type="button" data-texts="${o.id}">${P.icon("chat", 15)} Text</button><a class="btn ghost sm" href="tel:${ph}">Call</a>` : ""}${custEmail(o) ? `<a class="btn ghost sm" href="mailto:${esc(custEmail(o))}?subject=${encodeURIComponent("Your Patriot Peptides USA order " + (o.order_number || ""))}">Email</a>` : ""}<button class="btn ghost sm" type="button" data-copy="${esc(o.order_number || o.id)}">Copy #</button></div>
+${shipTo(o)}<div class="ocontact">${ph ? `<button class="btn ghost sm" type="button" data-texts="${o.id}">${P.icon("chat", 15)} Text</button><a class="btn ghost sm" href="tel:${ph}">Call</a>` : ""}${custEmail(o) ? `<a class="btn ghost sm" href="mailto:${esc(custEmail(o))}?subject=${encodeURIComponent("Your Patriot Peptides USA order " + (o.order_number || ""))}">Email</a>` : ""}<button class="btn ghost sm" type="button" data-copy="${esc(o.order_number || o.id)}">Copy #</button>${window.PPUOrderPrint ? `<button class="btn ghost sm" type="button" data-oprint>${P.icon("doc", 15)} Print</button><button class="btn ghost sm" type="button" data-opdf>PDF</button>` : ""}</div>
 <div class="obar">${next}</div>
 ${/^(shipped|partially_shipped|delivered|complete|completed)$/.test(nm(o.order_status || o.status || "")) && custEmail(o) && !/^hand delivered$/i.test(String(o.tracking_number || "")) ? `<div class="resendrow">${P.icon("truck", 16)}<span>${o.shipping_email_sent_at ? `Shipped email sent ${esc(P.fmtDate(o.shipping_email_sent_at))}` : "Shipped email not sent yet"}</span><button class="btn ${o.shipping_email_sent_at ? "ghost" : "primary"} sm" type="button" data-oa="resendship">${o.shipping_email_sent_at ? "Resend" : "Send shipped email"}</button></div>` : ""}
 <details class="omore omail"${mails.some(x => x.action_type === "email_failed") ? " open" : ""}><summary>Emails to the customer${mails.length ? ` (${mails.filter(x => x.action_type === "email_sent").length} sent${mails.some(x => x.action_type === "email_failed") ? `, ${mails.filter(x => x.action_type === "email_failed").length} failed` : ""})` : ""}</summary>
@@ -210,7 +214,9 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
 <a class="btn ghost wide" href="admin.html">Open in full admin</a></details>
 </div>`, { label: `Order ${o.order_number || ""}` });
     w.classList.add("full");
-    w.addEventListener("click", e => { const b = e.target.closest("[data-oa]"); if (b) act(o, b.dataset.oa, { match, hist, left }); });
+    w.addEventListener("click", e => { const b = e.target.closest("[data-oa]"); if (b) act(o, b.dataset.oa, { match, hist, left });
+      if (e.target.closest("[data-oprint]")) PPUOrderPrint.print(o, ctx.items[o.id] || []); // Dec 17 2026: print this order (ppu-order-print.js)
+      if (e.target.closest("[data-opdf]")) PPUOrderPrint.pdf(o, ctx.items[o.id] || []); });
     if (window.PPULabels && !pk) PPULabels.mount(o, w.querySelector("[data-lbmount]"), labelApi()).catch(() => {});
     if (opt.pay && st.k === "unpaid") setTimeout(() => act(o, "paid", { match }), 200);
   }
@@ -516,19 +522,33 @@ ${c.email ? `<button class="btn primary wide" type="button" data-sendinv>Email $
     const when = d => { if (!d) return ""; const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return days === 0 ? "arriving today" : days === 1 ? "arriving tomorrow" : days > 1 ? `arriving in ${days} days` : `${-days} day${days === -1 ? "" : "s"} late`; };
     el.innerHTML = Object.keys(pos).length ? `<h2 class="serif osec">Incoming</h2>${Object.entries(pos).map(([po, rs]) => {
       const vials = rs.reduce((n, r) => n + Number(r.ordered_quantity || 0), 0), un = rs.filter(r => !link(r)), r0 = rs[0], late = r0.expected_arrival_date && new Date(r0.expected_arrival_date) < new Date(new Date().setHours(0, 0, 0, 0));
+      const tr = window.PPUTracks ? PPUTracks.parse(rs.find(r => r.tracking_number)?.tracking_number) : [];
       return `<article class="pocard"><div class="pohd"><div><b>${esc(po)}</b><small>${r0.expected_arrival_date ? `Expected ${P.fmtDate(r0.expected_arrival_date)} · ${when(r0.expected_arrival_date)}` : "No arrival date"}${r0.vendor_name || r0.supplier_name ? ` · ${esc(r0.vendor_name || r0.supplier_name)}` : ""}</small></div><span class="opill ${late ? "bad" : "pend"}">${esc(String(r0.status || "ordered").replace(/_/g, " "))}</span></div>
 <div class="posum"><b>${vials}</b> vials · ${rs.length} product${rs.length === 1 ? "" : "s"}${po !== "(no PO number)" ? ` · <button type="button" class="linkish" data-poopen="${esc(po)}">Open: receive some, tracking, edit</button>` : ""}</div>
+${tr.length && window.PPUTracks ? PPUTracks.linksHtml(tr, { label: "PO tracking", box: tr.length > 1 }) : ""}
 <div class="polines">${rs.map(r => { const l = link(r), c = l && catBy[l.product_key]; return `<div class="poline${l ? "" : " warn"}">${c ? P.vial(c, 22) : `<span class="pov"></span>`}<span><b>${esc(l ? `${l.display_name} ${l.strength || ""}`.trim() : clean(r.product_name))}</b>${l ? "" : `<small>Not linked to one of your products</small><button type="button" class="btn ghost sm pomatch" data-pomatch="${esc(r.id)}">Match to a product</button>`}</span><em>×${Number(r.ordered_quantity || 0)}</em></div>`; }).join("")}</div>
-${un.length ? `<p class="small powarn">${P.icon("bell", 14)} ${un.length} item${un.length === 1 ? " isn't" : "s aren't"} linked to a product, so this order can't be received yet. Tap <b>Match to a product</b> on ${un.length === 1 ? "it" : "each one"}, then receive. (Add it under Products first if it isn't there.)</p>` : ""}
-${po !== "(no PO number)" ? `<button class="btn ${un.length ? "ghost" : "primary"} wide" type="button" data-recv="${esc(po)}"${un.length ? " disabled" : ""}>Receive ${vials} vials</button>` : ""}</article>`; }).join("")}` : "";
+${un.length ? `<p class="small powarn">${P.icon("bell", 14)} ${un.length} item${un.length === 1 ? " isn't" : "s aren't"} linked to a product. You can still receive the order: ${un.length === 1 ? "that line is" : "those lines are"} marked received without adding stock. Tap <b>Match to a product</b> first if you want ${un.length === 1 ? "it" : "them"} counted.</p>` : ""}
+${po !== "(no PO number)" ? `<button class="btn primary wide" type="button" data-recv="${esc(po)}">Receive ${vials} vials</button>` : ""}</article>`; }).join("")}` : "";
     el._pos = pos;
+    await pastPOPane(el);
+  }
+  async function pastPOPane(el) {
+    const { data } = await P.client().from("incoming_inventory").select("po_number,tracking_number,vendor_name,supplier_name,ordered_at,received_at,status").in("status", ["received", "cancelled"]).order("ordered_at", { ascending: false }).limit(400);
+    const map = {}; (data || []).forEach(r => { const k = r.po_number; if (!k) return; (map[k] ||= []).push(r); });
+    const keys = Object.keys(map).slice(0, 40); if (!keys.length) return;
+    el.insertAdjacentHTML("beforeend", `<details class="omore" style="margin-top:14px"><summary>Past purchase orders</summary>${keys.map(po => { const rs = map[po], r0 = rs[0], tr = window.PPUTracks ? PPUTracks.parse(rs.find(x => x.tracking_number)?.tracking_number) : [];
+      return `<article class="pocard"><div class="pohd"><div><b>${esc(po)}</b><small>${esc(r0.vendor_name || r0.supplier_name || "")}${r0.received_at ? ` · received ${esc(P.fmtDate(r0.received_at))}` : ""}</small></div><button type="button" class="linkish" data-poopen="${esc(po)}">Open</button></div>${tr.length && window.PPUTracks ? PPUTracks.linksHtml(tr, { label: "PO tracking", box: tr.length > 1 }) : `<p class="muted small">No tracking on this PO yet.</p>`}</article>`; }).join("")}</details>`);
   }
   async function receivePO(po, el) {
     const rows = el._pos?.[po] || [], n = rows.reduce((s, r) => s + Number(r.ordered_quantity || 0), 0);
-    if (!(await confirmSheet(`Receive ${po}?`, `${rows.map(r => `• ${esc(r.product_name)} — ${r.ordered_quantity} vial(s)`).join("<br>")}<br><br>Total: ${n} vial(s). Confirm only after every vial has been inspected and counted.`, "Receive and add to stock"))) return;
-    const { data, error } = await P.client().rpc("receive_incoming_purchase_order", { p_po_number: po });
+    const lk = r => !!(r.product_id || r.product_key), un = rows.filter(r => !lk(r));
+    if (!(await confirmSheet(`Receive ${po}?`, `${rows.map(r => `• ${esc(r.product_name)} — ${r.ordered_quantity} vial(s)${lk(r) ? "" : " <i>(not linked: marked received, no stock added)</i>"}`).join("<br>")}<br><br>Total: ${n} vial(s). Confirm only after every vial has been inspected and counted.`, "Receive and add to stock"))) return;
+    // Dec 19 2026: received line by line so lines not linked to the catalog don't block the order
+    const ids = rows.filter(r => !["received", "cancelled"].includes(String(r.status || "ordered").toLowerCase())).map(r => String(r.id));
+    const { data, error } = await P.client().rpc("receive_incoming_purchase_order_lines", { p_po_number: po, p_line_ids: ids });
     if (error) { P.toast(error.message); return; }
-    P.toast(`${po} received: ${Number(data?.received_vials ?? n)} vials added`); stockPane(el);
+    P.toast(`${po} received: ${Number(data?.received_vials ?? n)} vials added${data?.unlinked_lines ? ` · ${data.unlinked_lines} unlinked line(s), no stock added` : ""}`); stockPane(el);
+    window.PPULotsOwner?.afterReceive(po, ids);
   }
   function countFlow(p, onDone) { // inventory.html saveRow: physical count with a required note, movement "physical_count"
     const cur = Number(p.current_inventory || 0);
@@ -780,7 +800,7 @@ ${hist.length ? `<label>Goes with<select name="sh"><option value="">Not shipped 
       const os = lkOrders.filter(o => match(hay(o), raw)).slice(0, 25);
       const cs = lkCust.filter(c => match([cnum(c.customer_number), c.email, c.first_name, c.last_name, `${c.first_name || ""} ${c.last_name || ""}`, c.phone].filter(Boolean).join(" ").toLowerCase(), raw)).slice(0, 15);
       const ps = lkProds.filter(p => match(`${p.display_name} ${p.strength || ""} ${p.product_key}`.toLowerCase(), raw)).slice(0, 10);
-      out.innerHTML = (os.length || cs.length || ps.length) ? `${os.length ? `<h3 class="kick">Orders</h3>${os.map(o => `<button type="button" class="crow" data-lko="${o.id}"><span class="cav">${P.icon("box", 16)}</span><span><b>${esc(o.order_number || "")} · ${money(o.total)}</b><small>${esc(custName(o))} · ${P.fmtDate(o.created_at)} · ${esc(stage(o).t)}${o.tracking_number && !/hand/i.test(o.tracking_number) ? ` · ${esc(o.tracking_number)}` : ""}</small></span></button>`).join("")}` : ""}
+      out.innerHTML = (os.length || cs.length || ps.length) ? `${os.length ? `<h3 class="kick">Orders</h3>${os.map(o => `<button type="button" class="crow" data-lko="${o.id}"><span class="cav">${P.icon("box", 16)}</span><span><b>${esc(o.order_number || "")} · ${money(o.total)}</b><small>${esc(custName(o))} · ${P.fmtDate(o.created_at)} · ${esc(stage(o).t)}${o.tracking_number && !/hand/i.test(o.tracking_number) ? ` · ${esc(window.PPUTracks ? PPUTracks.display(o.tracking_number, o.tracking_carrier) : o.tracking_number)}` : ""}</small></span></button>`).join("")}` : ""}
 ${cs.length ? `<h3 class="kick">Customers</h3>${cs.map(c => `<button type="button" class="crow" data-lkc="${esc(c.source + ":" + c.id)}"><span class="cav">${esc(String(c.first_name || c.email || "?")[0].toUpperCase())}</span><span><b>${esc([c.first_name, c.last_name].filter(Boolean).join(" ") || c.email || "Customer")}</b><small>${esc([cnum(c.customer_number), c.email, c.phone].filter(Boolean).join(" · "))}</small></span></button>`).join("")}` : ""}
 ${ps.length ? `<h3 class="kick">Products</h3>${ps.map(p => `<a class="crow" href="${P.productUrl(p)}">${P.vial(p, 24)}<span><b>${esc(p.display_name)} ${esc(p.strength || "")}</b><small>${esc(p.product_key)} · ${P.qty(p)} on hand${p.is_active === false ? " · hidden" : ""}</small></span></a>`).join("")}` : ""}`
         : `<p class="muted small">Nothing matches "${esc(raw)}".</p>`;
@@ -877,7 +897,7 @@ ${r.requirements ? `<p class="small"><b>Requirements:</b> ${esc(r.requirements)}
   async function coaPane(el) {
     el.innerHTML = `<p class="muted small">Loading…</p>`;
     const [{ data, error }, cat] = await Promise.all([P.client().from("coa_records").select("*").order("peptide_name", { ascending: true }).order("strength", { ascending: true }).order("lot_number", { ascending: true }),
-      P.client().from("product_catalog").select("product_key,display_name,sort_name,strength").order("sort_name")]);
+      P.client().from("product_catalog").select("product_key,display_name,sort_name,strength,coa_url,coa_label,is_active").order("sort_name")]);
     if (error) { el.innerHTML = `<p class="notice err">${esc(error.message)}</p>`; return; }
     // Pick the product the report belongs to; it then shows on that product (and its 10-vial kit) on the site
     const prods = (cat.data || []).filter(p => !/vial kit/i.test(p.strength || "")), plab = p => `${p.display_name || p.product_key} ${p.strength || ""}`.trim();
@@ -887,7 +907,13 @@ ${r.requirements ? `<p class="small"><b>Requirements:</b> ${esc(r.requirements)}
 <label>Lot number<input name="lot" required placeholder="JPS20260905" autocapitalize="characters"></label>
 <label>PDF (under 10 MB)<input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
 <p class="status" data-coas></p><button class="btn primary wide" type="submit">Upload and publish</button></form>
-<h3 class="kick" style="margin-top:18px">Published (${(data || []).length})</h3>
+${(() => { // Reports added another way (Gold Standard, emailed PDFs, older files), one row per report with the sizes it covers
+      const up = new Set((data || []).map(r => r.product_key)), g = new Map();
+      for (const p of cat.data || []) { const u = String(p.coa_url || "").trim(); if (!u || /pending/i.test(u) || up.has(p.product_key) || /vial kit/i.test(p.strength || "")) continue; const k = u + "|" + (p.coa_label || ""); if (!g.has(k)) g.set(k, { u, l: p.coa_label || "", ps: [] }); g.get(k).ps.push(p); }
+      const rows = [...g.values()].sort((a, b) => String(a.ps[0].display_name).localeCompare(String(b.ps[0].display_name)));
+      return rows.length ? `<h3 class="kick" style="margin-top:18px">Other reports on the site (${rows.length})</h3><div class="clist">${rows.map(x => `<div class="coarow"><div><b>${esc(x.ps[0].display_name)} ${esc(x.ps.map(p => p.strength).join(", "))}</b><small class="muted">${esc(x.l || "Lab report")}${x.ps.some(p => !p.is_active) ? " · some sizes hidden" : ""}</small></div><div class="coaacts"><a class="btn ghost sm" target="_blank" rel="noopener" href="${esc(/^https?:/.test(x.u) ? x.u : "/" + x.u.replace(/^\//, ""))}">View</a></div></div>`).join("")}</div>` : "";
+    })()}
+<h3 class="kick" style="margin-top:18px">Uploaded here (${(data || []).length})</h3>
 <div class="clist">${(data || []).map(r => `<div class="coarow"><div><b>${esc(r.product_key && byKey[r.product_key] ? plab(byKey[r.product_key]) : `${r.peptide_name} · ${r.strength}`)}</b><small class="muted">Lot ${esc(r.lot_number)}${r.product_key ? " · on the product page" : " · not linked to a product"}</small></div><div class="coaacts"><a class="btn ghost sm" target="_blank" rel="noopener" href="${esc(P.client().storage.from("coa-pdfs").getPublicUrl(r.storage_path).data.publicUrl)}">View</a><button class="btn ghost sm" type="button" data-coaq="${esc(coaLink(r.lot_number, r.peptide_name, r.strength))}">QR link</button><button class="btn ghost sm" type="button" data-coax="${esc(r.id)}" data-coap="${esc(r.storage_path)}" data-coal="${esc(r.lot_number)}">Remove</button></div></div>`).join("") || `<p class="muted small">No certificates uploaded yet.</p>`}</div>`;
     const f = el.querySelector("[data-coaf]");
     f.addEventListener("submit", async e => { e.preventDefault(); const st = f.querySelector("[data-coas]"), b = f.querySelector("[type=submit]");

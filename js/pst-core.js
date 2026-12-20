@@ -184,35 +184,43 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     const name = `${p.display_name} ${p.product_key}`; for (const [re, col] of COLOR_RULES) if (re.test(name)) return col; return "Blue"; };
   const vialHex = p => { const c = vialColorName(p); return /^#/.test(c) ? c : LABEL_COLORS[c.toLowerCase()]; };
   const vialName = p => String(p.label_line_1 || p.display_name || "").replace(/\s*\(.*\)\s*/, "").toUpperCase();
-  const vialStrength = p => { const v = String(p.strength || "").replace(/\s+/g, ""); return /^b-?12\b/i.test(String(p.display_name || "")) ? v.replace(/\/.*$/, "") : v; }; // B12 label reads "10mg" (Mike's rule)
+  const vialStrength = p => { const v = String(p.strength || "").replace(/\s+/g, " ").trim(); return /^b-?12\b/i.test(String(p.display_name || "")) ? v.replace(/\/.*$/, "") : v; }; // B12 label reads "10mg" (Mike's rule)
   // Mike's rules (Oct 2026): what the liquid below the label looks like. Everything else shows the white powder cake.
-  const LIQUID = [[/^b-?12\b/i, "#a3122a"], [/ghk-?cu|\bglow\b|\bklow\b|(^|-)glw\b|(^|-)klw\b/i, "#4f86e8"], [/5-?amino/i, "#f0a35e"]]; // Patriot: GHK-Cu / Glow / Klow powders are blue, 5-Amino cream-orange
-  const vialLiquid = p => (LIQUID.find(([re]) => re.test(String(p.display_name || ""))) || [])[1] || "";
+  const LIQUID = [[/^b-?12\b/i, "#a3122a"], [/ghk(?:-?cu)?|\bglow\b|\bklow\b|\bglw\b|\bklw\b/i, "#3d7fe6"], [/5-?amino/i, "#f0a35e"]]; // Patriot: GHK / GHK-Cu / Glow / GLW / Klow / KLW powders are blue, 5-Amino cream-orange
+  const vialLiquid = p => { const s = `${p.display_name || ""} ${p.product_key || ""} ${p.label_line_1 || ""}`; return (LIQUID.find(([re]) => re.test(s)) || [])[1] || ""; };
   // v112 (Jeff, Nov 19 2026): liquids (BAC water and anything sold by the ml, or a Supply item) show clear water, not the powder cake
   const vialWater = p => /\d\s*ml\b/i.test(String(p.strength || "")) || /^supply$/i.test(String(p.category || "")) || /bac[\s-]*w|water/i.test(String(p.display_name || ""));
-  const vialSig = p => ["ppu8", p.product_key, vialName(p), vialStrength(p), vialHex(p), vialLiquid(p), vialWater(p) ? "water" : ""].join("|");
+  const vialSig = p => ["ppu9", p.product_key, vialName(p), vialStrength(p), vialHex(p), vialLiquid(p), vialWater(p) ? "water" : ""].join("|");
   const vialCache = new Map(); let vialAssets = null; const vialByKey = new Map();
   const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
   function vialAssetsP() {
-    return vialAssets || (vialAssets = Promise.all([loadImg("img/vial-base.webp"), loadImg("img/vial-shade.png"), loadImg("img/vial-stock.png"), fetch("img/vial.json").then(r => r.json()),
-      document.fonts.load("700 40px PSTLabel"), document.fonts.load("17px PSTLabelR"), loadImg("img/patriot-lockup.webp")]).then(([base, shade, stock, m, , , lockup]) => ({ base, shade, stock, m, lockup })));
+    return vialAssets || (vialAssets = Promise.all([loadImg("img/vial-base.webp"), loadImg("img/vial-base-water.webp"), fetch("img/vial.json").then(r => r.json()),
+      document.fonts.load("700 40px PSTLabel"), document.fonts.load("17px PSTLabelR"), loadImg("img/patriot-lockup.webp")]).then(([base, baseWater, m, , , lockup]) => ({ base, baseWater, m, lockup })));
   }
   async function vialCanvas(p, S = 2) {
-    const { base, shade, stock, m, lockup } = await vialAssetsP(), W = m.w * S, H = m.h * S;
+    const { base, baseWater, m, lockup } = await vialAssetsP(), W = m.w * S, H = m.h * S;
     const mk = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; return c; };
-    const out = mk(), g = out.getContext("2d"); g.drawImage(base, 0, 0, W, H);
+    const out = mk(), g = out.getContext("2d");
+    const water = vialWater(p), photo = water ? baseWater : base;
+    g.drawImage(photo, 0, 0, W, H);
     const X = v => v * S, NAVY = "#12266E", RED = "#B22234";
-    // Patriot (Dec 19 2026): vial-base.webp itself now carries the navy cap and red crimp band Jeff asked for, so no tint here
-    if (false) { const capC = mk(), cc = capC.getContext("2d"); cc.drawImage(base, 0, 0, W, H); cc.globalCompositeOperation = "multiply"; cc.fillStyle = "#1D3FA6"; cc.fillRect(0, 0, W, X(118));
-      cc.globalCompositeOperation = "destination-in"; cc.drawImage(base, 0, 0, W, H);
-      g.save(); g.beginPath(); g.rect(0, 0, W, X(118)); g.clip(); g.globalAlpha = .9; g.drawImage(capC, 0, 0); g.restore(); }
-    // powder below the label: tint the glass bottom, keeping the photo's light and shadow
+    // Photoreal bases already carry the navy cap and red crimp, so the old white-cap tint stays off.
+    // Copper peptides and the other vialLiquid colors recolor only the lyophilized cake, keeping its grain and the glass.
     const liq = vialLiquid(p);
-    if (liq) {
-      const y0 = (m.label[1] + m.label[3]) * S, liqC = mk(), lq = liqC.getContext("2d");
-      lq.drawImage(base, 0, 0, W, H); lq.globalCompositeOperation = "multiply"; lq.fillStyle = liq; lq.fillRect(0, 0, W, H);
-      lq.globalCompositeOperation = "destination-in"; lq.drawImage(base, 0, 0, W, H);
-      g.save(); g.beginPath(); g.rect(0, y0, W, H - y0); g.clip(); g.globalAlpha = .92; g.drawImage(liqC, 0, 0); g.restore();
+    if (liq && !water) {
+      const y0 = Math.round((m.label[1] + m.label[3]) * S), hex = liq.replace("#", "");
+      const lr = parseInt(hex.slice(0, 2), 16), lg = parseInt(hex.slice(2, 4), 16), lb = parseInt(hex.slice(4, 6), 16);
+      const pix = g.getImageData(0, y0, W, H - y0), d = pix.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const a = d[i + 3]; if (a < 24) continue;
+        const lum = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+        if (lum < 78) continue; // leave dark glass, rim, and base reflections
+        const shade = Math.min(1.15, lum / 210);
+        d[i] = Math.min(255, lr * shade);
+        d[i + 1] = Math.min(255, lg * shade);
+        d[i + 2] = Math.min(255, lb * shade);
+      }
+      g.putImageData(pix, 0, y0);
     }
     // flat artwork = Jeff's label, laid out top to bottom: lockup, product code, strength, purity | quality row,
     // red "Not for human use" band, RESEARCH USE ONLY. Text is fitted to the front ~74% of the wrap so nothing rolls off the edge.
@@ -223,12 +231,18 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     const kw = LW * .62, kh = kw * lockup.height / lockup.width; a.drawImage(lockup, X(cx - kw / 2), X(at(.07)), X(kw), X(kh));
     const fit = (txt, size, min, wt = 700) => { let f = size; a.font = `${wt} ${X(f)}px PSTLabel`; while (a.measureText(txt).width > X(FW) && f > min) { f -= .5; a.font = `${wt} ${X(f)}px PSTLabel`; } return f; };
     fit(name, 50, 16); a.fillStyle = NAVY; a.textBaseline = "alphabetic"; a.fillText(name, X(cx), X(at(.445)));
-    if (str) { a.font = `700 ${X(20)}px PSTLabel`; a.fillStyle = RED; a.fillText(str, X(cx), X(at(.555))); }
-    // purity | quality row on a navy band like his label
+    if (str) { fit(str, 20, 11); a.fillStyle = RED; a.fillText(str, X(cx), X(at(.555))); }
+    // purity | quality row on a navy band like his label. The narrower photoreal label needs both phrases measured so they stay apart.
     a.fillStyle = NAVY; a.fillRect(X(LX), X(at(.625)), X(LW), X(LH * .1));
-    a.fillStyle = "#fff"; a.textBaseline = "middle"; fit("PURITY 99% HPLC", 12.5, 8);
-    a.fillText("PURITY 99% HPLC", X(cx - FW * .26), X(at(.675))); a.fillText("QUALITY ASSURED", X(cx + FW * .26), X(at(.675)));
-    a.fillRect(X(cx - .8), X(at(.64)), X(1.6), X(LH * .07));
+    a.fillStyle = "#fff"; a.textBaseline = "middle";
+    { const left = "PURITY 99% HPLC", right = "QUALITY ASSURED", gap = 7;
+      let pf = 11; a.font = `700 ${X(pf)}px PSTLabel`;
+      while (pf > 6.5 && a.measureText(left).width + a.measureText(right).width + X(gap * 2 + 2) > X(FW)) { pf -= .5; a.font = `700 ${X(pf)}px PSTLabel`; }
+      const lw = a.measureText(left).width, rw = a.measureText(right).width, mid = X(cx), y = X(at(.675));
+      a.textAlign = "right"; a.fillText(left, mid - X(gap), y);
+      a.textAlign = "left"; a.fillText(right, mid + X(gap), y);
+      a.fillRect(mid - X(.8), X(at(.64)), X(1.6), X(LH * .07));
+      a.textAlign = "center"; }
     a.fillStyle = RED; a.fillRect(X(LX), X(at(.74)), X(LW), X(LH * .085));
     a.fillStyle = "#fff"; a.font = `700 ${X(14)}px PSTLabel`; a.fillText("Not for human use", X(cx), X(at(.7825)));
     a.fillStyle = NAVY; fit("RESEARCH USE ONLY", 17, 10); a.fillText("RESEARCH USE ONLY", X(cx), X(at(.9)));
@@ -238,49 +252,38 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     // label on a cylinder: edges roll away into shadow, a soft key light sits left of centre (legible, not flat)
     { g.save(); g.beginPath(); g.rect(lx, ly, lw, lh); g.clip();
       const sh = g.createLinearGradient(lx, 0, lx + lw, 0);
-      sh.addColorStop(0, "rgba(8,12,24,.42)"); sh.addColorStop(.12, "rgba(8,12,24,.12)"); sh.addColorStop(.3, "rgba(8,12,24,0)");
-      sh.addColorStop(.72, "rgba(8,12,24,0)"); sh.addColorStop(.9, "rgba(8,12,24,.18)"); sh.addColorStop(1, "rgba(8,12,24,.5)");
+      sh.addColorStop(0, "rgba(8,12,24,.55)"); sh.addColorStop(.08, "rgba(8,12,24,.22)"); sh.addColorStop(.22, "rgba(8,12,24,0)");
+      sh.addColorStop(.74, "rgba(8,12,24,0)"); sh.addColorStop(.9, "rgba(8,12,24,.28)"); sh.addColorStop(1, "rgba(8,12,24,.62)");
       g.fillStyle = sh; g.fillRect(lx, ly, lw, lh);
       g.globalCompositeOperation = "screen"; const kl = g.createLinearGradient(lx, 0, lx + lw, 0);
       kl.addColorStop(.2, "rgba(255,255,255,0)"); kl.addColorStop(.3, "rgba(255,255,255,.22)"); kl.addColorStop(.36, "rgba(255,255,255,0)");
       g.fillStyle = kl; g.fillRect(lx, ly, lw, lh); g.restore(); }
-    // v112: clear water: a faint cool tint below the label, a bright meniscus line above it, and a lit bottom curve
-    if (vialWater(p)) { const py = ly + lh, ph = X(78), px0 = X(30), pw = X(240), wy = ly - X(26);
-      // the bottle photo has powder in it: make that part see-through (the page shows through clear water), keeping a little of the glass
-      g.save(); g.beginPath(); g.roundRect ? g.roundRect(px0 + X(6), py, pw - X(12), ph - X(4), X(10)) : g.rect(px0 + X(6), py, pw - X(12), ph - X(4)); g.clip();
-      g.globalCompositeOperation = "destination-out"; g.fillStyle = "rgba(0,0,0,.82)"; g.fillRect(px0, py, pw, ph); g.restore();
-      g.save(); g.beginPath(); g.rect(px0, wy, pw, py + ph - wy); g.clip();
-      g.fillStyle = "rgba(170,205,240,.18)"; g.fillRect(px0, wy, pw, ly - wy); g.fillRect(px0, py, pw, ph); // water above and below the label
-      const mn = g.createLinearGradient(0, wy - X(3), 0, wy + X(7)); mn.addColorStop(0, "rgba(255,255,255,0)"); mn.addColorStop(.35, "rgba(255,255,255,.75)"); mn.addColorStop(.6, "rgba(120,150,190,.35)"); mn.addColorStop(1, "rgba(120,150,190,0)");
-      g.fillStyle = mn; g.fillRect(px0, wy - X(3), pw, X(10)); // meniscus
-      const sd = g.createLinearGradient(px0, 0, px0 + pw, 0); sd.addColorStop(0, "rgba(20,40,80,.22)"); sd.addColorStop(.25, "rgba(20,40,80,0)"); sd.addColorStop(.75, "rgba(20,40,80,0)"); sd.addColorStop(1, "rgba(20,40,80,.26)");
-      g.fillStyle = sd; g.fillRect(px0, wy, pw, py + ph - wy); // glass edges darker through the water
-      g.globalCompositeOperation = "screen"; const bt = g.createRadialGradient(px0 + pw * .5, py + ph, 0, px0 + pw * .5, py + ph, pw * .5); bt.addColorStop(0, "rgba(210,230,255,.35)"); bt.addColorStop(1, "rgba(210,230,255,0)");
-      g.fillStyle = bt; g.fillRect(px0, py, pw, ph); // light collecting in the base
-      g.restore(); }
-    // fine lyophilized powder: a matte cake with a soft, very fine grain (deterministic so every render matches)
-    else { const py = ly + lh, ph = X(78), px0 = X(30), pw = X(240); let r = 1234567;
-      const rnd = () => (r = (r * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    // Water vials use the clear-liquid base, which already has the cool glass and meniscus. A light cool wash keeps that read without covering the photo.
+    if (water) { const py = ly + lh, ph = X(56), px0 = X(42), pw = X(216);
       g.save(); g.beginPath(); g.rect(px0, py, pw, ph); g.clip();
-      const sh = g.createLinearGradient(px0, 0, px0 + pw, 0); sh.addColorStop(0, "rgba(0,0,0,.22)"); sh.addColorStop(.3, "rgba(0,0,0,0)"); sh.addColorStop(.7, "rgba(0,0,0,0)"); sh.addColorStop(1, "rgba(0,0,0,.26)");
-      g.fillStyle = sh; g.fillRect(px0, py, pw, ph);
-      const n = Math.round(2600 * S * S), d = Math.max(1, Math.round(S * .45));
-      for (let i = 0; i < n; i++) { const x = px0 + rnd() * pw, y = py + rnd() * ph, v = rnd();
-        g.fillStyle = v < .6 ? `rgba(255,255,255,${(.03 + rnd() * .06).toFixed(3)})` : `rgba(0,0,0,${(.02 + rnd() * .04).toFixed(3)})`; g.fillRect(x, y, d, d); }
-      const top = g.createLinearGradient(0, py, 0, py + X(12)); top.addColorStop(0, "rgba(0,0,0,.25)"); top.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = top; g.fillRect(px0, py, pw, X(12)); // label's shadow on the cake
+      g.fillStyle = "rgba(168,196,214,.10)"; g.fillRect(px0, py, pw, ph);
+      const mn = g.createLinearGradient(0, py - X(1), 0, py + X(8)); mn.addColorStop(0, "rgba(255,255,255,0)"); mn.addColorStop(.4, "rgba(255,255,255,.55)"); mn.addColorStop(.7, "rgba(150,175,200,.28)"); mn.addColorStop(1, "rgba(150,175,200,0)");
+      g.fillStyle = mn; g.fillRect(px0, py - X(1), pw, X(9));
+      g.restore(); }
+    // White and tinted cakes keep the photographed grain. Only a soft label shadow sits on the cake.
+    else { const py = ly + lh, ph = X(54), px0 = X(44), pw = X(212);
+      g.save(); g.beginPath(); g.rect(px0, py, pw, ph); g.clip();
+      const top = g.createLinearGradient(0, py, 0, py + X(10)); top.addColorStop(0, "rgba(0,0,0,.18)"); top.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = top; g.fillRect(px0, py, pw, X(10));
       g.restore(); }
     // clear glass under angled light: a long diagonal specular, a thin rim light on the right, a cooler reflection low left
-    { g.save(); g.beginPath(); g.roundRect ? g.roundRect(X(18), X(212), X(266), X(472), X(22)) : g.rect(X(18), X(212), X(266), X(472)); g.clip();
+    { g.save(); g.beginPath(); g.roundRect ? g.roundRect(X(36), X(148), X(228), X(456), X(18)) : g.rect(X(36), X(148), X(228), X(456)); g.clip();
       g.globalCompositeOperation = "screen";
-      g.save(); g.translate(X(70), X(120)); g.rotate(-0.21);
-      const sp = g.createLinearGradient(0, 0, X(46), 0); sp.addColorStop(0, "rgba(255,255,255,0)"); sp.addColorStop(.45, "rgba(255,255,255,.34)"); sp.addColorStop(.55, "rgba(255,255,255,.34)"); sp.addColorStop(1, "rgba(255,255,255,0)");
-      g.fillStyle = sp; g.fillRect(0, 0, X(46), X(640));
+      g.save(); g.translate(X(78), X(86)); g.rotate(-0.21);
+      const sp = g.createLinearGradient(0, 0, X(42), 0); sp.addColorStop(0, "rgba(255,255,255,0)"); sp.addColorStop(.45, "rgba(255,255,255,.34)"); sp.addColorStop(.55, "rgba(255,255,255,.34)"); sp.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = sp; g.fillRect(0, 0, X(42), X(560));
       g.restore();
-      const rim = g.createLinearGradient(X(262), 0, X(284), 0); rim.addColorStop(0, "rgba(220,235,255,0)"); rim.addColorStop(.6, "rgba(220,235,255,.38)"); rim.addColorStop(1, "rgba(220,235,255,0)");
-      g.fillStyle = rim; g.fillRect(X(262), X(212), X(22), X(472));
-      const lo = g.createRadialGradient(X(70), X(640), 0, X(70), X(640), X(90)); lo.addColorStop(0, "rgba(150,190,255,.16)"); lo.addColorStop(1, "rgba(150,190,255,0)");
-      g.fillStyle = lo; g.fillRect(X(18), X(540), X(150), X(144));
+      const rim = g.createLinearGradient(X(246), 0, X(262), 0); rim.addColorStop(0, "rgba(220,235,255,0)"); rim.addColorStop(.55, "rgba(220,235,255,.28)"); rim.addColorStop(1, "rgba(220,235,255,0)");
+      g.fillStyle = rim; g.fillRect(X(246), X(156), X(16), X(440));
+      const lo = g.createRadialGradient(X(86), X(575), 0, X(86), X(575), X(78)); lo.addColorStop(0, "rgba(150,190,255,.16)"); lo.addColorStop(1, "rgba(150,190,255,0)");
+      g.fillStyle = lo; g.fillRect(X(40), X(500), X(140), X(110));
       g.restore(); }
+    // Keep every highlight and label pixel inside the photographed vial silhouette.
+    g.save(); g.globalCompositeOperation = "destination-in"; g.drawImage(photo, 0, 0, W, H); g.restore();
     return out;
   }
   // draw only as many pixels as the spot needs (thumbnails are ~10x cheaper), remember results across visits
@@ -289,7 +292,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   async function vialURL(p, sc = 2) {
     const sig = vialSig(p) + "@" + sc; if (vialCache.has(sig)) return vialCache.get(sig);
     const req = location.origin + "/__pst_vial/" + encodeURIComponent(sig);
-    let box = null; try { box = await caches.open("ppu-vials-v3"); const hit = await box.match(req); if (hit) { const u = URL.createObjectURL(await hit.blob()); vialCache.set(sig, u); return u; } } catch {}
+    let box = null; try { box = await caches.open("ppu-vials-v4"); const hit = await box.match(req); if (hit) { const u = URL.createObjectURL(await hit.blob()); vialCache.set(sig, u); return u; } } catch {}
     const c = await vialCanvas(p, sc), blob = await toBlob(c);
     const u = URL.createObjectURL(blob); vialCache.set(sig, u);
     try { box && blob && box.put(req, new Response(blob, { headers: { "Content-Type": blob.type } })); } catch {}

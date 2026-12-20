@@ -145,9 +145,43 @@ function trackLink(num: string, carrier = "") {
     : c.includes("usps") ? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${e}` : c.includes("dhl") ? `https://www.dhl.com/us-en/home/tracking/tracking-express.html?submit=1&tracking-id=${e}`
     : `https://t.17track.net/en#nums=${e}`;
 }
+function track17(num: string) { return `https://t.17track.net/en#nums=${encodeURIComponent(String(num || "").replace(/\s+/g, ""))}`; }
+function track17All(nums: string[]) { const clean = nums.map(n => String(n || "").replace(/\s+/g, "")).filter(Boolean); return clean.length ? `https://t.17track.net/en#nums=${clean.map(encodeURIComponent).join(",")}` : ""; }
+// Dec 20 2026: one number stays a plain string; two or more are newline-separated CARRIER:NUMBER lines in tracking_number.
+function parseTracks(g: Rec) {
+  const raw = String(g.tracking_number || "").trim(); if (!raw) return [] as { n: string; c: string }[];
+  const line = /^(USPS|UPS|FedEx|DHL|Other):([A-Za-z0-9-]{6,40})$/i;
+  if (raw[0] === "[") { try { const arr = JSON.parse(raw); if (Array.isArray(arr)) return arr.map((x: Rec) => ({ n: String(x?.n || x?.number || "").replace(/\s+/g, ""), c: String(x?.c || x?.carrier || "") })).filter((x: { n: string }) => x.n); } catch { /* fall through */ } }
+  const parts = raw.split(/\n+|,\s*/).map(s => s.trim()).filter(Boolean);
+  if (parts.length > 1 || line.test(parts[0] || "")) return parts.map(p => { const m = p.match(line); return m ? { c: m[1], n: m[2] } : { c: "", n: p.replace(/\s+/g, "") }; }).filter(x => x.n);
+  return [{ n: raw.replace(/\s+/g, ""), c: String(g.tracking_carrier || "") }];
+}
+async function poShipments(g: Rec) {
+  const out: { po: string; tracks: { n: string; c: string }[] }[] = [];
+  const groupPos = await rest(`ppu_group_pos?group_id=eq.${g.id}&select=po_number,tracking,carrier`).catch(() => []) as Rec[];
+  for (const po of groupPos || []) { const tracks = parseTracks({ tracking_number: po.tracking, tracking_carrier: po.carrier }); if (tracks.length) out.push({ po: po.po_number, tracks }); }
+  const store = await rest(`ppu_group_store_pos?group_id=eq.${g.id}&select=po_number`).catch(() => []) as Rec[];
+  for (const row of store || []) {
+    const line = (await rest(`incoming_inventory?po_number=eq.${encodeURIComponent(row.po_number)}&tracking_number=not.is.null&select=tracking_number&limit=1`).catch(() => []) as Rec[])?.[0];
+    const tracks = parseTracks({ tracking_number: line?.tracking_number }); if (tracks.length) out.push({ po: row.po_number, tracks });
+  }
+  return out;
+}
 async function tracking(g: Rec) {
-  if (!g.tracking_number) throw new Error("Add the tracking number first.");
-  const url = trackLink(g.tracking_number, g.tracking_carrier || ""), carrier = g.tracking_carrier && g.tracking_carrier !== "Other" ? g.tracking_carrier : "Tracking";
+  const tracks = parseTracks(g), pos = await poShipments(g);
+  if (!tracks.length && !pos.length) throw new Error("Add the tracking number first.");
+  const lead = tracks[0] || pos[0]?.tracks[0], url = track17(lead.n), carrier = lead.c && lead.c !== "Other" ? lead.c : (g.tracking_carrier && g.tracking_carrier !== "Other" ? g.tracking_carrier : "Tracking");
+  const many = tracks.length > 1;
+  const groupHtml = !tracks.length ? "" : many
+    ? tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Box ${i + 1}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>${i === 0 && g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(track17(t.n), `Track box ${i + 1} on 17Track`)}`).join("") + btn(track17All(tracks.map(t => t.n)), "Track all boxes on 17Track")
+    : `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Group shipment</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(carrier)} · ${esc(lead.n)}</p>${g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(url, "Track on 17Track")}`;
+  const poHtml = pos.map(po => po.tracks.map((t, i) => `${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">${esc(po.po)}${po.tracks.length > 1 ? ` · Box ${i + 1}` : ""}</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(t.c && t.c !== "Other" ? t.c : "Tracking")} · ${esc(t.n)}</p>`)}${btn(track17(t.n), po.tracks.length > 1 ? `Track ${esc(po.po)} box ${i + 1}` : `Track ${esc(po.po)} on 17Track`)}`).join("") + (po.tracks.length > 1 ? btn(track17All(po.tracks.map(t => t.n)), `Track all ${esc(po.po)} boxes`) : "")).join("");
+  const shipHtml = `${groupHtml}${poHtml}`;
+  const shipText = [
+    tracks.length ? (many ? tracks.map((t, i) => `Box ${i + 1}: ${t.c && t.c !== "Other" ? t.c + " " : ""}${t.n}\nTrack it: ${track17(t.n)}`).join("\n") + (many ? `\nTrack all boxes: ${track17All(tracks.map(t => t.n))}` : "") : `${carrier}: ${lead.n}\nTrack it: ${url}`) : "",
+    ...pos.map(po => `${po.po}:\n${po.tracks.map((t, i) => `${po.tracks.length > 1 ? `Box ${i + 1}: ` : ""}${t.n}\nTrack it: ${track17(t.n)}`).join("\n")}`)
+  ].filter(Boolean).join("\n\n");
+  const shipSub = tracks.length ? (many ? `${tracks.length} shipments` : `${carrier} ${lead.n}`) : `${pos.length} PO${pos.length === 1 ? "" : "s"}`;
   const ms = await rest(`ppu_group_members?group_id=eq.${g.id}&order_id=not.is.null&select=partner_id,order_id`) as Rec[];
   const byP = await linkedByPartner(g).catch(() => new Map<string, Rec[]>()), who = new Map<string, { pt: Rec; orders: Rec[] }>();
   for (const m of ms) {
@@ -160,11 +194,11 @@ async function tracking(g: Rec) {
   for (const [pid, { pt, orders }] of who) {
     const own = orders.filter(o => o.tracking_number);
     const html = shell(`${pill("On the way", "#0f8a3b")}${h1("Your group order is on the way")}${p(`Hi ${esc(first(pt.name))}, ${esc(name(g))} has shipped${orders.length ? ` (your order${orders.length === 1 ? "" : "s"} ${esc(orders.map(o => o.order_number).join(", "))})` : ""}. Tap below to follow it.`)}
-${box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#12266E">Group shipment</p><p style="margin:0;font-size:18px;font-weight:800;color:#0A1020;word-break:break-all">${esc(carrier)} · ${esc(g.tracking_number)}</p>${g.tracking_note ? `<p style="margin:8px 0 0;font-size:14px;color:#4a5563">${esc(g.tracking_note)}</p>` : ""}`)}${btn(url, "Track the shipment")}
+${shipHtml}
 ${own.length ? box(`<p style="margin:0 0 4px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#0f8a3b">Your package</p>${own.map(o => `<p style="margin:6px 0 0;font-size:15px"><a href="${esc(trackLink(o.tracking_number, o.tracking_carrier || ""))}" style="color:#12266E;font-weight:700">${esc(o.tracking_carrier || "Track")} · ${esc(o.tracking_number)}</a> <span style="color:#6b7385">(${esc(o.order_number)})</span></p>`).join("")}`) : ""}
-<p style="margin:14px 0 0;font-size:13px;color:#6b7385;text-align:center">It's also on your partner page: <a href="${SITE}/vendor.html" style="color:#12266E">${SITE.replace(/^https?:\/\//, "")}/vendor.html</a></p>`, `${carrier} ${g.tracking_number}`);
-    const text = `Your group order is on the way.\n${name(g)}\n${carrier}: ${g.tracking_number}\nTrack it: ${url}${g.tracking_note ? `\n${g.tracking_note}` : ""}${own.length ? `\n\nYour package:\n${own.map(o => `${o.order_number}: ${o.tracking_number} ${trackLink(o.tracking_number, o.tracking_carrier || "")}`).join("\n")}` : ""}`;
-    out.push({ partner: pid, ...(await send(pt.email, `On the way: ${name(g)} · ${carrier} ${g.tracking_number}`, html, text)) });
+<p style="margin:14px 0 0;font-size:13px;color:#6b7385;text-align:center">It's also on your partner page: <a href="${SITE}/vendor.html" style="color:#12266E">${SITE.replace(/^https?:\/\//, "")}/vendor.html</a></p>`, shipSub);
+    const text = `Your group order is on the way.\n${name(g)}\n${shipText}${g.tracking_note ? `\n${g.tracking_note}` : ""}${own.length ? `\n\nYour package:\n${own.map(o => `${o.order_number}: ${o.tracking_number} ${trackLink(o.tracking_number, o.tracking_carrier || "")}`).join("\n")}` : ""}`;
+    out.push({ partner: pid, ...(await send(pt.email, `On the way: ${name(g)} · ${shipSub}`, html, text)) });
   }
   await rest(`ppu_group_orders?id=eq.${g.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ tracking_emailed_at: new Date().toISOString() }) }).catch(() => {});
   return out;

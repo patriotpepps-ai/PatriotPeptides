@@ -371,9 +371,11 @@ ${isNew ? `<p class="muted small">New products start with 0 in stock. Add stock 
       if (f.sale_enabled.checked && !(Number(f.sale_price.value) > 0)) { st.textContent = "Add the sale price, or turn the sale off."; st.className = "status bad"; btn.disabled = false; return; }
       if (f.sale_enabled.checked && Number(f.sale_price.value) >= price) { st.textContent = "The sale price should be lower than the regular price."; st.className = "status bad"; btn.disabled = false; return; }
       if (live && !f.coming_soon.checked && !(price > 0)) { st.textContent = "Set a price before putting it live."; st.className = "status bad"; btn.disabled = false; return; }
+      let bakeKey = v.product_key;
       try {
         if (isNew) {
           const k = pmNextKey();
+          bakeKey = k;
           const ins = () => P.client().from("product_catalog").insert({ product_key: k, current_inventory: 0, featured: false, hot_peptide: false, sale_label: null, created_at: now, ...fields }).select("product_key,label_color").single();
           let r1 = await ins(); if (r1.error && /coming_soon/.test(r1.error.message)) { delete fields.coming_soon; r1 = await ins(); } // before the v9 server update
           if (r1.error) throw r1.error;
@@ -394,7 +396,7 @@ ${isNew ? `<p class="muted small">New products start with 0 in stock. Add stock 
           P.toast("Saved");
         }
         // save a finished bottle picture for the shop (needs the v7 server update; the site draws it live until then)
-        try { const { data: fresh } = await P.client().from("product_catalog").select("*").eq("display_name", name).eq("strength", strength).order("updated_at", { ascending: false }).limit(1).maybeSingle(); if (fresh) await P.bakeBottle(fresh); } catch {}
+        try { const { data: fresh } = await P.client().from("product_catalog").select("*").eq("product_key", bakeKey).maybeSingle(); if (fresh) await P.bakeBottle(fresh); } catch {}
         P.closeSheet?.(); pmList();
       } catch (err) { st.textContent = err.message || "Couldn't save."; st.className = "status bad"; btn.disabled = false; }
     });

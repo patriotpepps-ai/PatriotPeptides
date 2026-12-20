@@ -27,7 +27,7 @@
   const EXTRA = ["inventory_status", "last_order_date", "last_received_date"], PRODUCT_SRC = ["product_inventory", "product_catalog", "order_items", "incoming_inventory", "inventory_movements", "inventory_labels"];
   const lab = f => String(f).replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
   const MONEY = /(amount|total|price|cost|tax|subtotal|credit|refund_amount|amount_saved)$/i;
-  const fmt = (f, v) => { if (v === null || v === undefined) return ""; if (typeof v === "object") return JSON.stringify(v); if (typeof v === "number" && MONEY.test(f)) return money(v); if (typeof v === "string" && /^\d+(\.\d+)?$/.test(v) && MONEY.test(f)) return money(Number(v)); return String(v); }; // FIX: his preview blanked text like shipping_name
+  const fmt = (f, v) => { if (v === null || v === undefined) return ""; if (typeof v === "object") return JSON.stringify(v); if (typeof v === "number" && MONEY.test(f)) return money(v); if (typeof v === "string" && /^\d+(\.\d+)?$/.test(v) && MONEY.test(f)) return money(Number(v)); if (f === "tracking_number" && window.PPUTracks) return PPUTracks.display(v); return String(v); }; // FIX: his preview blanked text like shipping_name
   const z = n => String(n).padStart(2, "0"), ymd = d => `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`;
   function presetDates(p) { const t = new Date(), back = n => { const d = new Date(t); d.setDate(d.getDate() - n); return ymd(d); }; // FIX: local days, not UTC
     return p === "today" ? [ymd(t), ymd(t)] : p === "7" ? [back(6), ymd(t)] : p === "30" ? [back(29), ymd(t)] : p === "mtd" ? [ymd(new Date(t.getFullYear(), t.getMonth(), 1)), ymd(t)] : p === "all" ? ["", ""] : null; }
@@ -162,7 +162,7 @@ ${c[2] ? `<label>Dates (${esc(lab(c[2]))})<select name="preset">${[["all", "All 
         try { await savePdf(); } catch (err) { P.toast(err.message || "The PDF couldn't be made."); } pdfb.disabled = false; pdfb.textContent = was; return; }
       if (e.target.closest("[data-wcsv]")) { const slug = (S.name || "report").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "report";
         const cell = v => `"${String(v == null ? "" : typeof v === "object" ? JSON.stringify(v) : v).replace(/"/g, '""')}"`; // FIX: objects were written as [object Object]
-        const blob = new Blob([[S.fields.map(cell).join(","), ...rows.map(r => S.fields.map(f => cell(value(r, f))).join(","))].join("\n")], { type: "text/csv" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${slug}-${ymd(new Date())}.csv`; document.body.appendChild(a); a.click(); a.remove(); return; }
+        const blob = new Blob([[S.fields.map(cell).join(","), ...rows.map(r => S.fields.map(f => cell(fmt(f, value(r, f)))).join(","))].join("\n")], { type: "text/csv" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `${slug}-${ymd(new Date())}.csv`; document.body.appendChild(a); a.click(); a.remove(); return; }
       const sv = e.target.closest("[data-wsave],[data-wsaveas]"); if (sv) { readForm(el); if (!S.name) { P.toast("Give the report a name first"); el.querySelector("[data-wf] [name=name]").focus(); return; }
         const u2 = await P.getUser(), now = new Date().toISOString(), cfg = config();
         const r = editingId && sv.matches("[data-wsave]") ? await P.client().from("saved_report_templates").update({ name: S.name, source: S.source, configuration: cfg, updated_at: now }).eq("id", editingId).select("id").single() // FIX: his page could only add new copies

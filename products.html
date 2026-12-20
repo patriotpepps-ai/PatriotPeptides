@@ -990,7 +990,7 @@ td .pill {
   }
 </style>
 <style id="pst-sort-name-left-alignment">#catalogProductsCard table th:nth-child(2),#catalogProductsCard table td:nth-child(2){text-align:left!important;}#catalogProductsCard table th:nth-child(2) .sort-btn{justify-content:flex-start!important;text-align:left!important;width:auto!important;margin-left:0!important;margin-right:auto!important;}</style></head>
-<body>
+<body data-page="admin" data-chrome="none" data-gate="off">
   <header class="pst-admin-header">
   <div class="pst-admin-nav-wrap">
     <a class="pst-admin-logo-link" href="index.html" aria-label="Patriot Peptides USA Home">
@@ -1099,11 +1099,12 @@ td .pill {
     </section>
   </main>
 
+  <script defer src="js/ppu-referral.js?v=1"></script><script defer src="js/pst-core.js?v=569"></script>
   <script>
     const SUPABASE_URL = "https://aoovvhbjugmqevwvekku.supabase.co";
     const SUPABASE_KEY = "sb_publishable_TBBWnARIoBJwvvJQAxJ0ug_Rw23NDsU";
     const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-    const PRODUCT_FIELDS = "id,product_key,display_name,strength,category,research_focus,admin_only,price,current_inventory,is_active,featured,blend_stack,coa_url,coa_label,sort_name,created_at,hot_peptide,sale_enabled,sale_price,sale_label,label_color";
+    const PRODUCT_FIELDS = "id,product_key,display_name,strength,category,research_focus,admin_only,price,current_inventory,is_active,featured,blend_stack,coa_url,coa_label,sort_name,created_at,hot_peptide,sale_enabled,sale_price,sale_label,label_color,label_line_1,bottle_url,bottle_sig";
     let products = [];
     let activeProduct = null;
     let inventoryCostsByProductKey = {};
@@ -1119,6 +1120,12 @@ td .pill {
     function setStatus(message, type = "") {
       $("status").className = "status " + type;
       $("status").textContent = message;
+    }
+
+    async function bakeSavedBottle(product) {
+      if (!product?.product_key || !window.PST?.bakeBottle) return;
+      const { data } = await db.from("product_catalog").select("*").eq("product_key", product.product_key).maybeSingle();
+      await PST.bakeBottle(data || product);
     }
 
     function readProductWorkspace() {
@@ -1533,6 +1540,9 @@ td .pill {
         return;
       }
 
+      let bottleError = null;
+      try { await bakeSavedBottle(data); } catch (error) { bottleError = error; }
+
       const inventoryPayload = {
         product_key: productKey,
         display_name: displayName,
@@ -1553,6 +1563,8 @@ td .pill {
       const { error: inventoryError } = await db.from("product_inventory").upsert(inventoryPayload, { onConflict: "product_key" });
       if (inventoryError) {
         setStatus(`${productKey} was created in catalog, but inventory sync failed: ${inventoryError.message}`, "bad");
+      } else if (bottleError) {
+        setStatus(`${productKey} was created, but the bottle picture didn't save: ${bottleError.message || bottleError}`, "bad");
       } else {
         if (Number.isFinite(costPerUnit) && costPerUnit > 0) {
           inventoryCostsByProductKey[productKey] = { cost: costPerUnit, date: now };
@@ -1682,12 +1694,16 @@ td .pill {
         updated_at: data.updated_at
       };
       const { error: inventoryError } = await db.from("product_inventory").upsert(inventoryPayload, { onConflict: "product_key" });
+      let bottleError = null;
+      try { await bakeSavedBottle(data); } catch (error) { bottleError = error; }
       products = products.map(product => product.id === data.id ? data : product);
       if (!inventoryError && inventoryPayload.cost_per_unit) {
         inventoryCostsByProductKey[String(data.product_key || "").trim()] = { cost: inventoryPayload.cost_per_unit, date: data.updated_at };
       }
       if (inventoryError) {
         setStatus(`Product saved, but inventory cost sync failed: ${inventoryError.message}`, "bad");
+      } else if (bottleError) {
+        setStatus(`Product saved, but the bottle picture didn't update: ${bottleError.message || bottleError}`, "bad");
       } else {
         setStatus("Product saved.", "good");
       }

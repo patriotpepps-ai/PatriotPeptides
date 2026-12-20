@@ -799,8 +799,10 @@ body:not([data-chrome="none"]):has(>main:first-child){padding-top:121px}
 .osrc{margin-bottom:6px}.osrcsum{margin:4px 0 8px}.opill.ptag{background:rgba(201,165,74,.18);color:var(--gold,#c9a54a);border-color:transparent}
 /* Dec 15 2026: group tracking (owner board + partner card) and partner lab tests */
 .gbtrack{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px 0;display:grid;gap:8px}.gbtrack h3{margin:0;font-size:15px}.gbtrack h3 span{font-weight:400;color:var(--muted);font-size:12.5px;margin-left:6px}
-.gbtrow{display:flex;gap:8px;flex-wrap:wrap}.gbtrow select{flex:0 0 auto}.gbtrow input{flex:1 1 180px}.gbtrack>input{width:100%}
+.gbtrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.gbtrow select{flex:0 0 auto}.gbtrow input{flex:1 1 180px}.gbtrack>input{width:100%}
+.gbtracks{display:grid;gap:8px}.gbtadd{justify-self:start;min-width:40px;font-size:18px;line-height:1;padding:6px 12px}.gbtx{flex:0 0 auto;border:1px solid var(--line);background:transparent;color:inherit;border-radius:8px;width:36px;height:36px;font-size:20px;line-height:1;cursor:pointer}
 .gtrks{display:grid;gap:6px;margin-top:8px}.gtrk{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;text-decoration:none;color:inherit;font-size:13.5px}
+.gpoitem{display:grid;gap:6px}.gpoitem .gtrks{margin:0 0 4px}
 .gtrk span{color:var(--muted);font-size:12px;min-width:92px}.gtrk b{flex:1;overflow-wrap:anywhere;font-weight:600}.gtrk i{font-style:normal;font-size:18px;color:var(--muted)}.gtrknote{display:block;color:var(--muted)}
 .vtests{margin:14px 0}.vth{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.vth h2{margin:0;font-size:1.25rem}.vtcount{font-size:13px;color:var(--muted)}.vtcount b{color:inherit}
 .vtest{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:8px 0}.vtest.in{border-color:var(--gold,#c9a54a)}

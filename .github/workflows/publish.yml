@@ -50,8 +50,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .gen
-          key: gen-${{ hashFiles('img/share/index.json', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-${{ github.run_id }}
-          restore-keys: gen-${{ hashFiles('img/share/index.json', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-
+          key: gen-${{ hashFiles('img/share/index.json', 'img/vial-base.webp', 'img/vial-base-water.webp', 'img/vial.json', 'js/pst-core.js', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-${{ github.run_id }}
+          restore-keys: gen-${{ hashFiles('img/share/index.json', 'img/vial-base.webp', 'img/vial-base-water.webp', 'img/vial.json', 'js/pst-core.js', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-
 
       - name: Put earlier automatic output in place
         run: |
@@ -96,7 +96,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .gen
-          key: gen-${{ hashFiles('img/share/index.json', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-${{ github.run_id }}
+          key: gen-${{ hashFiles('img/share/index.json', 'img/vial-base.webp', 'img/vial-base-water.webp', 'img/vial.json', 'js/pst-core.js', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-${{ github.run_id }}
 
       - name: Gather the site
         run: |

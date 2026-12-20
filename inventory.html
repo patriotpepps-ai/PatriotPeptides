@@ -50,6 +50,7 @@
 <link rel="manifest" href="owner.webmanifest">
 <meta name="theme-color" content="#bd0000"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="auth-guard.js?v=1"></script>
+  <script defer src="js/ppu-tracks.js?v=1"></script>
 <style>
 :root {
   --blue:#003f9e; --dark:#101820; --line:#e6e6e6; --soft:#f7f9fc; --muted:#596579;
@@ -4480,7 +4481,7 @@ function beginIncomingPurchaseOrderEdit(poNumber) {
   if ($("incomingShippingCost")) $("incomingShippingCost").value = shipping > 0 ? shipping.toFixed(2) : "";
   if ($("incomingDiscountAmount")) $("incomingDiscountAmount").value = reconstructedDiscount > 0 ? reconstructedDiscount.toFixed(2) : "";
   if ($("incomingVendorSelect")) $("incomingVendorSelect").value = first.vendor_id || "";
-  if ($("incomingTracking")) $("incomingTracking").value = first.tracking_number || "";
+  if ($("incomingTracking")) $("incomingTracking").value = window.PPUTracks ? PPUTracks.parse(first.tracking_number).map(t => t.n).join(", ") : (first.tracking_number || "");
   if ($("incomingStatus")) $("incomingStatus").value = ["ordered", "in_transit", "issue_shorted"].includes(String(first.status || "")) ? first.status : "ordered";
   if ($("incomingNotes")) $("incomingNotes").value = first.notes || "";
   if ($("addIncomingBtn")) $("addIncomingBtn").textContent = `Save ${normalizedPo} Changes`;
@@ -4573,7 +4574,7 @@ function incomingEditRowHTML(row) {
           <label>Kit Cost<input data-incoming-edit="${id}" data-field="kit_cost" type="number" min="0" step="0.01" value="${esc(incomingKitCost(row) || "")}"></label>
           <label>Ship / Fees<input data-incoming-edit="${id}" data-field="shipping_cost" type="number" min="0" step="0.01" value="${esc(incomingShippingCost(row) || "")}"></label>
           <label>Vendor / Supplier<input data-incoming-edit="${id}" data-field="supplier_name" type="text" value="${esc(row.vendor_name || row.supplier_name || row.supplier || "")}"></label>
-          <label>Tracking<input data-incoming-edit="${id}" data-field="tracking_number" type="text" value="${esc(row.tracking_number || "")}"></label>
+          <label>Tracking<input data-incoming-edit="${id}" data-field="tracking_number" type="text" value="${esc(window.PPUTracks ? PPUTracks.parse(row.tracking_number).map(t => t.n).join(", ") : (row.tracking_number || ""))}"></label>
           <label>Status<select data-incoming-edit="${id}" data-field="status">${incomingStatusOptions(row.status)}</select></label>
           <label>User / Note<input data-incoming-edit="${id}" data-field="notes" type="text" value="${esc(row.notes || "")}"></label>
         </div>
@@ -4826,7 +4827,7 @@ function renderIncomingPurchaseOrderCenter() {
       </div>
       <div class="incoming-po-group-detail">
         <div class="incoming-po-selection-tools">
-          <div><strong>${esc(group.status.label)}</strong><div class="note">${group.rows.length} total line(s) · ${eligibleRows.length} remaining${group.completedAtMs ? ` · Completed ${esc(fmtShortDate(new Date(group.completedAtMs)))}` : ""}</div></div>
+          <div><strong>${esc(group.status.label)}</strong><div class="note">${group.rows.length} total line(s) · ${eligibleRows.length} remaining${group.completedAtMs ? ` · Completed ${esc(fmtShortDate(new Date(group.completedAtMs)))}` : ""}</div>${(() => { const raw = group.rows.find(r => r.tracking_number)?.tracking_number; const tr = window.PPUTracks ? PPUTracks.parse(raw) : []; return tr.length ? `<div class="note" style="margin-top:6px">${tr.map(t => `<a href="${esc(PPUTracks.trackLink(t.n, t.c))}" target="_blank" rel="noopener">${esc((t.c ? t.c + " " : "") + t.n)}</a>`).join(" · ")}</div>` : ""; })()}</div>
           <button class="btn success" type="button" data-po-receive-selected="${esc(group.poNumber)}" ${eligibleRows.some(row => selectedIncomingPoLineIds.has(String(row.id))) ? "" : "disabled"}>Receive Selected</button>
         </div>
         <div class="incoming-table-wrap">
@@ -4927,9 +4928,12 @@ async function applyTrackingFromPurchaseOrderCenter(poNumber) {
   const rows = (incomingInventoryRows || []).filter(row => cleanText(row.po_number).toLowerCase() === cleanText(poNumber).toLowerCase());
   if (!rows.length) return;
   const currentTracking = cleanText(rows.find(row => cleanText(row.tracking_number))?.tracking_number);
-  const trackingNumber = cleanText(prompt(`Enter the tracking number for ${poNumber}:`, currentTracking) || "");
+  const shown = window.PPUTracks ? PPUTracks.parse(currentTracking).map(t => t.n).join(", ") : currentTracking;
+  const typed = cleanText(prompt(`Enter the tracking number for ${poNumber}. For a split shipment, separate numbers with commas:`, shown) || "");
+  if (!typed) return;
+  const trackingNumber = window.PPUTracks ? (PPUTracks.pack(typed.split(/[,\n]+/).map(n => ({ n: n.trim() })).filter(x => x.n)).packed || "") : typed;
   if (!trackingNumber) return;
-  if (!confirm(`Apply tracking number ${trackingNumber} to all ${rows.length} line(s) on ${poNumber}?`)) return;
+  if (!confirm(`Apply tracking ${window.PPUTracks ? PPUTracks.display(trackingNumber) : trackingNumber} to all ${rows.length} line(s) on ${poNumber}?`)) return;
 
   const ids = rows.map(row => row.id).filter(Boolean);
   const updatedAt = new Date().toISOString();
@@ -5067,7 +5071,7 @@ function renderIncomingInventory() {
     const status = String(row.status || "ordered").toLowerCase();
     const isReceived = status === "received";
     const isCancelled = status === "cancelled";
-    const source = [vendorForIncomingRow(row)?.company_name || row.vendor_name || row.supplier_name || row.supplier || "", row.tracking_number || ""].filter(Boolean).join(" / ") || "—";
+    const source = [vendorForIncomingRow(row)?.company_name || row.vendor_name || row.supplier_name || row.supplier || "", window.PPUTracks ? PPUTracks.display(row.tracking_number) : (row.tracking_number || "")].filter(Boolean).join(" / ") || "—";
     const kitCost = incomingKitCost(row);
     const unitCost = incomingCostPerUnit(row);
     const shipCost = incomingShippingCost(row);
@@ -5320,7 +5324,8 @@ async function saveIncomingPurchaseOrderEdit() {
   const expectedArrival = addDays(orderedAt, leadTimeDays).toISOString();
   const supplierName = vendor?.company_name || firstOriginal.vendor_name || firstOriginal.supplier_name || null;
   const vendorId = vendor?.id || firstOriginal.vendor_id || null;
-  const trackingNumber = $("incomingTracking")?.value.trim() || null;
+  const trackingTyped = $("incomingTracking")?.value.trim() || "";
+  const trackingNumber = window.PPUTracks ? (PPUTracks.pack(PPUTracks.parse(trackingTyped)).packed || null) : (trackingTyped || null);
   const status = $("incomingStatus")?.value || "ordered";
   const userNote = shortLoggedInUserName() || null;
   const now = new Date().toISOString();
@@ -5441,7 +5446,8 @@ async function applyTrackingToIncomingPurchaseOrder(id) {
   const row = incomingInventoryRows.find(candidate => String(candidate.id) === String(id));
   if (!row) return;
 
-  const trackingNumber = cleanText(incomingEditField(id, "tracking_number")?.value || "");
+  const trackingTyped = cleanText(incomingEditField(id, "tracking_number")?.value || "");
+  const trackingNumber = window.PPUTracks ? (PPUTracks.pack(PPUTracks.parse(trackingTyped)).packed || "") : trackingTyped;
   if (!trackingNumber) {
     alert("Enter the tracking number first.");
     incomingEditField(id, "tracking_number")?.focus();
@@ -5635,7 +5641,8 @@ async function saveIncomingEdit(id) {
   const status = String(incomingEditField(id, "status")?.value || row.status || "ordered").toLowerCase();
   const originalStatus = String(row.status || "ordered").toLowerCase();
   const supplierName = cleanText(incomingEditField(id, "supplier_name")?.value || "");
-  const trackingNumber = cleanText(incomingEditField(id, "tracking_number")?.value || "");
+  const trackingTyped = cleanText(incomingEditField(id, "tracking_number")?.value || "");
+  const trackingNumber = window.PPUTracks ? (PPUTracks.pack(PPUTracks.parse(trackingTyped)).packed || "") : trackingTyped;
   const notes = cleanText(incomingEditField(id, "notes")?.value || "");
   const leadTimeDays = Number(row.lead_time_days ?? PST_INCOMING_LEAD_DAYS) || PST_INCOMING_LEAD_DAYS;
   const expectedArrival = addDays(orderedAt, leadTimeDays).toISOString();

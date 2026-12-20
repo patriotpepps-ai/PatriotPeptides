@@ -84,7 +84,9 @@ ${t.open ? (t.joined ? `<button class="btn ghost sm" type="button" data-tleave="
       const act = placed ? `<button class="btn primary sm" type="button" data-gpay="${esc(g.id)}">Pay ${money(due)}</button>` : g.open ? `<button class="btn primary sm" type="button" data-gopen="${esc(g.id)}">${n ? "Change my kits" : "Add to this order"}</button>` : n ? `<button class="btn ghost sm" type="button" data-gopen="${esc(g.id)}">View</button>` : "";
       // Dec 15 2026: the block's shipment tracking (set by Jeff) and this partner's own order tracking, each a tap to the carrier's page
       const tk = (num, car, label) => num ? `<a class="gtrk" href="${esc(P.trackLink(num, car))}" target="_blank" rel="noopener"><span>${label}</span><b>${esc(car || "Track")} · ${esc(num)}</b><i aria-hidden="true">›</i></a>` : "";
-      const trk = placed ? tk(g.tracking_number, g.tracking_carrier, "Group shipment") + (g.tracking_note ? `<small class="gtrknote">${esc(g.tracking_note)}</small>` : "") + tk(g.my_tracking_number, g.my_tracking_carrier, "Your package") : "";
+      const gTracks = window.PPUTracks ? PPUTracks.fromGroup(g) : (g.tracking_number ? [{ c: g.tracking_carrier || "", n: g.tracking_number }] : []);
+      const gTrk = !gTracks.length ? "" : gTracks.length === 1 ? tk(gTracks[0].n, gTracks[0].c, "Group shipment") : (window.PPUTracks ? PPUTracks.linksHtml(gTracks, { label: "Group shipment", box: true }) : gTracks.map((t, i) => tk(t.n, t.c, `Box ${i + 1}`)).join(""));
+      const trk = placed ? gTrk + (g.tracking_note ? `<small class="gtrknote">${esc(g.tracking_note)}</small>` : "") + tk(g.my_tracking_number, g.my_tracking_carrier, "Your package") : "";
       return `<div class="gcard${placed ? " placed" : g.open ? "" : " closed"}${trk ? " hastrk" : ""}"><div><span class="kick">${placed ? "Group order placed" : "Group order"}</span><b>${esc(gName(g))}</b><small>${line}</small>${trk ? `<div class="gtrks">${trk}</div>` : ""}</div>${act}</div>`;
     }).join("")}</div>`;
   }

@@ -201,6 +201,55 @@ function adminHtml(a:any){
   return shell(inner, inquiry?"New request in your owner app.":`New order ${a.orderNo||""} · ${money(a.total)}`);
 }
 
+async function sbGet(path:string){
+  if(!SUPABASE_URL||!SUPABASE_SERVICE_ROLE_KEY) return [];
+  const r=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{headers:{apikey:SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${SUPABASE_SERVICE_ROLE_KEY}`}});
+  if(!r.ok) return [];
+  const rows=await r.json().catch(()=>[]);
+  return Array.isArray(rows)?rows:[];
+}
+async function sbPost(path:string, body:Rec){
+  if(!SUPABASE_URL||!SUPABASE_SERVICE_ROLE_KEY) return false;
+  const r=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{method:"POST",headers:{apikey:SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,"Content-Type":"application/json",Prefer:"return=minimal"},body:JSON.stringify(body)});
+  return r.ok;
+}
+async function sendReferralCredit(payload:Rec){
+  const orderId=first(payload.order_id,payload.orderId,payload.id,payload.order?.id);
+  if(!orderId) return {ok:false,error:"Missing order id for referral credit email."};
+  const orders=await sbGet(`orders?select=id,order_number,ppu_code,payment_status,customer_email,customer_name&id=eq.${encodeURIComponent(orderId)}&limit=1`);
+  const order=orders[0]||{};
+  const code=String(order.ppu_code||payload.ppu_code||payload.code||"").trim().toUpperCase();
+  if(!/^REF/.test(code)) return {ok:true,skipped:true,reason:"not a referral order"};
+  const already=await sbGet(`ppu_referral_credit_emails?select=order_id&order_id=eq.${encodeURIComponent(orderId)}&limit=1`);
+  if(already[0]) return {ok:true,skipped:true,reason:"already sent"};
+  let referrerId="", referrerEmail="", referrerName="";
+  const refs=await sbGet(`ppu_customer_referrals?select=*&code=eq.${encodeURIComponent(code)}&limit=1`);
+  const ref=refs[0]||{};
+  referrerId=first(ref.customer_id,ref.referrer_id,ref.user_id);
+  if(referrerId){
+    const prof=await sbGet(`customer_profiles?select=email,first_name,last_name&user_id=eq.${encodeURIComponent(referrerId)}&limit=1`);
+    referrerEmail=first(prof[0]?.email);
+    referrerName=first(prof[0]?.first_name,joined(prof[0]?.first_name,prof[0]?.last_name));
+  }
+  if(!referrerEmail){
+    const codes=await sbGet(`discount_codes?select=assigned_email,code&code=eq.${encodeURIComponent(code)}&limit=1`);
+    referrerEmail=first(codes[0]?.assigned_email);
+  }
+  if(!referrerEmail) return {ok:true,skipped:true,reason:"referrer email not found"};
+  const rewards=`${SITE_URL}/account.html#refer`;
+  const hi=referrerName?`Hi ${esc(referrerName)},`:"Hi,";
+  const friend=first(order.customer_name,"A friend");
+  const orderNo=first(order.order_number,orderId);
+  const subject="You earned $10 store credit";
+  const html=shell(`<tr><td style="padding:26px 22px 8px;font-family:${BODY_FONT}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${SUCCESS}1a;color:${SUCCESS};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">Referral credit</span><h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">You earned $10 store credit</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.5;color:#3a4356">${hi} ${esc(friend)} paid for their first order with your referral code. $10 store credit is now on your account.</p>${btn(rewards,"See my Rewards",NAVY_DEEP)}<p style="margin:14px 0 0;font-size:14px;color:#6b7385">Order ${esc(orderNo)} · code ${esc(code)}</p><div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`,"Your $10 referral credit is ready.");
+  const text=[subject,"",referrerName?`Hi ${referrerName},`:"Hi,",`${friend} paid for their first order with your referral code. $10 store credit is now on your account.`,"",`See your Rewards: ${rewards}`,"",`Order ${orderNo}`].join("\n");
+  if(!STAGING&&!RESEND_API_KEY) return {ok:false,error:"Missing RESEND_API_KEY environment variable."};
+  const result=await sendMail([referrerEmail],subject,html,text);
+  if(!result.ok) return {ok:false,error:result.data?.message||result.data?.error||"Referral credit email failed."};
+  await sbPost("ppu_referral_credit_emails",{order_id:orderId,referrer_id:referrerId||null,referrer_email:referrerEmail});
+  return {ok:true,type:"referral_credit",email_id:result.data?.id||null,to:referrerEmail};
+}
+
 serve(async(req)=>{
   if(req.method==="OPTIONS")return new Response("ok",{headers:corsHeaders});
   try{
@@ -208,6 +257,11 @@ serve(async(req)=>{
     if(payload.action==="payment_options"){
       const configured=await configuredPaymentMethods();
       return new Response(JSON.stringify({ok:true,methods:configured.map((m:any)=>({id:m.id,label:m.label})).filter((m:any)=>m.id&&m.label)}),{headers:{...corsHeaders,"Content-Type":"application/json"}});
+    }
+    // Dec 20 2026: tell the referrer their $10 store credit landed after a friend's order is paid.
+    if(payload.type==="referral_credit"||payload.action==="referral_credit"||payload.email_type==="referral_credit"){
+      const sent=await sendReferralCredit(payload);
+      return new Response(JSON.stringify(sent),{status:sent.ok?200:400,headers:{...corsHeaders,"Content-Type":"application/json"}});
     }
 
     const order=payload.order||payload.orderData||payload.savedOrder||payload;

@@ -347,6 +347,7 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
         await audit(o, lines.join("; "));
         P.closeSheet();
         if (f.em.checked) await sendEmail(o, "payment_accepted"); // order_processing is skipped when it moved there automatically (his rule)
+        if (/^REF/i.test(String(o.ppu_code || ""))) { try { await callEmail({ type: "referral_credit", action: "referral_credit", order_id: o.id, ppu_code: o.ppu_code }); } catch { /* credit still lands; email can wait for the function deploy */ } }
         done(o, "Marked paid");
       } catch (err) { f.querySelector("[data-pys]").textContent = err.message || "Couldn't save."; b.disabled = false; b.innerHTML = `${P.icon("check", 16)} Mark paid`; }
     });

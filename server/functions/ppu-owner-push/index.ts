@@ -1,6 +1,7 @@
 // ppu-owner-push (Nov 21 2026): push-only owner alerts for things whose bell entry (pst_inbox) the database already wrote,
 // e.g. group order saves (ppu_group_notify_owner). Same devices, VAPID keys and pst_notify_prefs as pst-push.
 //   POST {field, title, body, url, tag} + x-hook-key -> every owner device whose person hasn't switched pst_notify_prefs[field] off
+//   Dec 20 2026: field "referrals" is used when a REF order is placed or a $10 referral credit lands.
 // Deploy with verify_jwt off (it checks the hook key itself).
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";

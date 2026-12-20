@@ -156,7 +156,11 @@ ok("launcher is anchored below the header, not the bottom edge", /\.ppu-chat-lau
 ok("widget measures the sticky header and announcement stack", /TOP_CHROME = "\.pvbar,\.annc,\.sister,\.hd/.test(widget) && /placeChat\(/.test(widget));
 ok("mobile drawer opens from the upper-left under the header", /@media \(max-width:899px\)\{[^]*\.ppu-chat-draw\{left:8px;right:8px;top:var\(--ppu-chat-top\)/.test(widget));
 ok("desktop drawer opens from the upper-left under the launcher", /@media \(min-width:900px\)\{[^]*\.ppu-chat-draw\{left:var\(--ppu-chat-left\);right:auto;top:calc\(var\(--ppu-chat-top\) \+ 60px\)/.test(widget));
-ok("storefront pages cache-bust the repositioned widget", /ppu-chat-widget\.js\?v=2/.test(read("index.html")) && /ppu-chat-widget\.js\?v=2/.test(read("account.html")));
+ok("storefront pages cache-bust the repositioned widget", /ppu-chat-widget\.js\?v=3/.test(read("index.html")) && /ppu-chat-widget\.js\?v=3/.test(read("account.html")));
+
+console.log("\nChat launcher stays fixed while scrolling");
+ok("launcher position no longer follows page scroll", !/addEventListener\("scroll", schedule/.test(widget));
+ok("launcher spot is measured at rest and then locked", /lockedTop/.test(widget) && /atRest/.test(widget));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

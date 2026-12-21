@@ -213,7 +213,7 @@
 <div class="pkbar"><button class="btn ghost sm" type="button" data-pkall>Everything left is in this box</button><button class="btn ghost sm" type="button" data-pknone>Clear this box</button><small class="muted" data-pkc></small></div>
 <div class="pklist" data-pkl></div>
 <label class="small">Note to the customer (optional)<textarea rows="2" data-pknote placeholder="e.g. The rest ships from the supplier next week.">${esc(pc.note || "")}</textarea></label>
-${pc.emailed_at ? `<p class="muted small">Last emailed ${new Date(pc.emailed_at).toLocaleString()}</p>` : ""}<div class="obar"><button class="btn primary wide" type="button" data-pksave>Save check</button><button class="btn wide" type="button" data-pkmail>Save and email ${esc(custName(o).split(" ")[0])}</button><button class="btn ghost wide" type="button" data-pkprint>Print or save as PDF</button><button class="btn ghost wide" type="button" data-pksend>Text it (share or copy)</button>${o.package_check ? `<button class="btn danger wide" type="button" data-pkdel>Delete this check</button>` : ""}<button class="btn ghost wide" type="button" data-pkx>Close</button></div></div>
+${pc.emailed_at ? `<p class="muted small">Last emailed ${new Date(pc.emailed_at).toLocaleString()}</p>` : ""}<div class="obar"><button class="btn primary wide" type="button" data-pksave>Save check</button><button class="btn wide" type="button" data-pkmail>Preview and email ${esc(custName(o).split(" ")[0])}</button><button class="btn ghost wide" type="button" data-pkprint>Print or save as PDF</button><button class="btn ghost wide" type="button" data-pksend>Text it (share or copy)</button>${o.package_check ? `<button class="btn danger wide" type="button" data-pkdel>Delete this check</button>` : ""}<button class="btn ghost wide" type="button" data-pkx>Close</button></div></div>
 <style>.pklist{display:grid;gap:6px;margin:10px 0}.pkrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#1e2a47)}.pk-ok{background:rgba(46,160,67,.12);border-color:rgba(46,160,67,.5)}.pk-part{background:rgba(232,178,58,.12);border-color:rgba(232,178,58,.5)}.pk-no{background:rgba(200,16,46,.1);border-color:rgba(200,16,46,.45)}.pkmark{font-size:22px;background:none;border:0;cursor:pointer;padding:2px}.pkname{display:grid}.pkqtys{display:grid;gap:4px;justify-items:end}.pkqty{display:flex;align-items:center;gap:6px}.pkqty small{font-size:.7rem}.pkqty span{min-width:22px;text-align:center;font-weight:700}.pkbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pkearly{display:flex;gap:8px;align-items:center;margin:8px 0;padding:10px;border-radius:10px;border:1px dashed var(--line,#1e2a47)}.pksheet textarea{width:100%}</style>`);
     draw();
     const w = $("#sheet .pksheet");
@@ -263,11 +263,10 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
       else if (t.hasAttribute("data-pkmail")) {
         if (!custEmail(o)) return P.toast("This order has no customer email.");
         if (!(await save())) return;
-        t.disabled = true; t.textContent = "Sending…";
         const d = parts();
-        const ok = await sendEmail(o, "package_contents", { skipPreview: true, lines: d.box, earlier: d.earlier, remaining: d.remaining, note: pc.note || "" });
-        t.disabled = false; t.textContent = `Save and email ${custName(o).split(" ")[0]}`;
-        if (ok) { pc.emailed_at = new Date().toISOString(); await P.client().from("orders").update({ package_check: pc }).eq("id", o.id); P.toast(`Emailed to ${custEmail(o)}`); }
+        // Dec 21 2026 (Jeff): show the branded email first, then Send to customer (same preview as the other order emails)
+        const ok = await previewEmail(o, "package_contents", { lines: d.box, earlier: d.earlier, remaining: d.remaining, note: pc.note || "" });
+        if (ok) { pc.emailed_at = new Date().toISOString(); o.package_check = pc; await P.client().from("orders").update({ package_check: pc }).eq("id", o.id); }
       }
       else if (t.hasAttribute("data-pksend")) {
         if (!(await save())) return;

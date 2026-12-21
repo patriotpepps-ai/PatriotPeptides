@@ -1,0 +1,121 @@
+/* Patriot Peptides USA · Owner app → More → Business Partners (Dec 21 2026).
+   Orders (lock, shipping quote, tracking, edit everything, print / PDF), people, the Sophia Peptides price list, page + email wording.
+   Not part of the partner program. Tables: server/sql/99ac_business_partners.sql. Prices here never touch vendor prices or the shop. */
+(() => {
+  "use strict";
+  const P = window.PST; if (!P) return;
+  const esc = P.esc, money = P.money, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const ST = { open: ["Open", "pend"], placed: ["Placed with Sophia", "ok"], shipped: ["Shipped", "ok"], cancelled: ["Cancelled", ""] };
+  const MS = { pending: ["Waiting for you", "warn"], approved: ["Approved", "ok"], paused: ["Paused", ""] };
+  let host = null, tab = "orders", d = null, q = "", busy = false;
+  const rpc = async (fn, args) => { const r = await P.client().rpc(fn, args); if (r.error) throw r.error; return r.data; };
+  const load = async () => { d = await rpc("bp_admin"); };
+  const kits = o => { const n = o.items.reduce((s, i) => s + i.qty, 0); return `${n} kit${n === 1 ? "" : "s"}`; };
+  const opts = (o, sel) => Object.entries(o).map(([k, [t]]) => `<option value="${k}"${k === sel ? " selected" : ""}>${t}</option>`).join("");
+  const inp = (name, label, v, extra = "") => `<label>${label}<input name="${name}" value="${esc(v ?? "")}" ${extra}></label>`;
+  const area = (name, label, v) => `<label>${label}<textarea name="${name}" rows="3">${esc(v ?? "")}</textarea></label>`;
+  const contact = (x, email) => `${inp("name", "Name", x.name, "required")}${email ? inp("email", "Email for this order", x.email, 'type="email" required') : ""}${inp("phone", "Phone", x.phone, 'type="tel" required')}${inp("address1", "Address", x.address1, "required")}${inp("address2", "Apt or suite", x.address2)}${inp("city", "City", x.city, "required")}<div class="lot2"><label>State${P.stateSelect("state", x.state, "required")}</label>${inp("zip", "ZIP", x.zip, "required")}</div>`;
+  const vals = f => Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, String(v).trim()]));
+  const mail = async (action, id) => { const { data, error } = await P.client().functions.invoke("ppu-business-partner-mail", { body: { action, id } }); return !error && !!data?.ok; };
+
+  /* ---------- tabs ---------- */
+  function draw() {
+    const waiting = d.members.filter(m => m.status === "pending").length, open = d.orders.filter(o => o.status === "open").length;
+    const t = (k, l, n) => `<button type="button" role="tab" aria-selected="${tab === k}" class="${tab === k ? "on" : ""}" data-btab="${k}">${l}${n ? ` <i>${n}</i>` : ""}</button>`;
+    host.innerHTML = `<style>[data-bizp] .vrow{padding:10px 12px;grid-template-columns:1fr auto auto}[data-bizp] .vrow b{display:inline}</style><div class="oseg four" role="tablist">${t("orders", "Orders", open)}${t("people", "People", waiting)}${t("prices", "Price list")}${t("page", "Wording")}</div><div data-bbody></div>`;
+    ({ orders, people, prices, page })[tab]($("[data-bbody]", host));
+  }
+  function orders(b) {
+    b.innerHTML = d.orders.map(o => { const [l, c] = ST[o.status]; return `<article class="tcard" data-bo="${esc(o.id)}"><header><div><span class="kick">${esc(o.order_number)} · ${esc(P.fmtDate(o.created_at))}</span><b>${esc(o.name)}</b></div><span class="gchip ${c}">${l}</span></header>
+<small class="muted">${kits(o)} · ${money(o.total)}${o.shipping_quote == null ? " before shipping · <b>no shipping quote yet</b>" : ` with ${money(o.shipping_quote)} shipping`}</small>${o.tracking_number ? `<small class="muted">Tracking: <a href="${esc(P.trackLink(o.tracking_number, o.tracking_carrier))}" target="_blank" rel="noopener">${esc([o.tracking_carrier, o.tracking_number].filter(Boolean).join(" "))}</a></small>` : ""}
+<div class="tact"><button class="btn primary sm" type="button" data-bedit>Open</button>${o.status === "open" ? `<button class="btn ghost sm" type="button" data-block>Placed with Sophia (lock)</button>` : ""}<button class="btn ghost sm" type="button" data-bprint>Print</button><button class="btn ghost sm" type="button" data-bpdf>PDF</button></div></article>`; }).join("") || `<p class="muted small">No Business Partner orders yet.</p>`;
+  }
+  function people(b) {
+    const link = new URL("business-partners.html", location.href).href;
+    b.innerHTML = `<p class="muted small">Send people this link to sign up: <a href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a></p>${d.members.map(m => { const [l, c] = MS[m.status]; const n = d.orders.filter(o => o.user_id === m.user_id && o.status !== "cancelled").length; return `<article class="tcard" data-bm="${esc(m.user_id)}"><header><div><b>${esc(m.name)}</b></div><span class="gchip ${c}">${l}</span></header><small class="muted">${esc(m.email)} · ${esc(m.phone)} · ${esc(m.city)}, ${esc(m.state)} · ${n} order${n === 1 ? "" : "s"}</small><div class="tact">${m.status === "pending" ? `<button class="btn primary sm" type="button" data-bapprove>Approve</button>` : ""}<button class="btn ghost sm" type="button" data-bmedit>Edit</button></div></article>`; }).join("") || `<p class="muted small">Nobody has signed up yet.</p>`}`;
+  }
+  function prices(b) {
+    b.innerHTML = `<p class="muted small">What Business Partners see and pay. This list is its own copy: changes here don't touch your vendor prices or the shop. Orders already made keep their prices.</p><div class="pmtop"><input class="psearch" type="search" data-bq value="${esc(q)}" placeholder="Search ${d.products.length} items" aria-label="Search the price list"><button class="btn primary sm" type="button" data-bnew>+ Add</button></div><div data-blist></div>`;
+    plist();
+  }
+  function plist() {
+    const t = q.toLowerCase().split(/\s+/).filter(Boolean), r = d.products.filter(p => t.every(w => `${p.name} ${p.strength || ""} ${p.sku || ""}`.toLowerCase().includes(w)));
+    $("[data-blist]", host).innerHTML = r.map(p => `<div class="vrow" data-bp-id="${esc(p.id)}"${p.active ? "" : ' style="opacity:.55"'}><div><b>${esc(p.name)}</b> ${esc(p.strength || "")}<br><small class="muted">${esc([p.sku, `kit of ${p.kit_size}`, p.active ? "" : "hidden"].filter(Boolean).join(" · "))}</small></div><input type="number" inputmode="decimal" min="0" step="0.01" value="${Number(p.price).toFixed(2)}" data-bprice aria-label="Price of ${esc(p.name)} ${esc(p.strength || "")}" style="width:96px;min-height:40px;padding:6px 8px;font-size:16px;text-align:right;background:var(--bg);color:var(--ink);border:1px solid var(--line2);border-radius:6px"><button class="btn ghost xs" type="button" data-bpedit>Edit</button></div>`).join("") || `<p class="muted small">Nothing matches.</p>`;
+  }
+  function page(b) {
+    const s = d.settings;
+    b.innerHTML = `<form class="osheet" data-bset><h2 class="serif">The page</h2>${inp("page_title", "Title", s.page_title, "required")}${area("page_intro", "Text before they log in", s.page_intro)}${area("list_note", "Note above the price list", s.list_note)}
+<label class="toggle"><span>Approve sign-ups automatically<small>When on, anyone who signs up sees your cost right away.</small></span><input type="checkbox" name="auto_approve"${s.auto_approve ? " checked" : ""}></label>
+<h2 class="serif">Order email</h2><p class="muted small">{order} becomes the order number. Items, total and address are added for you.</p>${inp("email_subject", "Subject", s.email_subject, "required")}${inp("email_headline", "Headline", s.email_headline, "required")}${area("email_message", "Message", s.email_message)}
+<button class="btn primary wide">Save</button><p class="status" data-bst role="status"></p></form>`;
+    $("[data-bset]", b).addEventListener("submit", e => { e.preventDefault(); const f = e.target; save(f, () => rpc("bp_admin_settings", { p: { ...vals(f), auto_approve: f.auto_approve.checked } }), "Saved"); });
+  }
+  // one save path: message in the form on trouble, reload + redraw when it worked
+  async function save(f, run, ok) {
+    if (busy) return false; busy = true; const st = f && $("[data-bst]", f), bs = f ? $$("button", f) : []; bs.forEach(b => b.disabled = true); if (st) { st.className = "status"; st.textContent = "Saving…"; }
+    try { await run(); await load(); P.closeSheet(); draw(); if (ok) P.toast(ok); return true; }
+    catch (e) { const m = /check constraint|invalid input|out of range/i.test(e.message) ? "One of the numbers isn't right. Quantities are 1 to 1000 and prices can't be negative." : e.message || "Couldn't save."; if (st) { st.className = "status bad"; st.textContent = m; } else P.toast(m); return false; }
+    finally { busy = false; bs.forEach(b => b.disabled = false); }
+  }
+
+  /* ---------- one order ---------- */
+  function orderPatch(o) { return { ...o, seen: o.updated_at }; }
+  function editOrder(o) {
+    let items = o.items.map(i => ({ ...i }));
+    const w = P.sheet(`<form class="osheet" data-bof><h2 class="serif">${esc(o.order_number)}</h2><label>Status<select name="status">${opts(ST, o.status)}</select></label><p class="muted small" style="margin:0">Open: the partner can change it. Any other status locks it.</p>
+<div class="lot2">${inp("shipping_quote", "Shipping quote ($)", o.shipping_quote == null ? "" : Number(o.shipping_quote).toFixed(2), 'type="number" inputmode="decimal" min="0" step="0.01" placeholder="Not quoted"')}${inp("tracking_carrier", "Carrier", o.tracking_carrier, 'list="bpcar" placeholder="UPS, USPS, FedEx, DHL"')}</div><datalist id="bpcar"><option>USPS<option>UPS<option>FedEx<option>DHL</datalist>
+${inp("tracking_number", "Tracking number", o.tracking_number)}${area("message", "Message to the partner (they see this)", o.message)}
+<h3 class="kick" style="margin:10px 0 0">Items</h3><div data-bitems></div><label>Add an item<select data-badd><option value="">Pick from the list…</option>${d.products.map(p => `<option value="${esc(p.id)}">${esc(`${p.name} ${p.strength || ""} · ${money(p.price)}`)}</option>`).join("")}</select></label><p style="margin:0" data-bsum></p>
+<details><summary>Name, phone and address</summary><div style="display:grid;gap:10px;margin-top:10px">${contact(o, true)}</div></details>${area("notes", "Partner's notes", o.notes)}${area("owner_note", "Private note (only you see this)", o.owner_note)}
+<button class="btn primary wide" value="save">Save</button><button class="btn ghost wide" value="mail">Save and email the partner</button><p class="status" data-bst role="status"></p></form>`, { label: "Order " + o.order_number });
+    const f = $("[data-bof]", w);
+    const sum = () => { const sub = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.unit_price) || 0), 0), sh = f.shipping_quote.value; $("[data-bsum]", f).innerHTML = `Items ${money(sub)} · Shipping ${sh === "" ? "not quoted" : money(sh)} · <b>Total ${money(sub + Number(sh || 0))}</b>`; };
+    const rows = () => { $("[data-bitems]", f).innerHTML = items.map((i, n) => `<div style="padding:8px 0;border-bottom:1px solid var(--line)" data-n="${n}"><b>${esc(i.name)} ${esc(i.strength || "")}</b><div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;margin-top:4px"><label>Kits<input type="number" inputmode="numeric" min="1" max="1000" step="1" required value="${esc(i.qty)}" data-bi="qty"></label><label>Price each kit<input type="number" inputmode="decimal" min="0" step="0.01" required value="${Number(i.unit_price).toFixed(2)}" data-bi="unit_price"></label><button class="gtext danger" type="button" data-brm>Remove</button></div></div>`).join("") || `<p class="muted small">No items.</p>`; sum(); };
+    rows();
+    f.addEventListener("input", e => { const k = e.target.dataset.bi; if (k) items[e.target.closest("[data-n]").dataset.n][k] = e.target.value; if (k || e.target.name === "shipping_quote") sum(); });
+    f.addEventListener("click", e => { if (e.target.closest("[data-brm]")) { items.splice(Number(e.target.closest("[data-n]").dataset.n), 1); rows(); } });
+    $("[data-badd]", f).addEventListener("change", e => { const p = d.products.find(x => x.id === e.target.value); e.target.value = ""; if (!p) return; const had = items.find(i => i.product_id === p.id); if (had) had.qty = Number(had.qty) + 1; else items.push({ product_id: p.id, sku: p.sku, name: p.name, strength: p.strength, kit_size: p.kit_size, qty: 1, unit_price: p.price }); rows(); });
+    f.addEventListener("submit", async e => {
+      e.preventDefault(); const send = e.submitter?.value === "mail";
+      if (await save(f, () => rpc("bp_admin_order", { p: { ...orderPatch(o), ...vals(f), items } }), send ? "" : "Order saved") && send) P.toast(await mail("update", o.id) ? `Saved and emailed ${o.name}` : "Saved, but the email didn't send. Open the order to try again.");
+    });
+  }
+  function editMember(m) {
+    const w = P.sheet(`<form class="osheet"><h2 class="serif">${esc(m.name)}</h2><p class="muted small">Logs in with ${esc(m.email)}</p><label>Status<select name="status">${opts(MS, m.status)}</select></label>${contact(m, false)}${area("owner_note", "Private note (only you see this)", m.owner_note)}<button class="btn primary wide">Save</button><p class="status" data-bst role="status"></p><p class="muted small">Address changes here are for new orders. To change an order that's already in, open that order.</p></form>`, { label: "Edit Business Partner" });
+    $("form", w).addEventListener("submit", e => { e.preventDefault(); const v = vals(e.target); m.status === "pending" && v.status === "approved" ? approve({ ...m, ...v }, e.target) : save(e.target, () => rpc("bp_admin_member", { p: { ...m, ...v } }), "Saved"); });
+  }
+  async function approve(m, f = null) { if (await save(f, () => rpc("bp_admin_member", { p: { ...m, status: "approved" } }))) P.toast(await mail("approved", m.user_id) ? `${m.name} is approved. We emailed them.` : `${m.name} is approved, but the email didn't send. Let them know.`); }
+  function editProduct(p) {
+    const w = P.sheet(`<form class="osheet"><h2 class="serif">${p ? "Edit item" : "Add an item"}</h2>${inp("name", "Name", p?.name, "required")}<div class="lot2">${inp("strength", "Strength", p?.strength)}${inp("sku", "Item number", p?.sku)}</div><div class="lot2">${inp("price", "Price per kit ($)", p ? Number(p.price).toFixed(2) : "", 'type="number" inputmode="decimal" min="0" step="0.01" required')}${inp("kit_size", "Vials in a kit", p?.kit_size ?? 10, 'type="number" inputmode="numeric" min="1" step="1" required')}</div>
+<label class="toggle"><span>Show on the list</span><input type="checkbox" name="active"${!p || p.active ? " checked" : ""}></label><button class="btn primary wide">Save</button>${p ? `<button class="gtext danger" type="button" data-bdel>Delete item</button>` : ""}<p class="status" data-bst role="status"></p></form>`, { label: "Item" });
+    const f = $("form", w);
+    f.addEventListener("submit", e => { e.preventDefault(); save(f, () => rpc("bp_admin_product", { p: { ...vals(f), id: p?.id || "", active: f.active.checked } }), "Item saved"); });
+    $("[data-bdel]", f)?.addEventListener("click", () => { if (confirm(`Delete ${p.name} ${p.strength || ""}? Orders that already have it keep it.`)) save(f, () => rpc("bp_admin_product", { p: { id: p.id, delete: true } }), "Item deleted"); });
+  }
+
+  function click(e) {
+    const hit = s => e.target.closest(s), t = hit("[data-btab]"); if (t) { tab = t.dataset.btab; return draw(); }
+    const o = d?.orders.find(x => x.id === hit("[data-bo]")?.dataset.bo), m = d?.members.find(x => x.user_id === hit("[data-bm]")?.dataset.bm);
+    if (hit("[data-bnew]")) return editProduct(null);
+    if (hit("[data-bpedit]")) return editProduct(d.products.find(p => p.id === hit("[data-bp-id]").dataset.bpId));
+    if (m && hit("[data-bapprove]")) return approve(m);
+    if (m && hit("[data-bmedit]")) return editMember(m);
+    if (!o) return;
+    if (hit("[data-bedit]")) return editOrder(o);
+    if (hit("[data-bprint]")) return PPUBizDoc.print(o);
+    if (hit("[data-bpdf]")) return PPUBizDoc.pdf(o);
+    if (hit("[data-block]") && confirm(`Lock ${o.order_number}? Do this once you've placed it with Sophia. ${o.name} won't be able to change it.`)) save(null, () => rpc("bp_admin_order", { p: { ...orderPatch(o), status: "placed" } }), "Order locked");
+  }
+  async function change(e) {
+    const i = e.target.closest("[data-bprice]"); if (!i) return; const p = d.products.find(x => x.id === i.closest("[data-bp-id]").dataset.bpId), v = Number(i.value);
+    if (i.value === "" || !(v >= 0)) { i.value = Number(p.price).toFixed(2); return P.toast("Type a price."); }
+    try { await rpc("bp_admin_product", { p: { ...p, price: v } }); p.price = P.round(v); P.toast(`${p.name} ${p.strength || ""}: ${money(v)}`); } catch (err) { P.toast(err.message || "Couldn't save."); }
+    i.value = Number(p.price).toFixed(2);
+  }
+  async function pane(el) {
+    host = el; el.onclick = click; el.onchange = change; el.oninput = e => { if (e.target.matches("[data-bq]")) { q = e.target.value.trim(); plist(); } };
+    el.innerHTML = `<p class="muted small">Loading…</p>`;
+    try { await load(); draw(); } catch (err) { el.innerHTML = `<p class="notice err">${esc(/schema cache|does not exist|Could not find/i.test(err.message) ? "Business Partners isn't switched on yet." : err.message)}</p>`; }
+  }
+  window.PPUBizPartnersOwner = { pane };
+})();

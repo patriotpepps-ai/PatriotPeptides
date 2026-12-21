@@ -175,13 +175,16 @@
   /* Dec 21 2026 (Jeff): package check. When his supplier's box lands, tick what came for this order and what didn't,
      save it on the order, then send the customer the list ("this is what's in your package"). */
   function pkgText(o, items, pc) {
-    const got = id => Math.max(0, Number(pc.lines?.[id]?.got ?? 0));
-    const full = items.filter(i => got(i.id) >= Number(i.quantity || 0)), part = items.filter(i => got(i.id) > 0 && got(i.id) < Number(i.quantity || 0)), none = items.filter(i => got(i.id) <= 0);
+    const got = id => Math.max(0, Number(pc.lines?.[id]?.got ?? 0)), prev = id => pc.earlier ? Math.max(0, Number(pc.lines?.[id]?.prev ?? 0)) : 0;
     const nameOf = i => `${i.product_name || "Item"}${i.product_strength ? " " + i.product_strength : ""}`;
+    const owed = i => Math.max(0, Number(i.quantity || 0) - prev(i.id) - got(i.id));
+    const inPkg = items.filter(i => got(i.id) > 0), before = items.filter(i => prev(i.id) > 0), left = items.filter(i => owed(i) > 0);
     const out = [`Order ${o.order_number || ""}: what's in your package`, ""];
-    if (full.length) { out.push("✅ In your package:"); full.forEach(i => out.push(`   • ${nameOf(i)} × ${i.quantity}`)); out.push(""); }
-    if (part.length) { out.push("⚠️ Partly here:"); part.forEach(i => out.push(`   • ${nameOf(i)}: ${got(i.id)} of ${i.quantity}`)); out.push(""); }
-    if (none.length) { out.push("❌ Didn't arrive yet:"); none.forEach(i => out.push(`   • ${nameOf(i)} × ${i.quantity}`)); out.push(""); }
+    if (inPkg.length) { out.push("📦 In this package:"); inPkg.forEach(i => out.push(`   • ${nameOf(i)} × ${got(i.id)}`)); out.push(""); }
+    else out.push("📦 Nothing from this order is in this package.", "");
+    if (before.length) { out.push("✅ Already sent to you earlier:"); before.forEach(i => out.push(`   • ${nameOf(i)} × ${prev(i.id)}`)); out.push(""); }
+    if (left.length) { out.push("⏳ Still to come:"); left.forEach(i => out.push(`   • ${nameOf(i)} × ${owed(i)}`)); out.push(""); }
+    else out.push("🎉 That completes your order.", "");
     if (pc.note) out.push(pc.note, "");
     out.push(`Checked ${new Date(pc.at || Date.now()).toLocaleDateString()} · Patriot Peptides USA`);
     return out.join("\n");
@@ -190,23 +193,27 @@
     let items = ctx.items[o.id];
     if (!items) { const r = await P.client().from("order_items").select("*").eq("order_id", o.id).order("created_at"); items = r.data || []; }
     const pc = JSON.parse(JSON.stringify(o.package_check || { lines: {} })); pc.lines = pc.lines || {};
-    items.forEach(i => { if (pc.lines[i.id] == null) pc.lines[i.id] = { got: 0 }; });
-    const row = i => { const q = Number(i.quantity || 0), g = Number(pc.lines[i.id].got || 0), st = g >= q ? "ok" : g > 0 ? "part" : "no";
+    items.forEach(i => { pc.lines[i.id] = Object.assign({ got: 0, prev: 0 }, pc.lines[i.id] || {}); });
+    const Q = i => Number(i.quantity || 0), G = i => Number(pc.lines[i.id].got || 0), V = i => pc.earlier ? Number(pc.lines[i.id].prev || 0) : 0;
+    const room = i => Math.max(0, Q(i) - V(i));   // what can still be in this box
+    const row = i => { const g = G(i), v = V(i), st = g >= room(i) && room(i) > 0 ? "ok" : g > 0 ? "part" : room(i) === 0 ? "ok" : "no";
       return `<div class="pkrow pk-${st}" data-pk="${i.id}"><button type="button" class="pkmark" data-pkt="${i.id}" aria-label="Toggle arrived">${st === "ok" ? "✅" : st === "part" ? "⚠️" : "❌"}</button>
-<div class="pkname"><b>${esc(i.product_name || "Item")}</b><small class="muted">${esc(i.product_strength || "")} · ordered ${q}</small></div>
-<div class="pkqty"><button type="button" class="btn ghost sm" data-pkm="${i.id}" aria-label="One fewer">−</button><span>${g}</span><button type="button" class="btn ghost sm" data-pkp="${i.id}" aria-label="One more">+</button></div></div>`; };
+<div class="pkname"><b>${esc(i.product_name || "Item")}</b><small class="muted">${esc(i.product_strength || "")} · ordered ${Q(i)}${pc.earlier && v ? ` · ${v} sent earlier` : ""}</small></div>
+<div class="pkqtys">${pc.earlier ? `<div class="pkqty"><small class="muted">Sent before</small><button type="button" class="btn ghost sm" data-pvm="${i.id}" aria-label="One fewer sent before">−</button><span>${v}</span><button type="button" class="btn ghost sm" data-pvp="${i.id}" aria-label="One more sent before">+</button></div>` : ""}
+<div class="pkqty"><small class="muted">In this box</small><button type="button" class="btn ghost sm" data-pkm="${i.id}" aria-label="One fewer">−</button><span>${g}</span><button type="button" class="btn ghost sm" data-pkp="${i.id}" aria-label="One more">+</button></div></div></div>`; };
     const draw = () => {
       const w = $("#sheet .pksheet"); if (!w) return;
       w.querySelector("[data-pkl]").innerHTML = items.map(row).join("");
-      const n = items.filter(i => Number(pc.lines[i.id].got || 0) >= Number(i.quantity || 0)).length;
-      w.querySelector("[data-pkc]").textContent = `${n} of ${items.length} lines fully here`;
+      const left = items.reduce((n, i) => n + Math.max(0, Q(i) - V(i) - G(i)), 0);
+      w.querySelector("[data-pkc]").textContent = left ? `${left} still to come after this box` : "This box completes the order";
     };
-    P.sheet(`<div class="osheet pksheet"><h2 class="serif">Package check</h2><p class="muted small">Order ${esc(o.order_number || "")} for ${esc(custName(o))}. Tap ✅/❌ to mark a line arrived or missing, or use − + for a partial count.</p>
-<div class="pkbar"><button class="btn ghost sm" type="button" data-pkall>All arrived</button><button class="btn ghost sm" type="button" data-pknone>None yet</button><small class="muted" data-pkc></small></div>
+    P.sheet(`<div class="osheet pksheet"><h2 class="serif">Package check</h2><p class="muted small">Order ${esc(o.order_number || "")} for ${esc(custName(o))}. Tap ✅/❌ to mark a line in or out of this box, or use − + for a partial count.</p>
+<label class="pkearly"><input type="checkbox" data-pkearly ${pc.earlier ? "checked" : ""}> I already shipped him some of this order earlier</label>
+<div class="pkbar"><button class="btn ghost sm" type="button" data-pkall>Everything left is in this box</button><button class="btn ghost sm" type="button" data-pknone>Clear this box</button><small class="muted" data-pkc></small></div>
 <div class="pklist" data-pkl></div>
-<label class="small">Note to the customer (optional)<textarea rows="2" data-pknote placeholder="e.g. The missing kits ship from the supplier next week.">${esc(pc.note || "")}</textarea></label>
+<label class="small">Note to the customer (optional)<textarea rows="2" data-pknote placeholder="e.g. The rest ships from the supplier next week.">${esc(pc.note || "")}</textarea></label>
 <div class="obar"><button class="btn primary wide" type="button" data-pksave>Save check</button><button class="btn wide" type="button" data-pksend>Save and send to ${esc(custName(o).split(" ")[0])}</button><button class="btn ghost wide" type="button" data-pkx>Close</button></div></div>
-<style>.pklist{display:grid;gap:6px;margin:10px 0}.pkrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#1e2a47)}.pk-ok{background:rgba(46,160,67,.12);border-color:rgba(46,160,67,.5)}.pk-part{background:rgba(232,178,58,.12);border-color:rgba(232,178,58,.5)}.pk-no{background:rgba(200,16,46,.1);border-color:rgba(200,16,46,.45)}.pkmark{font-size:22px;background:none;border:0;cursor:pointer;padding:2px}.pkname{display:grid}.pkqty{display:flex;align-items:center;gap:6px}.pkqty span{min-width:22px;text-align:center;font-weight:700}.pkbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pksheet textarea{width:100%}</style>`);
+<style>.pklist{display:grid;gap:6px;margin:10px 0}.pkrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#1e2a47)}.pk-ok{background:rgba(46,160,67,.12);border-color:rgba(46,160,67,.5)}.pk-part{background:rgba(232,178,58,.12);border-color:rgba(232,178,58,.5)}.pk-no{background:rgba(200,16,46,.1);border-color:rgba(200,16,46,.45)}.pkmark{font-size:22px;background:none;border:0;cursor:pointer;padding:2px}.pkname{display:grid}.pkqtys{display:grid;gap:4px;justify-items:end}.pkqty{display:flex;align-items:center;gap:6px}.pkqty small{font-size:.7rem}.pkqty span{min-width:22px;text-align:center;font-weight:700}.pkbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pkearly{display:flex;gap:8px;align-items:center;margin:8px 0;padding:10px;border-radius:10px;border:1px dashed var(--line,#1e2a47)}.pksheet textarea{width:100%}</style>`);
     draw();
     const w = $("#sheet .pksheet");
     const save = async () => {
@@ -215,13 +222,16 @@
       if (error) { P.toast("Couldn't save: " + error.message); return false; }
       o.package_check = pc; return true;
     };
+    w.querySelector("[data-pkearly]").addEventListener("change", e => { pc.earlier = e.target.checked; items.forEach(i => { pc.lines[i.id].got = Math.min(G(i), room(i)); }); draw(); });
     w.addEventListener("click", async e => {
       const t = e.target.closest("button"); if (!t) return;
       const it = id => items.find(i => String(i.id) === String(id));
-      if (t.dataset.pkt) { const i = it(t.dataset.pkt), q = Number(i.quantity || 0); pc.lines[i.id].got = Number(pc.lines[i.id].got || 0) >= q ? 0 : q; draw(); }
-      else if (t.dataset.pkp) { const i = it(t.dataset.pkp); pc.lines[i.id].got = Math.min(Number(i.quantity || 0), Number(pc.lines[i.id].got || 0) + 1); draw(); }
-      else if (t.dataset.pkm) { const i = it(t.dataset.pkm); pc.lines[i.id].got = Math.max(0, Number(pc.lines[i.id].got || 0) - 1); draw(); }
-      else if (t.hasAttribute("data-pkall")) { items.forEach(i => pc.lines[i.id].got = Number(i.quantity || 0)); draw(); }
+      if (t.dataset.pkt) { const i = it(t.dataset.pkt); pc.lines[i.id].got = G(i) >= room(i) ? 0 : room(i); draw(); }
+      else if (t.dataset.pkp) { const i = it(t.dataset.pkp); pc.lines[i.id].got = Math.min(room(i), G(i) + 1); draw(); }
+      else if (t.dataset.pkm) { const i = it(t.dataset.pkm); pc.lines[i.id].got = Math.max(0, G(i) - 1); draw(); }
+      else if (t.dataset.pvp) { const i = it(t.dataset.pvp); pc.lines[i.id].prev = Math.min(Q(i), V(i) + 1); pc.lines[i.id].got = Math.min(G(i), room(i)); draw(); }
+      else if (t.dataset.pvm) { const i = it(t.dataset.pvm); pc.lines[i.id].prev = Math.max(0, V(i) - 1); draw(); }
+      else if (t.hasAttribute("data-pkall")) { items.forEach(i => pc.lines[i.id].got = room(i)); draw(); }
       else if (t.hasAttribute("data-pknone")) { items.forEach(i => pc.lines[i.id].got = 0); draw(); }
       else if (t.hasAttribute("data-pkx")) P.closeSheet();
       else if (t.hasAttribute("data-pksave")) { if (await save()) { P.toast("Package check saved"); P.closeSheet(); } }

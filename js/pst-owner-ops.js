@@ -25,7 +25,7 @@
   const custEmail = o => o.customer_email || o.email || o.shipping_email || o.contact_email || o.billing_email || "";
   const phoneOf = o => String(o.customer_phone || o.shipping_phone || o.phone || "").replace(/[^\d+]/g, "");
   const dead = o => ["rejected", "cancelled", "canceled", "refunded", "failed", "void"].includes(nm(oStatus(o)));
-  const LABEL = { order_received: "Order received", awaiting_payment: "Awaiting payment", payment_accepted: "Payment accepted", payment_issue: "Payment issue", order_processing: "Processing", order_packed: "Packed / awaiting carrier pickup", order_shipped: "Shipped", order_delivered: "Delivered", shipment_update: "Shipment update", order_cancelled: "Cancelled", order_rejected: "Rejected" };
+  const LABEL = { package_contents: "What's in your package", order_received: "Order received", awaiting_payment: "Awaiting payment", payment_accepted: "Payment accepted", payment_issue: "Payment issue", order_processing: "Processing", order_packed: "Packed / awaiting carrier pickup", order_shipped: "Shipped", order_delivered: "Delivered", shipment_update: "Shipment update", order_cancelled: "Cancelled", order_rejected: "Rejected" };
   const PREVIEW = ["order_shipped", "order_cancelled", "order_rejected", "shipment_update"];
   let ctx = null; // { me, orders, items, reload, openTab }
   const me = () => ctx.me;
@@ -66,7 +66,7 @@
       carrier, trackingNumber: tracking, trackingUrl: opt.trackingUrl || o.tracking_url || trackUrl(carrier, tracking), noTrackingRequired: noTr, no_tracking_required: noTr, noTrackingReason: o.no_tracking_reason || "", no_tracking_reason: o.no_tracking_reason || "",
       statusNote: type === "order_packed" ? "Your order has been packed and is awaiting carrier pickup." : type === "order_received" ? (pins || "Your order has been received and is pending payment/processing.") : "",
       paymentMethod: pm, paymentStatus: pstat, paymentInstructions: pins, paymentQrUrl: qr, payment_qr_url: qr, paymentAccount: acct, payment_account: acct, paymentAccountLabel: acctLabel, payment_account_label: acctLabel,
-      rejectionReason: o.rejection_reason || "", items: its.map(item), remainingItems: (opt.remaining || []).map(i => ({ ...item(i), quantity: i.remaining })) };
+      rejectionReason: opt.note ?? (o.rejection_reason || ""), items: its.map(item), remainingItems: (opt.remaining || []).map(i => ({ ...item(i), quantity: i.remaining })), earlierItems: (opt.earlier || []).map(i => ({ ...item(i), quantity: i.sent })) };
   }
   async function callEmail(body) {
     const { data } = await P.client().auth.getSession();
@@ -192,6 +192,7 @@
   async function pkgCheck(o) {
     let items = ctx.items[o.id];
     if (!items) { const r = await P.client().from("order_items").select("*").eq("order_id", o.id).order("created_at"); items = r.data || []; }
+    { const fr = await P.client().from("orders").select("package_check").eq("id", o.id).single(); if (!fr.error) o.package_check = fr.data?.package_check || null; }  // always the saved copy, not the list's old one
     const pc = JSON.parse(JSON.stringify(o.package_check || { lines: {} })); pc.lines = pc.lines || {};
     items.forEach(i => { pc.lines[i.id] = Object.assign({ got: 0, prev: 0 }, pc.lines[i.id] || {}); });
     const Q = i => Number(i.quantity || 0), G = i => Number(pc.lines[i.id].got || 0), V = i => pc.earlier ? Number(pc.lines[i.id].prev || 0) : 0;
@@ -212,7 +213,7 @@
 <div class="pkbar"><button class="btn ghost sm" type="button" data-pkall>Everything left is in this box</button><button class="btn ghost sm" type="button" data-pknone>Clear this box</button><small class="muted" data-pkc></small></div>
 <div class="pklist" data-pkl></div>
 <label class="small">Note to the customer (optional)<textarea rows="2" data-pknote placeholder="e.g. The rest ships from the supplier next week.">${esc(pc.note || "")}</textarea></label>
-<div class="obar"><button class="btn primary wide" type="button" data-pksave>Save check</button><button class="btn wide" type="button" data-pksend>Save and send to ${esc(custName(o).split(" ")[0])}</button><button class="btn ghost wide" type="button" data-pkx>Close</button></div></div>
+${pc.emailed_at ? `<p class="muted small">Last emailed ${new Date(pc.emailed_at).toLocaleString()}</p>` : ""}<div class="obar"><button class="btn primary wide" type="button" data-pksave>Save check</button><button class="btn wide" type="button" data-pkmail>Save and email ${esc(custName(o).split(" ")[0])}</button><button class="btn ghost wide" type="button" data-pkprint>Print or save as PDF</button><button class="btn ghost wide" type="button" data-pksend>Text it (share or copy)</button>${o.package_check ? `<button class="btn danger wide" type="button" data-pkdel>Delete this check</button>` : ""}<button class="btn ghost wide" type="button" data-pkx>Close</button></div></div>
 <style>.pklist{display:grid;gap:6px;margin:10px 0}.pkrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#1e2a47)}.pk-ok{background:rgba(46,160,67,.12);border-color:rgba(46,160,67,.5)}.pk-part{background:rgba(232,178,58,.12);border-color:rgba(232,178,58,.5)}.pk-no{background:rgba(200,16,46,.1);border-color:rgba(200,16,46,.45)}.pkmark{font-size:22px;background:none;border:0;cursor:pointer;padding:2px}.pkname{display:grid}.pkqtys{display:grid;gap:4px;justify-items:end}.pkqty{display:flex;align-items:center;gap:6px}.pkqty small{font-size:.7rem}.pkqty span{min-width:22px;text-align:center;font-weight:700}.pkbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pkearly{display:flex;gap:8px;align-items:center;margin:8px 0;padding:10px;border-radius:10px;border:1px dashed var(--line,#1e2a47)}.pksheet textarea{width:100%}</style>`);
     draw();
     const w = $("#sheet .pksheet");
@@ -221,6 +222,23 @@
       const { error } = await P.client().from("orders").update({ package_check: pc }).eq("id", o.id);
       if (error) { P.toast("Couldn't save: " + error.message); return false; }
       o.package_check = pc; return true;
+    };
+    const parts = () => ({
+      box: items.filter(i => G(i) > 0).map(i => ({ ...i, quantity: G(i) })),
+      earlier: items.filter(i => V(i) > 0).map(i => ({ ...i, sent: V(i) })),
+      remaining: items.map(i => ({ ...i, remaining: Math.max(0, Q(i) - V(i) - G(i)) })).filter(i => i.remaining > 0)
+    });
+    const printIt = () => {
+      const d = parts(), nm = i => esc(`${i.product_name || "Item"}${i.product_strength ? " " + i.product_strength : ""}`);
+      const sec = (t, rows, q) => rows.length ? `<h2>${t}</h2><table>${rows.map(i => `<tr><td>${nm(i)}</td><td class="q">× ${q(i)}</td></tr>`).join("")}</table>` : "";
+      const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(o.order_number || "")} package contents</title><style>body{font:14px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#111;margin:28px}header{display:flex;align-items:center;gap:12px;border-bottom:4px solid #12266E;padding-bottom:10px}header img{width:44px}h1{font-size:20px;margin:0}h2{font-size:13px;letter-spacing:.1em;text-transform:uppercase;margin:22px 0 6px;color:#12266E}table{width:100%;border-collapse:collapse}td{padding:6px 0;border-bottom:1px solid #ddd}td.q{text-align:right;width:70px;font-weight:700}.meta{color:#555;margin:10px 0}.note{margin-top:18px;padding:10px;border:1px solid #f0dcae;background:#fff8e6;border-radius:6px}footer{margin-top:26px;font-size:12px;color:#666}@media print{body{margin:12mm}}</style></head><body>
+<header><img src="${location.origin}/img/email/emblem-96.png" alt=""><div><h1>What's in your package</h1><div>Patriot Peptides USA</div></div></header>
+<p class="meta">Order <b>${esc(o.order_number || "")}</b> · ${esc(custName(o))} · checked ${new Date(pc.at || Date.now()).toLocaleDateString()}</p>
+${sec("In this package", d.box, i => i.quantity) || "<h2>In this package</h2><p>Nothing from this order is in this package.</p>"}${sec("Already sent earlier", d.earlier, i => i.sent)}${sec("Still to come", d.remaining, i => i.remaining) || "<h2>Still to come</h2><p>Nothing. This completes the order.</p>"}
+${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like &amp; share: facebook.com/share/1ESatDqV3b · instagram.com/inkfreak_69<br>For research use only. Not for human consumption.</footer>
+<script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
+      const win = window.open("", "_blank"); if (!win) { P.toast("Allow pop-ups to print"); return; }
+      win.document.open(); win.document.write(html); win.document.close();
     };
     w.querySelector("[data-pkearly]").addEventListener("change", e => { pc.earlier = e.target.checked; items.forEach(i => { pc.lines[i.id].got = Math.min(G(i), room(i)); }); draw(); });
     w.addEventListener("click", async e => {
@@ -234,20 +252,28 @@
       else if (t.hasAttribute("data-pkall")) { items.forEach(i => pc.lines[i.id].got = room(i)); draw(); }
       else if (t.hasAttribute("data-pknone")) { items.forEach(i => pc.lines[i.id].got = 0); draw(); }
       else if (t.hasAttribute("data-pkx")) P.closeSheet();
-      else if (t.hasAttribute("data-pksave")) { if (await save()) { P.toast("Package check saved"); P.closeSheet(); } }
+      else if (t.hasAttribute("data-pksave")) { if (await save()) P.toast("Package check saved"); }
+      else if (t.hasAttribute("data-pkprint")) { pc.note = w.querySelector("[data-pknote]").value.trim(); printIt(); }
+      else if (t.hasAttribute("data-pkdel")) {
+        if (!confirm("Delete this package check? The order itself stays as it is.")) return;
+        const { error } = await P.client().from("orders").update({ package_check: null }).eq("id", o.id);
+        if (error) return P.toast("Couldn't delete: " + error.message);
+        o.package_check = null; P.toast("Package check deleted"); P.closeSheet();
+      }
+      else if (t.hasAttribute("data-pkmail")) {
+        if (!custEmail(o)) return P.toast("This order has no customer email.");
+        if (!(await save())) return;
+        t.disabled = true; t.textContent = "Sending…";
+        const d = parts();
+        const ok = await sendEmail(o, "package_contents", { skipPreview: true, lines: d.box, earlier: d.earlier, remaining: d.remaining, note: pc.note || "" });
+        t.disabled = false; t.textContent = `Save and email ${custName(o).split(" ")[0]}`;
+        if (ok) { pc.emailed_at = new Date().toISOString(); await P.client().from("orders").update({ package_check: pc }).eq("id", o.id); P.toast(`Emailed to ${custEmail(o)}`); }
+      }
       else if (t.hasAttribute("data-pksend")) {
         if (!(await save())) return;
-        const text = pkgText(o, items, pc), to = custEmail(o), subj = `Order ${o.order_number || ""}: what's in your package`;
-        P.sheet(`<div class="osheet"><h2 class="serif">Send the package list</h2><p class="muted small">Saved. Pick how to send it to ${esc(custName(o))}.</p>
-<pre style="white-space:pre-wrap;font:inherit;font-size:.9rem;padding:12px;border-radius:10px;border:1px solid var(--line,#1e2a47);max-height:40vh;overflow:auto">${esc(text)}</pre>
-<div class="obar">${navigator.share ? `<button class="btn primary wide" type="button" data-pks>Share (text, email…)</button>` : ""}${to ? `<a class="btn wide" href="mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(text)}">Email ${esc(to)}</a>` : ""}<button class="btn ghost wide" type="button" data-pkcopy>Copy the list</button><button class="btn ghost wide" type="button" data-pkx2>Done</button></div></div>`);
-        const w2 = $("#sheet .osheet");
-        w2.addEventListener("click", async e2 => {
-          const b = e2.target.closest("button"); if (!b) return;
-          if (b.hasAttribute("data-pks")) { try { await navigator.share({ title: subj, text }); } catch {} }
-          else if (b.hasAttribute("data-pkcopy")) { try { await navigator.clipboard.writeText(text); P.toast("Copied"); } catch { P.toast("Copy didn't work, long-press the list instead"); } }
-          else if (b.hasAttribute("data-pkx2")) P.closeSheet();
-        });
+        const text = pkgText(o, items, pc), subj = `Order ${o.order_number || ""}: what's in your package`;
+        if (navigator.share) { try { await navigator.share({ title: subj, text }); } catch {} }
+        else { try { await navigator.clipboard.writeText(text); P.toast("Copied, paste it into a text"); } catch { P.toast("Couldn't copy"); } }
       }
     });
   }

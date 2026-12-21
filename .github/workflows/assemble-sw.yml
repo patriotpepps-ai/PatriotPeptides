@@ -1,0 +1,23 @@
+name: Assemble service worker
+on:
+  push:
+    branches: [main]
+    paths: ["sw.part1.js", "sw.part2.js"]
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Concatenate parts into sw.js
+        run: cat sw.part1.js sw.part2.js > sw.js
+      - name: Commit assembled sw.js if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add sw.js
+          if ! git diff --staged --quiet; then
+            git commit -m "ci: assemble sw.js from parts (v5 cache-first)"
+            git push
+          fi

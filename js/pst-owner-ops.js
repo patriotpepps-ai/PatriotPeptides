@@ -92,7 +92,7 @@
   // Dec 21 2026 (Jeff): print an email exactly as it looks: its own window, colours and pictures forced on (browsers drop them by default)
   function printEmailHtml(html) {
     const win = window.open("", "_blank"); if (!win) { P.toast("Allow pop-ups to print"); return; }
-    const force = '<style>*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}@page{size:letter;margin:6mm}html,body{margin:0}body>table>tbody>tr>td{padding:0!important}</style>';
+    const force = '<style>*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}@page{size:letter;margin:6mm}html,body{margin:0}body>table>tbody>tr>td{padding:0!important}img[height="64"]{width:12px!important;height:28px!important}td[width="40"]{width:18px!important;padding:3px 8px 3px 0!important}td[style*="padding:10px 0"]{padding:3px 0!important;font-size:13px!important}p[style*="margin:3px 0"]{margin:1px 0!important}</style>';
     win.document.open(); win.document.write(String(html || "").replace(/<\/head>/i, force + "</head>"));
     win.document.close();
     // one page: shrink the whole email to fit a letter sheet (about 760 × 990 px printable at 6 mm margins)

@@ -1,4 +1,7 @@
 // PST_EDGE_FUNCTION_PATCH_V7_EMAIL_BRAND_REFRESH
+// v67 (Dec 21, 2026, Patriot): one follow block (the owner promo with the Patriot logo, Facebook + Instagram buttons; promos get an optional second link) instead of two.
+// v66 (Dec 21, 2026, Patriot): "What's in your package" email (package_contents) with an "Already sent earlier" card.
+// v65 (Dec 20, 2026, Patriot): Follow on Facebook / Instagram band above the footer of every order email.
 // v64 (Nov 17, 2026, Patriot): "How did we do?" rating box on Delivered emails when the sender passes rate:true (owner app) or a Patriot rateUrl.
 // v63 (Oct 31, 2026, Patriot): merch photos in order emails; partner-portal lines show no vial picture; optional shippingLabel ("Billed later") for partner orders.
 // v62 (Oct 27, 2026, Patriot): "Other method" payment for customers the owner turns it on for: no pay instructions, "a team member will contact you".
@@ -8,7 +11,6 @@
 // Everything else is unchanged from v51. A promo problem never stops an email: on any error the block is left out.
 // On the staging project (STAGING below) it never emails or texts anyone; on the live project STAGING is false.
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
-import { brandedShell, buildBrandedEmail, firstName } from "../_shared/ppu-email.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
 const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>";
@@ -95,9 +97,9 @@ async function loadPromos(type:string, override:any){
 function promoHtml(list:any[],type:string){
   if(!list.length) return "";
   return list.map(p=>{const link=promoLink(String(p.link_url||""),type), logo=String(p.logo_url||"").trim(); const kick=p.kind==="sale"?"From Patriot Peptides USA":"From our partner";
-    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;margin:22px 0 0;background:#f6f8fb;border:1px solid #e3e8ef;border-radius:12px"><tr>${/^https:\/\//i.test(logo)?`<td width="68" style="width:68px;padding:16px 0 16px 16px;vertical-align:top">${link?`<a href="${esc(link)}" style="text-decoration:none">`:""}<img src="${esc(logo)}" alt="${esc(p.name||"")}" width="52" height="52" style="display:block;width:52px;height:52px;border-radius:12px;border:0">${link?"</a>":""}</td>`:""}<td style="padding:16px;vertical-align:top;font-family:${BODY_FONT};color:${INK}"><p style="margin:0 0 4px;color:#C8102E;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">${esc(kick)}</p><p style="margin:0 0 6px;font-size:17px;line-height:1.3;font-weight:700;color:${NAVY_DEEP}">${link?`<a href="${esc(link)}" style="color:${NAVY_DEEP};text-decoration:none">${esc(p.headline)}</a>`:esc(p.headline)}</p>${p.body?`<p style="margin:0 0 12px;font-size:14px;line-height:1.5;color:#4a5563">${esc(p.body)}</p>`:""}${link?`<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-radius:8px;background:${NAVY_DEEP}" bgcolor="${NAVY_DEEP}"><a href="${esc(link)}" style="display:inline-block;padding:10px 18px;color:#fff;font-weight:700;font-size:14px;text-decoration:none;border-radius:8px">${esc(p.link_text||"Learn more")} &rarr;</a></td></tr></table>`:""}</td></tr></table>`;}).join("");
+    return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:separate;margin:22px 0 0;background:#f6f8fb;border:1px solid #e3e8ef;border-radius:12px"><tr>${/^https:\/\//i.test(logo)?`<td width="68" style="width:68px;padding:16px 0 16px 16px;vertical-align:top">${link?`<a href="${esc(link)}" style="text-decoration:none">`:""}<img src="${esc(logo)}" alt="${esc(p.name||"")}" width="52" height="52" style="display:block;width:52px;height:52px;border-radius:12px;border:0">${link?"</a>":""}</td>`:""}<td style="padding:16px;vertical-align:top;font-family:${BODY_FONT};color:${INK}"><p style="margin:0 0 4px;color:#C8102E;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase">${esc(kick)}</p><p style="margin:0 0 6px;font-size:17px;line-height:1.3;font-weight:700;color:${NAVY_DEEP}">${link?`<a href="${esc(link)}" style="color:${NAVY_DEEP};text-decoration:none">${esc(p.headline)}</a>`:esc(p.headline)}</p>${p.body?`<p style="margin:0 0 12px;font-size:14px;line-height:1.5;color:#4a5563">${esc(p.body)}</p>`:""}${link?`<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-radius:8px;background:${NAVY_DEEP}" bgcolor="${NAVY_DEEP}"><a href="${esc(link)}" style="display:inline-block;padding:10px 18px;color:#fff;font-weight:700;font-size:14px;text-decoration:none;border-radius:8px">${esc(p.link_text||"Learn more")} &rarr;</a></td>${promoLink(String(p.link2_url||""),type)?`<td width="8" style="width:8px"></td><td style="border-radius:8px;background:#B22234" bgcolor="#B22234"><a href="${esc(promoLink(String(p.link2_url||""),type))}" style="display:inline-block;padding:10px 18px;color:#fff;font-weight:700;font-size:14px;text-decoration:none;border-radius:8px">${esc(p.link2_text||"Learn more")} &rarr;</a></td>`:""}</tr></table>`:""}</td></tr></table>`;}).join("");
 }
-function promoText(list:any[],type:string){return list.map(p=>[p.headline,p.body,promoLink(String(p.link_url||""),type)].filter(Boolean).join(" · ")).join("\n");}
+function promoText(list:any[],type:string){return list.map(p=>[p.headline,p.body,promoLink(String(p.link_url||""),type),promoLink(String(p.link2_url||""),type)].filter(Boolean).join(" · ")).join("\n");}
 async function configuredPaymentMethods(){
   if(!SUPABASE_SERVICE_ROLE_KEY) throw new Error("Payment configuration is unavailable.");
   const response=await fetch(`${SUPABASE_URL}/rest/v1/site_payment_options?select=payment_methods&id=eq.1&limit=1`,{headers:{apikey:SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${SUPABASE_SERVICE_ROLE_KEY}`}});
@@ -133,14 +135,25 @@ function cfg(type:string, orderNo:string){
     order_delivered:["Delivered","Delivered",`Delivered${o}`,"Your order arrived. Thanks for choosing Patriot Peptides USA.",SUCCESS,false,false,4,"none","Your order arrived."],
     shipment_delivered:["Delivered","Delivered",`Delivered${o}`,"This shipment arrived. Anything else on the order is tracked separately.",SUCCESS,true,false,4,"list","This shipment arrived."],
     partial_shipment_delivered:["Partly delivered","Part of your order arrived",`Part of your order arrived${o}`,"The rest is on backorder and ships as soon as it's in.",SUCCESS,false,false,3,"list","The rest ships as soon as it's in."],
+    package_contents:["Package contents","What's in your package",`What's in your package${o}`,"Here's exactly what's in this box, what we sent you earlier, and what's still to come.",BLUE,false,false,3,"list","Here's what's in your package."],
     order_rejected:["Not accepted","We couldn't complete this order",`We couldn't complete your order${o}`,"Reply to this email if you have any questions.",DANGER,false,false,-1,"none","Reply with any questions."],
     order_cancelled:["Cancelled","Order cancelled",`Order cancelled${o}`,"Your order has been cancelled. Reply to this email if that's a surprise.",DANGER,false,false,-1,"none","Your order has been cancelled."]};
   const x=c[type]||c.order_received;
   return {label:x[0],heading:x[1],subject:x[2],intro:x[3],tone:x[4],showTracking:x[5],showPayment:x[6],step:x[7],items:x[8],pre:x[9]};
 }
+// Dec 20 2026 (Jeff): every email asks people to follow, like and share
+const FOLLOW_FB = "https://www.facebook.com/share/1ESatDqV3b/", FOLLOW_IG = "https://www.instagram.com/inkfreak_69/";
+const FOLLOW_ROW = `<tr><td bgcolor="#f4f6fa" style="background:#f4f6fa;padding:18px 20px;text-align:center;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;border-top:1px solid #e3e7ef"><p style="margin:0 0 4px;font-size:15px;font-weight:800;color:#12266E">Follow, like &amp; share Patriot Peptides USA</p><p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#4a5568">Restocks, new lab reports and giveaways go up there first.</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td style="border-radius:8px;background:#1877F2" bgcolor="#1877F2"><a href="${FOLLOW_FB}" style="display:inline-block;padding:10px 18px;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;border-radius:8px">Follow on Facebook</a></td><td width="10" style="width:10px"></td><td style="border-radius:8px;background:#B22234" bgcolor="#B22234"><a href="${FOLLOW_IG}" style="display:inline-block;padding:10px 18px;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;border-radius:8px">Follow on Instagram</a></td></tr></table></td></tr>`;
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-function shell(inner:string, pre:string){return brandedShell(inner, pre, {site_url:SITE_URL, reply_to:REPLY_TO_EMAIL, show_hero:false, show_vials:false, show_social:true});}
-function btn(href:string,label:string,bg=RED){return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:20px auto 4px"><tr><td style="border-radius:10px;background:${bg}" bgcolor="${bg}"><a href="${esc(href)}" style="display:inline-block;padding:15px 34px;color:#ffffff;font-family:${FONT};font-weight:700;font-size:16px;letter-spacing:.02em;text-decoration:none;border-radius:10px">${esc(label)}</a></td></tr></table>`;}
+function shell(inner:string, pre:string){return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light only"></head><body style="margin:0;padding:0;background:${PAGE};-webkit-text-size-adjust:100%"><div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${PAGE}">${esc(pre)}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${PAGE}"><tr><td align="center" style="padding:18px 10px 28px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;font-family:${FONT};color:${INK};box-shadow:0 1px 3px rgba(10,16,32,.08)">
+<tr><td bgcolor="${NAVY_DEEP}" style="background:${NAVY_DEEP};padding:18px 20px" align="center"><a href="${esc(SITE_URL)}" style="text-decoration:none"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding-right:10px;vertical-align:middle"><img src="${esc(LOGO_URL)}" alt="" width="40" height="40" style="display:block;width:40px;height:40px;border:0"></td><td style="vertical-align:middle;font-family:${FONT};font-size:19px;font-weight:800;letter-spacing:.08em;color:#ffffff;white-space:nowrap">PATRIOT <span style="color:#ffffff">PEPTIDES</span></td></tr></table></a></td></tr>
+<tr><td style="padding:0;font-size:0;line-height:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="33%" height="4" bgcolor="${RED}" style="height:4px;background:${RED}"></td><td width="34%" height="4" bgcolor="#ffffff" style="height:4px;background:#ffffff"></td><td width="33%" height="4" bgcolor="${BLUE}" style="height:4px;background:${BLUE}"></td></tr></table></td></tr>
+${inner}
+<tr><td bgcolor="${NAVY_DEEP}" style="background:${NAVY_DEEP};padding:20px;text-align:center;font-family:${FONT}"><p style="margin:0 0 10px;font-size:13px"><a href="${esc(SITE_URL)}/catalog.html" style="color:#ffffff;text-decoration:none;font-weight:600">Shop</a><span style="color:#55607a">&nbsp;&nbsp;·&nbsp;&nbsp;</span><a href="${esc(SITE_URL)}/account.html#orders" style="color:#ffffff;text-decoration:none;font-weight:600">My orders</a><span style="color:#55607a">&nbsp;&nbsp;·&nbsp;&nbsp;</span><a href="${esc(SITE_URL)}/contact.html" style="color:#ffffff;text-decoration:none;font-weight:600">Contact</a></p><p style="margin:0;font-size:12px;line-height:1.55;color:#a9b3c7">Questions? Just reply to this email.<br>For research use only. Not for human consumption.</p></td></tr>
+</table></td></tr></table></body></html>`;}
+function btn(href:string,label:string,bg=RED){return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:20px auto 4px"><tr><td style="border-radius:10px;background:${bg}" bgcolor="${bg}"><a href="${esc(href)}" style="display:inline-block;padding:14px 30px;color:#ffffff;font-family:${FONT};font-weight:700;font-size:15px;letter-spacing:.02em;text-decoration:none;border-radius:10px">${esc(label)}</a></td></tr></table>`;}
 function progress(step:number){if(step<0)return "";
   const dot=(i:number)=>{const done=i<step, cur=i===step-1; return `<td width="25%" style="width:25%;text-align:center;vertical-align:top;padding:0"><div style="margin:0 auto;width:${cur?18:14}px;height:${cur?18:14}px;line-height:${cur?18:14}px;border-radius:50%;background:${done?BLUE:"#d9dee6"};${cur?`box-shadow:0 0 0 4px rgba(18,38,110,.15);`:""}font-size:10px;color:#fff;font-weight:700">${done?"&#10003;":"&nbsp;"}</div><div style="margin-top:7px;font-size:11px;letter-spacing:.04em;color:${done?BLUE:"#8a94a6"};font-weight:${cur?"700":"500"}">${STEPS[i]}</div></td>`;};
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0 6px;table-layout:fixed;"><tr>${STEPS.map((_,i)=>dot(i)).join("")}</tr></table>`;}
@@ -148,7 +161,7 @@ function lineName(i:Rec){const s=first(i.strength,i.product_strength,i.productSt
 const isMerchKey=(k:string)=>/^PPM\d+$/i.test(k);
 // v63: merch lines use the owner's photo (merch-photos/email/<key>.jpg); partner-sheet lines (PTR-…) have no picture.
 function vialSrc(i:Rec){const k=first(i.product_key,i.productKey); if(!k||/^PTR-/i.test(k))return ""; if(isMerchKey(k))return SUPABASE_URL?`${SUPABASE_URL}/storage/v1/object/public/merch-photos/email/${encodeURIComponent(k)}.jpg`:""; return `${ASSET_URL}/img/email/vials/${encodeURIComponent(k)}.png`;}
-function itemList(rows:Rec[], prices:boolean){if(!rows.length)return ""; return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;border-top:1px solid ${LINE}">${rows.map(i=>{const img=vialSrc(i); return `<tr><td width="40" style="width:40px;padding:10px 12px 10px 0;border-bottom:1px solid ${LINE};vertical-align:middle">${img?(isMerchKey(first(i.product_key,i.productKey))?`<img src="${esc(img)}" alt="" width="40" height="40" style="display:block;width:40px;height:40px;border:0;border-radius:6px">`:`<img src="${esc(img)}" alt="" width="28" style="display:block;width:28px;height:auto;border:0">`):""}</td><td style="padding:10px 0;border-bottom:1px solid ${LINE};vertical-align:middle;font-size:15px;line-height:1.35;color:${INK}"><b style="font-weight:700">${esc(lineName(i))}</b><br><span style="font-size:13px;color:#6b7385">Qty ${esc(itemQty(i))}</span></td>${prices?`<td align="right" style="padding:10px 0 10px 8px;border-bottom:1px solid ${LINE};vertical-align:middle;font-size:15px;font-weight:600;white-space:nowrap">${money(itemTotal(i))}</td>`:""}</tr>`;}).join("")}</table>`;}
+function itemList(rows:Rec[], prices:boolean){if(!rows.length)return ""; return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;border-top:1px solid ${LINE}">${rows.map(i=>{const img=vialSrc(i); return `<tr><td width="40" style="width:40px;padding:10px 12px 10px 0;border-bottom:1px solid ${LINE};vertical-align:middle">${img?(isMerchKey(first(i.product_key,i.productKey))?`<img src="${esc(img)}" alt="" width="40" height="40" style="display:block;width:40px;height:40px;border:0;border-radius:6px">`:`<img src="${esc(img)}" alt="" width="28" height="64" style="display:block;width:28px;height:64px;border:0">`):""}</td><td style="padding:10px 0;border-bottom:1px solid ${LINE};vertical-align:middle;font-size:15px;line-height:1.35;color:${INK}"><b style="font-weight:700">${esc(lineName(i))}</b><br><span style="font-size:13px;color:#6b7385">Qty ${esc(itemQty(i))}</span></td>${prices?`<td align="right" style="padding:10px 0 10px 8px;border-bottom:1px solid ${LINE};vertical-align:middle;font-size:15px;font-weight:600;white-space:nowrap">${money(itemTotal(i))}</td>`:""}</tr>`;}).join("")}</table>`;}
 function totalRows(a:any){const r=(l:string,v:string,st="")=>`<tr><td style="padding:4px 0;font-size:14px;color:#6b7385;${st}">${l}</td><td align="right" style="padding:4px 0;font-size:14px;white-space:nowrap;${st}">${v}</td></tr>`;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 0">${r("Subtotal",money(a.subtotal))}${a.discount?r("Kit savings","&minus;"+money(a.discount),`color:${SUCCESS}`):""}${r("Shipping",a.shippingLabel?esc(a.shippingLabel):a.shipping?money(a.shipping):"Free")}${a.tax?r("Tax",money(a.tax)):""}<tr><td style="padding:10px 0 0;border-top:1px solid ${LINE};font-size:17px;font-weight:800;color:${NAVY_DEEP}">Total</td><td align="right" style="padding:10px 0 0;border-top:1px solid ${LINE};font-size:17px;font-weight:800;color:${NAVY_DEEP};white-space:nowrap">${money(a.total)}</td></tr></table>`;}
 function card(inner:string,bg="#f6f8fb",bd="#e3e8ef"){return `<div style="margin:20px 0 0;padding:18px;border-radius:12px;background:${bg};border:1px solid ${bd}">${inner}</div>`;}
@@ -168,13 +181,15 @@ function customerEmail(args:any){
   const meta=args.orderNo?`<p style="margin:10px 0 0;font-size:13px;color:#6b7385">${inquiry?"Request":"Order"} <b style="color:${INK}">${esc(args.orderNo)}</b>${args.total&&!account?` &nbsp;·&nbsp; ${money(args.total)}`:""}</p>`:"";
   const note=args.rejectionReason?card(`<p style="margin:0;font-size:14px;line-height:1.55;color:${INK}">${esc(args.rejectionReason)}</p>`,"#fff8e6","#f0dcae"):"";
   const list=c.items==="full"?itemList(items,true)+totalRows(args):c.items==="list"?itemList(items,false):"";
+  // v66 (Dec 21 2026): package check emails also list what went out in earlier boxes
+  const earlier=Array.isArray(args.earlierItems)&&args.earlierItems.length?card(`<p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7385">Already sent to you earlier</p>${args.earlierItems.map((i:Rec)=>`<p style="margin:3px 0;font-size:14px">${esc(itemQty(i))}× ${esc(lineName(i))}</p>`).join("")}`,"#f2fbf4","#cfe9d6"):"";
   const pending=rest.length?card(`<p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7385">Still to come</p>${rest.map((i:Rec)=>`<p style="margin:3px 0;font-size:14px">${esc(itemQty(i))}× ${esc(lineName(i))}</p>`).join("")}`):"";
   const cta=account?btn(`${SITE_URL}/login.html`,"Start shopping"):inquiry?"":btn(`${SITE_URL}/account.html#orders`,"View your order",NAVY_DEEP);
   const hi=args.name?`Hi ${esc(args.name)}, ${esc(c.intro.charAt(0).toLowerCase()+c.intro.slice(1))}`:esc(c.intro);
   // v64 (Nov 17 2026): "Rate your order" box on Delivered emails, only when the sender asks for it (payload.rate / rateUrl), so it can be tried on the test site first.
   const rateHref=args.rateUrl&&args.orderNo&&/delivered/.test(String(args.type))?`${args.rateUrl}?order=${encodeURIComponent(args.orderNo)}`:"";
   const rate=rateHref?card(`<p style="margin:0;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7385">How did we do?</p><p style="margin:6px 0 2px;font-size:30px;line-height:1;letter-spacing:4px"><a href="${esc(rateHref)}" style="color:#E8B23A;text-decoration:none">&#9733;&#9733;&#9733;&#9733;</a></p><p style="margin:6px 0 12px;font-size:14px;line-height:1.5;color:#3a4356">Rate this order on accuracy, shipping speed, packaging and communication. Four taps, about 20 seconds.</p>${btn(rateHref,"Rate your order",NAVY_DEEP)}`,"#fffaf0","#f1e2bd"):"";
-  const inner=`${pill}<h1 style="margin:12px 0 0;font-size:28px;line-height:1.2;font-weight:500;font-family:${HEADING_FONT};color:${NAVY}">${esc(c.heading)}</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.7;color:${INK}">${hi}</p>${meta}${progress(c.step)}${c.showPayment?payCard(args.payment,args.orderNo,args.total):""}${c.showTracking?trackCard(args):""}${note}${rate}${list}${pending}${cta}${args.promoHtml||""}`;
+  const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}">${pill}<h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(c.heading)}</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.5;color:#3a4356">${hi}</p>${meta}${progress(c.step)}${c.showPayment?payCard(args.payment,args.orderNo,args.total):""}${c.showTracking?trackCard(args):""}${note}${rate}${list}${earlier}${pending}${cta}${args.promoHtml||""}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
   const t=[c.heading+(args.orderNo?` · ${args.orderNo}`:""),"",args.name?`Hi ${args.name}, ${c.intro.charAt(0).toLowerCase()+c.intro.slice(1)}`:c.intro];
   if(c.showPayment&&isOtherPay(args.payment?.method))t.push("",`Payment: ${money(args.total)} by other method. ${OTHER_NOTE}`);
   else if(c.showPayment&&args.payment?.show)t.push("",`Send ${money(args.total)}${args.payment.method?` by ${args.payment.method}`:""}${args.payment.accountValue?` to ${args.payment.accountValue}`:""}.`,`Put only ${args.orderNo||"your order number"} in the payment note.`);
@@ -183,6 +198,7 @@ function customerEmail(args:any){
   if(rateHref)t.push("","How did we do? Rate this order (about 20 seconds):",rateHref);
   if(c.items!=="none"&&items.length)t.push("",...items.map((i:Rec)=>`${itemQty(i)}x ${lineName(i)}${c.items==="full"?` ${money(itemTotal(i))}`:""}`));
   if(c.items==="full")t.push(`Total: ${money(args.total)}`);
+  if(Array.isArray(args.earlierItems)&&args.earlierItems.length)t.push("","Already sent to you earlier:",...args.earlierItems.map((i:Rec)=>`${itemQty(i)}x ${lineName(i)}`));
   if(rest.length)t.push("","Still to come:",...rest.map((i:Rec)=>`${itemQty(i)}x ${lineName(i)}`));
   if(!inquiry)t.push("",account?`${SITE_URL}/login.html`:`View your order: ${SITE_URL}/account.html#orders`);
   if(args.promoText)t.push("",args.promoText);
@@ -191,57 +207,8 @@ function customerEmail(args:any){
 }
 function adminHtml(a:any){
   const inquiry=a.inquiry===true;
-  const inner=`<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${RED}1a;color:${RED};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">${inquiry?"New request":"New order"}</span><h1 style="margin:12px 0 0;font-size:28px;line-height:1.2;font-weight:500;font-family:${HEADING_FONT};color:${NAVY}">${esc(a.orderNo||"")}${!inquiry?` · ${money(a.total)}`:""}</h1><p style="margin:8px 0 0;font-size:16px;color:#3a4356">${esc(a.name||"Customer")} · <a href="mailto:${esc(a.email)}" style="color:${BLUE}">${esc(a.email)}</a></p>${!inquiry&&a.payment?.method?`<p style="margin:6px 0 0;font-size:14px;color:#6b7385">${isOtherPay(a.payment.method)?`<b style="color:${INK}">Other method</b> · contact the customer to arrange payment`:`Paying by ${esc(a.payment.method)} · ${esc(a.payment.status||"Pending")}`}</p>`:""}${itemList(a.items||[],!inquiry)}${!inquiry?totalRows(a):""}${btn(`${SITE_URL}/owner.html#orders`,"Open in the owner app",NAVY_DEEP)}`;
+  const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${RED}1a;color:${RED};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">${inquiry?"New request":"New order"}</span><h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(a.orderNo||"")}${!inquiry?` · ${money(a.total)}`:""}</h1><p style="margin:8px 0 0;font-size:16px;color:#3a4356">${esc(a.name||"Customer")} · <a href="mailto:${esc(a.email)}" style="color:${BLUE}">${esc(a.email)}</a></p>${!inquiry&&a.payment?.method?`<p style="margin:6px 0 0;font-size:14px;color:#6b7385">${isOtherPay(a.payment.method)?`<b style="color:${INK}">Other method</b> · contact the customer to arrange payment`:`Paying by ${esc(a.payment.method)} · ${esc(a.payment.status||"Pending")}`}</p>`:""}${itemList(a.items||[],!inquiry)}${!inquiry?totalRows(a):""}${btn(`${SITE_URL}/owner.html#orders`,"Open in the owner app",NAVY_DEEP)}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
   return shell(inner, inquiry?"New request in your owner app.":`New order ${a.orderNo||""} · ${money(a.total)}`);
-}
-
-async function sbGet(path:string){
-  if(!SUPABASE_URL||!SUPABASE_SERVICE_ROLE_KEY) return [];
-  const r=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{headers:{apikey:SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${SUPABASE_SERVICE_ROLE_KEY}`}});
-  if(!r.ok) return [];
-  const rows=await r.json().catch(()=>[]);
-  return Array.isArray(rows)?rows:[];
-}
-async function sbPost(path:string, body:Rec){
-  if(!SUPABASE_URL||!SUPABASE_SERVICE_ROLE_KEY) return false;
-  const r=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{method:"POST",headers:{apikey:SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,"Content-Type":"application/json",Prefer:"return=minimal"},body:JSON.stringify(body)});
-  return r.ok;
-}
-async function sendReferralCredit(payload:Rec){
-  const orderId=first(payload.order_id,payload.orderId,payload.id,payload.order?.id);
-  if(!orderId) return {ok:false,error:"Missing order id for referral credit email."};
-  const orders=await sbGet(`orders?select=id,order_number,ppu_code,payment_status,customer_email,customer_name&id=eq.${encodeURIComponent(orderId)}&limit=1`);
-  const order=orders[0]||{};
-  const code=String(order.ppu_code||payload.ppu_code||payload.code||"").trim().toUpperCase();
-  if(!/^REF/.test(code)) return {ok:true,skipped:true,reason:"not a referral order"};
-  const already=await sbGet(`ppu_referral_credit_emails?select=order_id&order_id=eq.${encodeURIComponent(orderId)}&limit=1`);
-  if(already[0]) return {ok:true,skipped:true,reason:"already sent"};
-  let referrerId="", referrerEmail="", referrerName="";
-  const refs=await sbGet(`ppu_customer_referrals?select=*&code=eq.${encodeURIComponent(code)}&limit=1`);
-  const ref=refs[0]||{};
-  referrerId=first(ref.customer_id,ref.referrer_id,ref.user_id);
-  if(referrerId){
-    const prof=await sbGet(`customer_profiles?select=email,first_name,last_name&user_id=eq.${encodeURIComponent(referrerId)}&limit=1`);
-    referrerEmail=first(prof[0]?.email);
-    referrerName=first(prof[0]?.first_name,joined(prof[0]?.first_name,prof[0]?.last_name));
-  }
-  if(!referrerEmail){
-    const codes=await sbGet(`discount_codes?select=assigned_email,code&code=eq.${encodeURIComponent(code)}&limit=1`);
-    referrerEmail=first(codes[0]?.assigned_email);
-  }
-  if(!referrerEmail) return {ok:true,skipped:true,reason:"referrer email not found"};
-  const rewards=`${SITE_URL}/account.html#refer`;
-  const hi=referrerName?`Hi ${esc(referrerName)},`:"Hi,";
-  const friend=first(order.customer_name,"A friend");
-  const orderNo=first(order.order_number,orderId);
-  const subject="You earned $10 store credit";
-  const html=shell(`<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${SUCCESS}1a;color:${SUCCESS};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">Referral credit</span><h1 style="margin:12px 0 0;font-size:28px;line-height:1.2;font-weight:500;font-family:${HEADING_FONT};color:${NAVY}">You earned $10 store credit</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.7;color:${INK}">${hi} ${esc(friend)} paid for their first order with your referral code. $10 store credit is now on your account.</p>${btn(rewards,"See my Rewards")}<p style="margin:14px 0 0;font-size:14px;color:#6b7385">Order ${esc(orderNo)} · code ${esc(code)}</p>`,"Your $10 referral credit is ready.");
-  const text=[subject,"",referrerName?`Hi ${referrerName},`:"Hi,",`${friend} paid for their first order with your referral code. $10 store credit is now on your account.`,"",`See your Rewards: ${rewards}`,"",`Order ${orderNo}`].join("\n");
-  if(!STAGING&&!RESEND_API_KEY) return {ok:false,error:"Missing RESEND_API_KEY environment variable."};
-  const result=await sendMail([referrerEmail],subject,html,text);
-  if(!result.ok) return {ok:false,error:result.data?.message||result.data?.error||"Referral credit email failed."};
-  await sbPost("ppu_referral_credit_emails",{order_id:orderId,referrer_id:referrerId||null,referrer_email:referrerEmail});
-  return {ok:true,type:"referral_credit",email_id:result.data?.id||null,to:referrerEmail};
 }
 
 serve(async(req)=>{
@@ -251,11 +218,6 @@ serve(async(req)=>{
     if(payload.action==="payment_options"){
       const configured=await configuredPaymentMethods();
       return new Response(JSON.stringify({ok:true,methods:configured.map((m:any)=>({id:m.id,label:m.label})).filter((m:any)=>m.id&&m.label)}),{headers:{...corsHeaders,"Content-Type":"application/json"}});
-    }
-    // Dec 20 2026: tell the referrer their $10 store credit landed after a friend's order is paid.
-    if(payload.type==="referral_credit"||payload.action==="referral_credit"||payload.email_type==="referral_credit"){
-      const sent=await sendReferralCredit(payload);
-      return new Response(JSON.stringify(sent),{status:sent.ok?200:400,headers:{...corsHeaders,"Content-Type":"application/json"}});
     }
 
     const order=payload.order||payload.orderData||payload.savedOrder||payload;
@@ -295,12 +257,7 @@ serve(async(req)=>{
     const promos=await loadPromos(String(type),preview&&Array.isArray(payload.promos_override)?payload.promos_override:null);
     const shippingLabel=first(payload.shippingLabel,payload.shipping_label);
     const rateUrl=payload.rateUrl&&/^https:\/\/www\.patriotpeptides-usa\.com\/(staging\/)?rate\.html$/.test(String(payload.rateUrl))?String(payload.rateUrl):payload.rate===true?`${SITE_URL}/rate.html`:"";
-    if(String(type)==="account_created"){
-      const welcome=buildBrandedEmail({first_name:firstName(name),category:"Welcome",headline:"Welcome to Patriot Peptides USA",message:"Your account is ready. Sign in any time to order and track your orders.",button_text:"Start shopping",button_url:`${SITE_URL}/login.html`,show_hero:true,show_vials:true,site_url:SITE_URL,reply_to:REPLY_TO_EMAIL});
-      if(preview)return new Response(JSON.stringify({ok:true,preview_only:true,preview:{type,label:"Welcome",to:email,subject:"Welcome to Patriot Peptides USA",html:welcome.html,text:welcome.text}}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
-      return new Response(JSON.stringify({ok:true,skipped:true,reason:"welcome_email_handled_by_signup_trigger",type}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
-    }
-    const built=customerEmail({rateUrl,shippingLabel,promoHtml:promoHtml(promos,String(type)),promoText:promoText(promos,String(type)),type,name,email,customerNumber,orderNo,items:its,subtotal,discount,shipping,tax,total,payment:pay,carrier,trackingNumber,trackingUrl:turl,remainingItems:Array.isArray(payload.remainingItems)?payload.remainingItems:[],rejectionReason:first(payload.rejectionReason,payload.rejection_reason,order.rejection_reason)});
+    const built=customerEmail({rateUrl,shippingLabel,promoHtml:promoHtml(promos,String(type)),promoText:promoText(promos,String(type)),type,name,email,customerNumber,orderNo,items:its,subtotal,discount,shipping,tax,total,payment:pay,carrier,trackingNumber,trackingUrl:turl,remainingItems:Array.isArray(payload.remainingItems)?payload.remainingItems:[],earlierItems:Array.isArray(payload.earlierItems)?payload.earlierItems:[],rejectionReason:first(payload.rejectionReason,payload.rejection_reason,order.rejection_reason)});
     if(preview)return new Response(JSON.stringify({ok:true,preview_only:true,preview:{type,label:built.label,to:email,subject:built.subject,html:built.html,text:built.text}}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
     const result=await sendMail([email],built.subject,built.html,built.text);
     if(!result.ok)return new Response(JSON.stringify({ok:false,error:result.data?.message||result.data?.error||"Customer email failed.",resend:result.data}),{status:result.status,headers:{...corsHeaders,"Content-Type":"application/json"}});

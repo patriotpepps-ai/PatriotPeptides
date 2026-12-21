@@ -154,12 +154,16 @@ console.log("\nChat launcher sits upper-left, clear of the header and bottom Acc
 ok("launcher is anchored to the left, not the right", /\.ppu-chat-launch\{[^}]*left:var\(--ppu-chat-left\)/.test(widget) && !/\.ppu-chat-launch\{[^}]*right:16px/.test(widget));
 ok("launcher is anchored below the header, not the bottom edge", /\.ppu-chat-launch\{[^}]*top:var\(--ppu-chat-top\)/.test(widget) && !/\.ppu-chat-launch\{[^}]*bottom:calc\(18px \+ env\(safe-area-inset-bottom\)\)/.test(widget));
 ok("launcher stays position:fixed in the viewport", /\.ppu-chat-launch\{[^}]*position:fixed/.test(widget));
-ok("widget measures the header and announcement stack once for a locked top", /TOP_CHROME = "\.pvbar,\.annc,\.sister,\.hd"/.test(widget) && /placeChat\(/.test(widget) && /lockedTop/.test(widget));
-ok("widget does not remeasure launcher top from window scroll", !/addEventListener\("scroll"/.test(widget) && !/visualViewport\?\.addEventListener\("scroll"/.test(widget));
-ok("header stack height is measured from document offset, not the live scroll box", /function flowBottom\(el\) \{[\s\S]*docOffsetTop\(el\) \+ el\.offsetHeight/.test(widget) && /document\.querySelectorAll\(TOP_CHROME\)\.forEach\(el => \{ top = Math\.max\(top, flowBottom\(el\)\); \}\)/.test(widget));
+ok("widget measures the header and announcement stack for a locked top", /TOP_CHROME = "\.pvbar,\.annc,\.sister,\.hd"/.test(widget) && /placeChat\(/.test(widget) && /lockedTop/.test(widget));
+ok("header stack height uses offsetHeight, not sticky offsetTop or the live scroll box", /function headerStackHeight\(/.test(widget) && /el\.offsetHeight/.test(widget) && /Sum offsetHeight/.test(widget));
 ok("mobile drawer opens from the upper-left under the header", /@media \(max-width:899px\)\{[^]*\.ppu-chat-draw\{left:8px;right:8px;top:var\(--ppu-chat-top\)/.test(widget));
 ok("desktop drawer opens from the upper-left under the launcher", /@media \(min-width:900px\)\{[^]*\.ppu-chat-draw\{left:var\(--ppu-chat-left\);right:auto;top:calc\(var\(--ppu-chat-top\) \+ 60px\)/.test(widget));
-ok("storefront pages cache-bust the fixed launcher widget", /ppu-chat-widget\.js\?v=3/.test(read("index.html")) && /ppu-chat-widget\.js\?v=3/.test(read("account.html")));
+ok("storefront pages cache-bust the fixed launcher widget", /ppu-chat-widget\.js\?v=4/.test(read("index.html")) && /ppu-chat-widget\.js\?v=4/.test(read("account.html")));
+
+console.log("\nChat launcher stays fixed while scrolling");
+ok("launcher position no longer follows page scroll", !/addEventListener\("scroll"/.test(widget) && !/visualViewport\?\.addEventListener\("scroll"/.test(widget));
+ok("launcher spot is measured from the resting header stack and then locked", /lockedTop/.test(widget) && /headerStackHeight\(/.test(widget));
+ok("mid-page collision ignores controls below the resting header band", /restBand/.test(widget) && /r\.top > restBand/.test(widget));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

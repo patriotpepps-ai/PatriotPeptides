@@ -195,6 +195,30 @@ try {
     await new Promise(r => setTimeout(r, 300));
     const productScrolled = await launchState(api);
     ok("product page launcher stays fixed while scrolling", productScrolled.top === product.top, `${product.top} -> ${productScrolled.top}`);
+
+    console.log("\nReload at scrollY=1200 keeps the launcher in the same upper-left spot");
+    for (const cfg of [
+      { name: "mobile", w: 390, h: 844, mobile: true },
+      { name: "desktop", w: 1280, h: 800, mobile: false }
+    ]) {
+      await openPage(api, `${origin}/index.html`, cfg.w, cfg.h, cfg.mobile);
+      const rest = await launchState(api);
+      const header = await api.evalExpr(`(() => { const hd = document.querySelector(".hd").getBoundingClientRect(); return { top: hd.top, bottom: hd.bottom }; })()`);
+      await api.evalExpr(`window.scrollTo(0, 1200)`);
+      await new Promise(r => setTimeout(r, 250));
+      await api.send("Page.reload", { ignoreCache: true });
+      await waitFor(async () => api.evalExpr(`!!document.querySelector(".ppu-chat-launch")`));
+      await api.evalExpr(`window.scrollTo(0, 1200)`);
+      await new Promise(r => setTimeout(r, 700));
+      const reloaded = await launchState(api);
+      const afterHeader = await api.evalExpr(`(() => { const hd = document.querySelector(".hd").getBoundingClientRect(); const r = document.querySelector(".ppu-chat-launch").getBoundingClientRect(); return { hdBottom: hd.bottom, launchTop: r.top, launchBottom: r.bottom, vh: innerHeight, scrollY: window.scrollY }; })()`);
+      ok(`${cfg.name} reload at scrollY=1200 restores a scrolled page`, afterHeader.scrollY >= 1100, String(afterHeader.scrollY));
+      ok(`${cfg.name} reload at scrollY=1200 keeps the same launcher top`, reloaded.top === rest.top, `${rest.top} vs ${reloaded.top}`);
+      ok(`${cfg.name} reload at scrollY=1200 keeps the same launcher left`, reloaded.left === rest.left, `${rest.left} vs ${reloaded.left}`);
+      ok(`${cfg.name} reload launcher stays on screen`, reloaded.top >= 0 && reloaded.top + 52 <= cfg.h, JSON.stringify(reloaded));
+      ok(`${cfg.name} reload launcher stays below the sticky header`, afterHeader.launchTop >= afterHeader.hdBottom - 0.5, JSON.stringify(afterHeader));
+      ok(`${cfg.name} reload launcher does not overlap the header`, afterHeader.launchTop >= afterHeader.hdBottom - 0.5);
+    }
   });
 } catch (err) {
   failed++;

@@ -1,6 +1,6 @@
 /* Patriot Peptides USA · embeddable AI chat widget (Dec 20 2026)
    One script tag on a storefront page:
-     <script defer src="js/ppu-chat-widget.js?v=3"></script>
+     <script defer src="js/ppu-chat-widget.js?v=4"></script>
    pst-core.js also loads this file on shop pages. The widget is on by default
    (6:00 AM–10:00 PM America/Los_Angeles, every day) and can be switched off in More → AI Chat.
    For laboratory research use only. */
@@ -200,48 +200,58 @@
     const mega = document.getElementById("mega");
     return !!(document.getElementById("gate") || document.querySelector(".sheetwrap") || (drawer && !drawer.hidden) || (mega && !mega.hidden));
   }
-  function docOffsetTop(el) {
-    let y = 0, n = el;
-    while (n) { y += n.offsetTop || 0; n = n.offsetParent; }
-    return y;
-  }
-  function flowBottom(el) {
+  function chromeHeight(el) {
     if (!el || el.hidden) return 0;
     const st = getComputedStyle(el);
     if (st.display === "none" || st.visibility === "hidden" || Number(st.opacity) === 0) return 0;
-    if (el.offsetWidth < 2 || el.offsetHeight < 2) return 0;
-    return docOffsetTop(el) + el.offsetHeight;
+    return el.offsetHeight > 1 ? el.offsetHeight : 0;
+  }
+  /* Resting header-stack height. Sum offsetHeight values so a mid-page reload
+     cannot pick up the sticky header's scrolled offsetTop (Chrome reports that
+     as the stuck position, which would shove the launcher off-screen). */
+  function headerStackHeight() {
+    let top = 0;
+    TOP_CHROME.split(",").forEach(sel => {
+      document.querySelectorAll(sel).forEach(el => { top += chromeHeight(el); });
+    });
+    return top;
+  }
+  function restBox(el) {
+    const r = boxOf(el);
+    if (!r) return null;
+    const sy = window.scrollY || window.pageYOffset || 0;
+    return { top: r.top + sy, bottom: r.bottom + sy, left: r.left, right: r.right };
   }
   function measureLaunchTop() {
     const vh = window.innerHeight || document.documentElement.clientHeight || 0;
     const mobile = window.matchMedia("(max-width:899px)").matches;
-    let top = 0;
-    document.querySelectorAll(TOP_CHROME).forEach(el => { top = Math.max(top, flowBottom(el)); });
+    let top = headerStackHeight();
     document.querySelectorAll(TOP_NOTES).forEach(el => {
-      const r = boxOf(el);
-      if (!r || r.bottom <= 0 || r.top > vh * 0.55) return;
-      top = Math.max(top, r.bottom);
+      const h = chromeHeight(el);
+      if (h) top = Math.max(top, h + 10);
     });
     if (top < 48) top = mobile ? 118 : 96;
     let launchTop = Math.ceil(top + 10);
     const launchLeft = mobile ? 12 : 16, launchSize = 52;
-    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const restBand = launchTop + 160;
     for (let i = 0; i < 6; i++) {
       let bumped = false;
       document.querySelectorAll("a,button").forEach(el => {
         if (el.closest("#ppu-chat-root") || el.closest(".hd") || el.closest(".tabbar") || el.closest(".annc") || el.closest(".sister")) return;
-        const r = boxOf(el);
-        if (!r) return;
-        const docTop = r.top + scrollY, docBottom = r.bottom + scrollY;
-        if (docTop > launchTop + launchSize || docBottom < launchTop) return;
+        const st = getComputedStyle(el);
+        if (st.position === "fixed" || st.position === "sticky") return;
+        const r = restBox(el);
+        if (!r || r.top > restBand) return;
+        if (r.top > launchTop + launchSize || r.bottom < launchTop) return;
         const hitX = r.left < launchLeft + launchSize + 4 && r.right > launchLeft - 4;
         if (!hitX) return;
-        const next = Math.ceil(docBottom + 8);
+        const next = Math.ceil(r.bottom + 8);
         if (next > launchTop) { launchTop = next; bumped = true; }
       });
       if (!bumped) break;
     }
-    return launchTop;
+    const maxTop = Math.max(56, vh - (mobile ? 80 : 24) - launchSize);
+    return Math.min(launchTop, maxTop);
   }
   function measureTab() {
     const mobile = window.matchMedia("(max-width:899px)").matches;

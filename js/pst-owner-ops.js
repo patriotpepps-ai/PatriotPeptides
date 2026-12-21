@@ -89,6 +89,16 @@
       await emailLog(o, type, to, "sent", "Accepted by email service"); return true;
     } catch (e) { await emailLog(o, type, to, "failed", String(e.message || e)); P.toast("Saved, but the email failed: " + (e.message || e)); return false; }
   }
+  // Dec 21 2026 (Jeff): print an email exactly as it looks: its own window, colours and pictures forced on (browsers drop them by default)
+  function printEmailHtml(html) {
+    const win = window.open("", "_blank"); if (!win) { P.toast("Allow pop-ups to print"); return; }
+    const force = '<style>*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}@page{margin:8mm}body{margin:0}</style>';
+    win.document.open(); win.document.write(String(html || "").replace(/<\/head>/i, force + "</head>"));
+    win.document.close();
+    const go = () => { try { win.focus(); win.print(); } catch {} };
+    const imgs = [...win.document.images]; let left = imgs.length; if (!left) setTimeout(go, 300);
+    imgs.forEach(im => { const done = () => { if (--left === 0) setTimeout(go, 200); }; if (im.complete) done(); else { im.onload = done; im.onerror = done; } });
+  }
   function previewEmail(o, type, opt) {
     return new Promise(async resolve => {
       const w = P.sheet(`<div class="osheet"><h2 class="serif">Send the "${esc(LABEL[type] || "Email")}" email?</h2><p class="muted small">To ${esc(custEmail(o))}. It hasn't gone out yet: check it, then tap Send to customer.</p><div class="obar eact"><button class="btn primary wide" type="button" data-es="send">Send to customer</button><button class="btn ghost wide" type="button" data-es="skip">Not now</button></div>
@@ -96,7 +106,7 @@
       w.classList.add("full");
       try { const j = await callEmail({ ...(await payload(o, type, opt)), preview_only: true }); const f = document.createElement("iframe"); f.className = "eframe"; f.srcdoc = j.preview?.html || "<p>No preview</p>"; f.title = "Email preview"; w.querySelector("[data-eprev]").replaceChildren(f); }
       catch (e) { w.querySelector("[data-eprev]").innerHTML = `<p class="notice err">Preview failed: ${esc(e.message || e)}</p>`; }
-      w.addEventListener("click", async e => { if (e.target.closest("[data-eprint]")) { const f = w.querySelector("iframe.eframe"); try { f.contentWindow.focus(); f.contentWindow.print(); } catch { P.toast("The preview is still loading"); } return; }  // Dec 21 2026: print the email itself
+      w.addEventListener("click", async e => { if (e.target.closest("[data-eprint]")) { const f = w.querySelector("iframe.eframe"); if (!f || !f.srcdoc) return P.toast("The preview is still loading"); printEmailHtml(f.srcdoc); return; }  // Dec 21 2026: print the email itself
         const b = e.target.closest("[data-es]"); if (!b) return;
         if (b.dataset.es === "skip") { P.closeSheet(); resolve(false); return; }
         $$("[data-es]", w).forEach(x => x.disabled = true); b.textContent = "Sending…"; const ok = await sendEmail(o, type, { ...opt, skipPreview: true });
@@ -254,7 +264,13 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
       else if (t.hasAttribute("data-pknone")) { items.forEach(i => pc.lines[i.id].got = 0); draw(); }
       else if (t.hasAttribute("data-pkx")) P.closeSheet();
       else if (t.hasAttribute("data-pksave")) { if (await save()) P.toast("Package check saved"); }
-      else if (t.hasAttribute("data-pkprint")) { pc.note = w.querySelector("[data-pknote]").value.trim(); printIt(); }
+      else if (t.hasAttribute("data-pkprint")) {
+        pc.note = w.querySelector("[data-pknote]").value.trim(); const d = parts();
+        t.disabled = true; const was = t.textContent; t.textContent = "Getting it ready…";
+        try { const j = await callEmail({ ...(await payload(o, "package_contents", { lines: d.box, earlier: d.earlier, remaining: d.remaining, note: pc.note || "" })), preview_only: true }); printEmailHtml(j.preview?.html); }
+        catch (err) { printIt(); }  // fall back to the plain sheet if the email service is down
+        t.disabled = false; t.textContent = was;
+      }
       else if (t.hasAttribute("data-pkdel")) {
         if (!confirm("Delete this package check? The order itself stays as it is.")) return;
         const { error } = await P.client().from("orders").update({ package_check: null }).eq("id", o.id);

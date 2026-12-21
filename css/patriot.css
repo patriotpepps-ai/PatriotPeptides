@@ -869,7 +869,15 @@ body:not([data-chrome="none"]):has(>main:first-child){padding-top:121px}
   .annc[data-live]{padding:4px 14px;font-size:12px;min-height:28px}
   .annc[data-live] a{font-size:12px}
 }
+/* Dec 21 2026 (Jeff): in the installed app the red promo bar stretched up under the phone's status bar and looked thick.
+   Keep the Christmas and water bars the same slim height as the browser; the status-bar strip above them stays navy. */
 @media(display-mode:standalone){
-  .annc[data-live]{padding-top:calc(3px + env(safe-area-inset-top,0px))}
-  .annc-water[data-live]{padding-top:3px}
+  .annc[data-live]:not(.annc-water){padding-top:3px!important;margin-top:env(safe-area-inset-top,0px)!important}
+  .annc-water[data-live]{padding-top:3px!important;margin-top:0!important}
+  body:has(.annc[data-live]) .hd{padding-top:0!important}
+  html{background:#0A1020}
+}
+@media(display-mode:standalone) and (min-width:701px){
+  .annc[data-live]:not(.annc-water){padding-top:4px!important}
+  .annc-water[data-live]{padding-top:4px!important}
 }

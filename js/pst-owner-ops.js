@@ -171,6 +171,76 @@
     if (s === "packed") return { k: "packed", t: pk ? "Ready for pickup" : "Packed", cls: "ok" };
     return { k: "paid", t: "Paid · pack it", cls: "ok" };
   }
+
+  /* Dec 21 2026 (Jeff): package check. When his supplier's box lands, tick what came for this order and what didn't,
+     save it on the order, then send the customer the list ("this is what's in your package"). */
+  function pkgText(o, items, pc) {
+    const got = id => Math.max(0, Number(pc.lines?.[id]?.got ?? 0));
+    const full = items.filter(i => got(i.id) >= Number(i.quantity || 0)), part = items.filter(i => got(i.id) > 0 && got(i.id) < Number(i.quantity || 0)), none = items.filter(i => got(i.id) <= 0);
+    const nameOf = i => `${i.product_name || "Item"}${i.product_strength ? " " + i.product_strength : ""}`;
+    const out = [`Order ${o.order_number || ""}: what's in your package`, ""];
+    if (full.length) { out.push("✅ In your package:"); full.forEach(i => out.push(`   • ${nameOf(i)} × ${i.quantity}`)); out.push(""); }
+    if (part.length) { out.push("⚠️ Partly here:"); part.forEach(i => out.push(`   • ${nameOf(i)}: ${got(i.id)} of ${i.quantity}`)); out.push(""); }
+    if (none.length) { out.push("❌ Didn't arrive yet:"); none.forEach(i => out.push(`   • ${nameOf(i)} × ${i.quantity}`)); out.push(""); }
+    if (pc.note) out.push(pc.note, "");
+    out.push(`Checked ${new Date(pc.at || Date.now()).toLocaleDateString()} · Patriot Peptides USA`);
+    return out.join("\n");
+  }
+  async function pkgCheck(o) {
+    let items = ctx.items[o.id];
+    if (!items) { const r = await P.client().from("order_items").select("*").eq("order_id", o.id).order("created_at"); items = r.data || []; }
+    const pc = JSON.parse(JSON.stringify(o.package_check || { lines: {} })); pc.lines = pc.lines || {};
+    items.forEach(i => { if (pc.lines[i.id] == null) pc.lines[i.id] = { got: 0 }; });
+    const row = i => { const q = Number(i.quantity || 0), g = Number(pc.lines[i.id].got || 0), st = g >= q ? "ok" : g > 0 ? "part" : "no";
+      return `<div class="pkrow pk-${st}" data-pk="${i.id}"><button type="button" class="pkmark" data-pkt="${i.id}" aria-label="Toggle arrived">${st === "ok" ? "✅" : st === "part" ? "⚠️" : "❌"}</button>
+<div class="pkname"><b>${esc(i.product_name || "Item")}</b><small class="muted">${esc(i.product_strength || "")} · ordered ${q}</small></div>
+<div class="pkqty"><button type="button" class="btn ghost sm" data-pkm="${i.id}" aria-label="One fewer">−</button><span>${g}</span><button type="button" class="btn ghost sm" data-pkp="${i.id}" aria-label="One more">+</button></div></div>`; };
+    const draw = () => {
+      const w = $("#sheet .pksheet"); if (!w) return;
+      w.querySelector("[data-pkl]").innerHTML = items.map(row).join("");
+      const n = items.filter(i => Number(pc.lines[i.id].got || 0) >= Number(i.quantity || 0)).length;
+      w.querySelector("[data-pkc]").textContent = `${n} of ${items.length} lines fully here`;
+    };
+    P.sheet(`<div class="osheet pksheet"><h2 class="serif">Package check</h2><p class="muted small">Order ${esc(o.order_number || "")} for ${esc(custName(o))}. Tap ✅/❌ to mark a line arrived or missing, or use − + for a partial count.</p>
+<div class="pkbar"><button class="btn ghost sm" type="button" data-pkall>All arrived</button><button class="btn ghost sm" type="button" data-pknone>None yet</button><small class="muted" data-pkc></small></div>
+<div class="pklist" data-pkl></div>
+<label class="small">Note to the customer (optional)<textarea rows="2" data-pknote placeholder="e.g. The missing kits ship from the supplier next week.">${esc(pc.note || "")}</textarea></label>
+<div class="obar"><button class="btn primary wide" type="button" data-pksave>Save check</button><button class="btn wide" type="button" data-pksend>Save and send to ${esc(custName(o).split(" ")[0])}</button><button class="btn ghost wide" type="button" data-pkx>Close</button></div></div>
+<style>.pklist{display:grid;gap:6px;margin:10px 0}.pkrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid var(--line,#1e2a47)}.pk-ok{background:rgba(46,160,67,.12);border-color:rgba(46,160,67,.5)}.pk-part{background:rgba(232,178,58,.12);border-color:rgba(232,178,58,.5)}.pk-no{background:rgba(200,16,46,.1);border-color:rgba(200,16,46,.45)}.pkmark{font-size:22px;background:none;border:0;cursor:pointer;padding:2px}.pkname{display:grid}.pkqty{display:flex;align-items:center;gap:6px}.pkqty span{min-width:22px;text-align:center;font-weight:700}.pkbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pksheet textarea{width:100%}</style>`);
+    draw();
+    const w = $("#sheet .pksheet");
+    const save = async () => {
+      pc.at = new Date().toISOString(); pc.note = w.querySelector("[data-pknote]").value.trim();
+      const { error } = await P.client().from("orders").update({ package_check: pc }).eq("id", o.id);
+      if (error) { P.toast("Couldn't save: " + error.message); return false; }
+      o.package_check = pc; return true;
+    };
+    w.addEventListener("click", async e => {
+      const t = e.target.closest("button"); if (!t) return;
+      const it = id => items.find(i => String(i.id) === String(id));
+      if (t.dataset.pkt) { const i = it(t.dataset.pkt), q = Number(i.quantity || 0); pc.lines[i.id].got = Number(pc.lines[i.id].got || 0) >= q ? 0 : q; draw(); }
+      else if (t.dataset.pkp) { const i = it(t.dataset.pkp); pc.lines[i.id].got = Math.min(Number(i.quantity || 0), Number(pc.lines[i.id].got || 0) + 1); draw(); }
+      else if (t.dataset.pkm) { const i = it(t.dataset.pkm); pc.lines[i.id].got = Math.max(0, Number(pc.lines[i.id].got || 0) - 1); draw(); }
+      else if (t.hasAttribute("data-pkall")) { items.forEach(i => pc.lines[i.id].got = Number(i.quantity || 0)); draw(); }
+      else if (t.hasAttribute("data-pknone")) { items.forEach(i => pc.lines[i.id].got = 0); draw(); }
+      else if (t.hasAttribute("data-pkx")) P.closeSheet();
+      else if (t.hasAttribute("data-pksave")) { if (await save()) { P.toast("Package check saved"); P.closeSheet(); } }
+      else if (t.hasAttribute("data-pksend")) {
+        if (!(await save())) return;
+        const text = pkgText(o, items, pc), to = custEmail(o), subj = `Order ${o.order_number || ""}: what's in your package`;
+        P.sheet(`<div class="osheet"><h2 class="serif">Send the package list</h2><p class="muted small">Saved. Pick how to send it to ${esc(custName(o))}.</p>
+<pre style="white-space:pre-wrap;font:inherit;font-size:.9rem;padding:12px;border-radius:10px;border:1px solid var(--line,#1e2a47);max-height:40vh;overflow:auto">${esc(text)}</pre>
+<div class="obar">${navigator.share ? `<button class="btn primary wide" type="button" data-pks>Share (text, email…)</button>` : ""}${to ? `<a class="btn wide" href="mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(text)}">Email ${esc(to)}</a>` : ""}<button class="btn ghost wide" type="button" data-pkcopy>Copy the list</button><button class="btn ghost wide" type="button" data-pkx2>Done</button></div></div>`);
+        const w2 = $("#sheet .osheet");
+        w2.addEventListener("click", async e2 => {
+          const b = e2.target.closest("button"); if (!b) return;
+          if (b.hasAttribute("data-pks")) { try { await navigator.share({ title: subj, text }); } catch {} }
+          else if (b.hasAttribute("data-pkcopy")) { try { await navigator.clipboard.writeText(text); P.toast("Copied"); } catch { P.toast("Copy didn't work, long-press the list instead"); } }
+          else if (b.hasAttribute("data-pkx2")) P.closeSheet();
+        });
+      }
+    });
+  }
   async function openOrder(id, opt = {}) {
     let o = ctx.orders.find(x => String(x.id) === String(id));
     if (!o) { const r = await P.client().from("orders").select("*").eq("id", id).maybeSingle(); o = r.data; if (!o) { P.toast("Order not found."); return; } ctx.orders.push(o); }
@@ -209,7 +279,7 @@ ${mails.length ? mails.map(x => { const ok = x.action_type === "email_sent", to 
 <p class="muted small" style="margin-top:8px">The order-received email goes out by itself when the customer checks out.</p></details>
 <details class="omore"><summary>More actions</summary>
 ${st.k !== "dead" && !isLocked(o) ? btn("edit", "Edit items") : ""}${st.k !== "dead" && !isLocked(o) ? btn("shipfee", `Change shipping (${money(Number(o.shipping || 0))})`) : ""}${st.k !== "dead" && isLocked(o) && left > 0 ? btn("reduce", "Remove unshipped items") : ""}${st.k !== "dead" ? btn("comp", "+ Free items ($0)") : ""}
-${st.k !== "dead" && hist.length ? btn("unship", hist.length > 1 ? "Undo the last shipment" : "Undo shipment (not shipped after all)") : ""}${st.k === "unpaid" && o.payment_deadline_at ? btn("extend", "Give 24 more hours to pay") : ""}${btn("emails", "Email the customer…")}
+${st.k !== "dead" && hist.length ? btn("unship", hist.length > 1 ? "Undo the last shipment" : "Undo shipment (not shipped after all)") : ""}${st.k === "unpaid" && o.payment_deadline_at ? btn("extend", "Give 24 more hours to pay") : ""}${btn("pkgcheck", o.package_check ? "Package check ✓ (view or send)" : "Package check: what arrived")}${btn("emails", "Email the customer…")}
 ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", "danger") : ""}${st.k !== "dead" && st.k !== "done" ? btn("cancel", "Cancel order", "danger") : ""}
 <a class="btn ghost wide" href="admin.html">Open in full admin</a></details>
 </div>`, { label: `Order ${o.order_number || ""}` });
@@ -248,6 +318,7 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
         if (!(await confirmSheet("Undo this shipment?", `Takes ${esc(s.carrier || "the shipment")} ${esc(s.tracking_number || "")} off ${esc(o.order_number || "")}. The order goes back to ${h.length > 1 ? "partly shipped" : (await wasPacked(o)) ? "packed" : "paid"} so you can buy a label, ship it or mark it hand delivered.${live ? "<br><br><b>A paid label goes with this shipment.</b> Void it under Shipping labels instead if it won't be mailed, so the postage is refunded." : ""} No email is sent.`, "Undo shipment", true))) return;
         await undoShipment(o, s.tracking_number || "", true); return done(o, "Shipment taken off the order");
       }
+      if (a === "pkgcheck") return pkgCheck(o);
       if (a === "emails") return emailToolsFlow(o);
       if (a === "resendship") { const ok = await previewEmail(o, "order_shipped", {}); if (ok) { o.shipping_email_sent_at = nowIso(); P.closeSheet(); openOrder(o.id); } return; }
       if (a === "refund") return refundFlow(o);

@@ -49,8 +49,8 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<butt
     const email = form.email.toLowerCase();
     local.set(WAIT, { email, form, t: Date.now() }); // kept until the code is entered, even if they leave to check email
     const [first_name, ...rest] = form.name.split(/\s+/), pw = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, "0")).join("") + "aA1!"; // they log in with codes, never this
-    const { data: su, error } = await P.client().auth.signUp({ email, password: pw, options: { emailRedirectTo: new URL(PAGE, location.href).href, data: { first_name, last_name: rest.join(" "), phone: form.phone,
-      shipping_address: [form.address1, form.address2].filter(Boolean).join(", "), shipping_city: form.city, shipping_state: form.state, shipping_zip: form.zip, marketing_opt_in: false } } });
+    const { data: su, error } = await P.client().auth.signUp({ email, password: pw, options: { emailRedirectTo: new URL(PAGE, location.href).href, data: { first_name, last_name: rest.join(" "), marketing_opt_in: "business_partner" } } });
+    // ^ on purpose not true/false: the shop's sign-up trigger (ppu_profile_from_signup) then skips making a shop customer profile, so no WELCOME10 or other shop promotions. Nothing in the shop had to change.
     if (error && !/already|registered|exists/i.test(error.message)) throw error;
     if (su?.session) return boot(true);
     await sendCode(email); codeStep(email); // already has a shop account (or must confirm the email first): the code proves it's theirs

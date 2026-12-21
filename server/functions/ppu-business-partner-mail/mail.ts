@@ -26,7 +26,7 @@ const orderText = (o: Rec) => [`Order ${o.order_number}`, ...o.items.map((i: Rec
 const button = (href: string, label: string) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:24px auto 4px"><tr><td style="border-radius:10px;background:#C8102E" bgcolor="#C8102E"><a href="${esc(href)}" style="display:inline-block;padding:15px 34px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;text-decoration:none;border-radius:10px">${esc(label)}</a></td></tr></table>`;
 
 export function buildMail(kind: string, data: Rec, site: string, reply: string) {
-  const link = `${site}/business-partners.html`, base = { site_url: site, reply_to: reply, category: "Business Partners", show_hero: false, show_vials: false };
+  const link = `${site}/business-partners.html`, base = { site_url: site, reply_to: reply, category: "Business Partners", show_hero: false, show_vials: false, show_social: false }; // no promotions of any kind
   if (kind === "approved") {
     const m = data.member, message = "Your Business Partner account is approved. Log in with this email address to see the Sophia Peptides list and place your order.";
     const e = buildBrandedEmail({ ...base, first_name: firstName(m.name), headline: "You're approved", message, extra_html: button(link, "Log in") });

@@ -3,7 +3,7 @@
 -- Tables live in their own "bp" schema that the website cannot reach directly. Everything goes through the bp_* functions below,
 -- which check who is asking. The product list starts as a COPY of the Sophia Peptides price list; editing it here never
 -- changes vendor prices, purchase orders or the shop.
--- NOT APPLIED to the live database yet. Safe to re-run.
+-- Only adds new objects (schema bp, functions public.bp_*); nothing that already existed is changed. Safe to re-run.
 
 create schema if not exists bp;
 revoke all on schema bp from public, anon, authenticated;

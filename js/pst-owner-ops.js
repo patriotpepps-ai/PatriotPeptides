@@ -92,10 +92,11 @@
   // Dec 21 2026 (Jeff): print an email exactly as it looks: its own window, colours and pictures forced on (browsers drop them by default)
   function printEmailHtml(html) {
     const win = window.open("", "_blank"); if (!win) { P.toast("Allow pop-ups to print"); return; }
-    const force = '<style>*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}@page{margin:8mm}body{margin:0}</style>';
+    const force = '<style>*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}@page{size:letter;margin:6mm}html,body{margin:0}body>table>tbody>tr>td{padding:0!important}</style>';
     win.document.open(); win.document.write(String(html || "").replace(/<\/head>/i, force + "</head>"));
     win.document.close();
-    const go = () => { try { win.focus(); win.print(); } catch {} };
+    // one page: shrink the whole email to fit a letter sheet (about 760 × 990 px printable at 6 mm margins)
+    const go = () => { try { const d = win.document, h = d.documentElement.scrollHeight, w = d.documentElement.scrollWidth, z = Math.min(1, 990 / h, 760 / w); if (z < 1) d.body.style.zoom = String(Math.floor(z * 100) / 100); win.focus(); win.print(); } catch {} };
     const imgs = [...win.document.images]; let left = imgs.length; if (!left) setTimeout(go, 300);
     imgs.forEach(im => { const done = () => { if (--left === 0) setTimeout(go, 200); }; if (im.complete) done(); else { im.onload = done; im.onerror = done; } });
   }

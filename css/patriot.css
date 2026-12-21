@@ -868,3 +868,11 @@ body:not([data-chrome="none"]):has(>main:first-child){padding-top:121px}
 @media(display-mode:standalone){.annc[data-live]{height:calc(34px + env(safe-area-inset-top,0px));padding-top:env(safe-area-inset-top,0px)}}
 @media(max-width:600px){.annc[data-live]{font-size:12px;padding:0 10px;gap:6px}.annc[data-live] .annc-lead{display:none}.annc[data-live] .annc-s{gap:4px}}
 @media(prefers-reduced-motion:reduce){.annc[data-live] .annc-s,.annc[data-live] .annc-s.on{transition:none}}
+
+/* Dec 21 2026 (Jeff): in the installed app the red promo bar stretched up under the phone's status bar and looked thick.
+   Keep it the same slim 34px bar as the browser; the status-bar strip above it stays navy. */
+@media(display-mode:standalone){
+  .annc[data-live]{height:34px!important;padding-top:0!important;margin-top:env(safe-area-inset-top,0px)!important}
+  body:has(.annc[data-live]) .hd{padding-top:0!important}
+  html{background:#0A1020}
+}

@@ -92,11 +92,16 @@
   // Dec 21 2026 (Jeff): print an email exactly as it looks: its own window, colours and pictures forced on (browsers drop them by default)
   function printEmailHtml(html) {
     const win = window.open("", "_blank"); if (!win) { P.toast("Allow pop-ups to print"); return; }
-    const force = '<style>*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}@page{size:letter;margin:6mm}html,body{margin:0}body>table>tbody>tr>td{padding:0!important}img[height="64"]{width:12px!important;height:28px!important}td[width="40"]{width:18px!important;padding:3px 8px 3px 0!important}td[style*="padding:10px 0"]{padding:3px 0!important;font-size:13px!important}p[style*="margin:3px 0"]{margin:1px 0!important}</style>';
+    const force = '<style>*{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}@page{size:letter;margin:6mm}html,body{margin:0;background:#fff!important}body>table,body>table>tbody>tr>td{background:#fff!important;padding:0!important}table[style*="max-width:560px"]{max-width:none!important;width:100%!important;border-radius:0!important;box-shadow:none!important}img[height="64"]{width:12px!important;height:28px!important}td[width="40"]{width:18px!important;padding:3px 8px 3px 0!important}td[style*="padding:10px 0"]{padding:3px 0!important;font-size:13px!important}p[style*="margin:3px 0"]{margin:1px 0!important}</style>';
     win.document.open(); win.document.write(String(html || "").replace(/<\/head>/i, force + "</head>"));
     win.document.close();
-    // one page: shrink the whole email to fit a letter sheet (about 760 × 990 px printable at 6 mm margins)
-    const go = () => { try { const d = win.document, h = d.documentElement.scrollHeight, w = d.documentElement.scrollWidth, z = Math.min(1, 990 / h, 760 / w); if (z < 1) d.body.style.zoom = String(Math.floor(z * 100) / 100); win.focus(); win.print(); } catch {} };
+    // Dec 21 2026 (Jeff): fill the whole sheet. The email is widened so that, once scaled to fit one page,
+    // it runs edge to edge (letter paper ≈ 760 × 990 px printable at 6 mm margins) instead of a small block in the middle.
+    const go = () => { try {
+      const d = win.document, b = d.body;
+      let z = 1;
+      for (; z > 0.35; z -= 0.02) { b.style.zoom = String(z); b.style.width = Math.round(760 / z) + "px"; if (b.getBoundingClientRect().height <= 990) break; }
+      win.focus(); win.print(); } catch {} };
     const imgs = [...win.document.images]; let left = imgs.length; if (!left) setTimeout(go, 300);
     imgs.forEach(im => { const done = () => { if (--left === 0) setTimeout(go, 200); }; if (im.complete) done(); else { im.onload = done; im.onerror = done; } });
   }

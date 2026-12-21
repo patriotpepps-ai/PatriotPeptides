@@ -59,10 +59,12 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
     });
     document.body.appendChild(w);
   }
-  function print(o, items) {
-    if (iosApp()) return pdf(o, items); // iPhone app: print() does nothing there
+  const print = (o, items) => printDoc(() => build(o, items)), pdf = (o, items) => pdfDoc(() => build(o, items));
+  // make() returns { d: the #poprint element, no: the number used for the file name }. Also used by Business Partner orders.
+  function printDoc(make) {
+    if (iosApp()) return pdfDoc(make); // iPhone app: print() does nothing there
     document.getElementById("poprint")?.remove();
-    const { d, no } = build(o, items); document.body.appendChild(d);
+    const { d, no } = make(); document.body.appendChild(d);
     const prev = document.title; document.title = `${no} · Patriot Peptides USA`; // the file name if they save as PDF
     const restore = () => { document.title = prev; window.removeEventListener("focus", restore); };
     window.addEventListener("focus", restore); setTimeout(restore, 4000);
@@ -70,9 +72,9 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
   }
 
   const loadJs = src => new Promise((ok, no) => { const had = document.querySelector(`script[src="${src}"]`); if (had?.dataset.ok) return ok(); const s = document.createElement("script"); s.src = src; s.onload = () => { s.dataset.ok = "1"; ok(); }; s.onerror = () => no(new Error("Couldn't load the PDF maker. Check your connection.")); document.head.appendChild(s); });
-  async function pdf(o, items) {
+  async function pdfDoc(make) {
     document.getElementById("poprint")?.remove();
-    const { d, no } = build(o, items); d.classList.add("pdfmode"); document.body.appendChild(d);
+    const { d, no } = make(); d.classList.add("pdfmode"); document.body.appendChild(d);
     try {
       P.toast("Making the PDF…");
       await Promise.all([window.jspdf?.jsPDF ? 0 : loadJs("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"), window.html2canvas ? 0 : loadJs("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js")]);
@@ -91,5 +93,5 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
     finally { d.classList.remove("pdfmode"); }
   }
 
-  window.PPUOrderPrint = { print, pdf };
+  window.PPUOrderPrint = { print, pdf, printDoc, pdfDoc };
 })();

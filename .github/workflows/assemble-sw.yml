@@ -1,5 +1,6 @@
 name: Assemble service worker
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths: ["sw.part1.js", "sw.part2.js"]

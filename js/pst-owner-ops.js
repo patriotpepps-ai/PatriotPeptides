@@ -92,11 +92,12 @@
   function previewEmail(o, type, opt) {
     return new Promise(async resolve => {
       const w = P.sheet(`<div class="osheet"><h2 class="serif">Send the "${esc(LABEL[type] || "Email")}" email?</h2><p class="muted small">To ${esc(custEmail(o))}. It hasn't gone out yet: check it, then tap Send to customer.</p><div class="obar eact"><button class="btn primary wide" type="button" data-es="send">Send to customer</button><button class="btn ghost wide" type="button" data-es="skip">Not now</button></div>
-<p class="kick" style="margin:14px 0 6px">Preview</p><div class="eprev" data-eprev><p class="muted small">Loading preview…</p></div></div>`, { label: "Email preview" });
+<p class="kick" style="margin:14px 0 6px;display:flex;justify-content:space-between;align-items:center">Preview <button class="btn ghost sm" type="button" data-eprint>Print or save as PDF</button></p><div class="eprev" data-eprev><p class="muted small">Loading preview…</p></div></div>`, { label: "Email preview" });
       w.classList.add("full");
       try { const j = await callEmail({ ...(await payload(o, type, opt)), preview_only: true }); const f = document.createElement("iframe"); f.className = "eframe"; f.srcdoc = j.preview?.html || "<p>No preview</p>"; f.title = "Email preview"; w.querySelector("[data-eprev]").replaceChildren(f); }
       catch (e) { w.querySelector("[data-eprev]").innerHTML = `<p class="notice err">Preview failed: ${esc(e.message || e)}</p>`; }
-      w.addEventListener("click", async e => { const b = e.target.closest("[data-es]"); if (!b) return;
+      w.addEventListener("click", async e => { if (e.target.closest("[data-eprint]")) { const f = w.querySelector("iframe.eframe"); try { f.contentWindow.focus(); f.contentWindow.print(); } catch { P.toast("The preview is still loading"); } return; }  // Dec 21 2026: print the email itself
+        const b = e.target.closest("[data-es]"); if (!b) return;
         if (b.dataset.es === "skip") { P.closeSheet(); resolve(false); return; }
         $$("[data-es]", w).forEach(x => x.disabled = true); b.textContent = "Sending…"; const ok = await sendEmail(o, type, { ...opt, skipPreview: true });
         if (!ok) { b.disabled = false; $$("[data-es]", w).forEach(x => x.disabled = false); b.textContent = "Try again"; return; }

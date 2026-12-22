@@ -24,7 +24,7 @@
     return c;
   }
   // list = [[lot, copies], …] ↔ the ?l= part of the link
-  const link = list => new URL("print-labels.html?l=" + btoa(unescape(encodeURIComponent(JSON.stringify(list.map(([l, n]) => [l.product_name, l.strength || "", l.lot_number, n]))))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), location.href).href;
+  const link = list => new URL("print-labels.html?l=" + btoa(unescape(encodeURIComponent(JSON.stringify(list.map(([l, n]) => [l.product_name, l.strength || "", l.lot_number, n]))))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "") + `&b=${navigator.standalone ? "h" : /CriOS/i.test(navigator.userAgent) ? "c" : "s"}`, location.href).href; // b = where Back goes: home screen app, Chrome or Safari
   function read(s) {
     try { return JSON.parse(decodeURIComponent(escape(atob(String(s).replace(/-/g, "+").replace(/_/g, "/"))))).slice(0, 200)
       .map(([a, b, c, n]) => [{ product_name: String(a), strength: String(b), lot_number: String(c) }, Math.max(1, Math.min(99, parseInt(n, 10) || 1))]); } catch { return []; }

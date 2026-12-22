@@ -1,4 +1,6 @@
 // PST_EDGE_FUNCTION_PATCH_V7_EMAIL_BRAND_REFRESH
+// v69 (Dec 22, 2026, Patriot): locked. Only the owner or a database hook can choose what is sent and to whom. Customers get their own order confirmation and
+//   welcome email, once each, to their login email, with the contents read from the database (server/sql/99ae_order_email_lock.sql).
 // v68 (Dec 22, 2026, Patriot): the "You earned $10 store credit" referral email is back; v67 was started from a copy without it.
 // v67 (Dec 21, 2026, Patriot): one follow block (the owner promo with the Patriot logo, Facebook + Instagram buttons; promos get an optional second link) instead of two.
 // v66 (Dec 21, 2026, Patriot): "What's in your package" email (package_contents) with an "Already sent earlier" card.
@@ -262,13 +264,37 @@ async function sendReferralCredit(payload:Rec){
   return {ok:true,type:"referral_credit",email_id:result.data?.id||null,to:referrerEmail};
 }
 
+// Who is asking: the owner (signed in), our own database (x-hook-key), or a signed-in customer.
+async function whoIs(req:Request):Promise<{trusted:boolean,uid:string}>{
+  const hk=req.headers.get("x-hook-key")||"";
+  if(hk){const r=await sbGet("pst_app_secrets?select=value&key=eq.hook_key"); if(r[0]?.value&&r[0].value===hk) return {trusted:true,uid:""};}
+  const a=req.headers.get("Authorization")||"", tok=a.replace(/^Bearer /i,"");
+  if(tok.split(".").length!==3) return {trusted:false,uid:""}; // the public site key isn't a login
+  const r=await fetch(`${SUPABASE_URL}/auth/v1/user`,{headers:{apikey:SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${tok}`}}); const u=await r.json().catch(()=>null);
+  if(!r.ok||!/^[0-9a-f-]{36}$/i.test(String(u?.id||""))) return {trusted:false,uid:""};
+  const adm=await sbGet(`admin_users?select=user_id&user_id=eq.${u.id}&is_active=eq.true&limit=1`);
+  return {trusted:!!adm[0],uid:u.id};
+}
+async function sbRpc(fn:string,args:Rec){const r=await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`,{method:"POST",headers:{apikey:SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,"Content-Type":"application/json"},body:JSON.stringify(args)}); const t=await r.text(); if(!r.ok)throw new Error(`${fn}: ${r.status}`); return t?JSON.parse(t):null;}
+
 serve(async(req)=>{
   if(req.method==="OPTIONS")return new Response("ok",{headers:corsHeaders});
+  let claim:{kind:string,id:string}|null=null;
   try{
-    const payload=await req.json().catch(()=>({}));
+    let payload:Rec=await req.json().catch(()=>({}));
     if(payload.action==="payment_options"){
       const configured=await configuredPaymentMethods();
       return new Response(JSON.stringify({ok:true,methods:configured.map((m:any)=>({id:m.id,label:m.label})).filter((m:any)=>m.id&&m.label)}),{headers:{...corsHeaders,"Content-Type":"application/json"}});
+    }
+    const no=(error:string,status:number)=>new Response(JSON.stringify({ok:false,error}),{status,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    const who=await whoIs(req);
+    if(!who.trusted){
+      const asked=String(payload.type||""), kind=asked==="account_created"?"welcome":["order_received","order_placed"].includes(asked)?"order":"";
+      if(!kind||payload.preview_only||payload.previewOnly||payload.mode==="preview") return no("Not allowed.",403);
+      if(kind==="order"&&!who.uid) return no("Please log in.",401);
+      const got=await sbRpc("ppu_email_gate",{p_kind:kind,p_user:who.uid||null,p_ref:String((kind==="welcome"?first(payload.to,payload.customer_email):first(payload.orderNumber,payload.order_number,payload.order_id))||"").slice(0,200)});
+      if(!got) return no("Nothing to send.",404);
+      claim={kind,id:got.claim}; payload=got.payload; // from here on nothing the browser sent is used
     }
     // Dec 20 2026: tell the referrer their $10 store credit landed after a friend's order is paid.
     if(payload.type==="referral_credit"||payload.action==="referral_credit"||payload.email_type==="referral_credit"){
@@ -316,6 +342,8 @@ serve(async(req)=>{
     const built=customerEmail({rateUrl,shippingLabel,promoHtml:promoHtml(promos,String(type)),promoText:promoText(promos,String(type)),type,name,email,customerNumber,orderNo,items:its,subtotal,discount,shipping,tax,total,payment:pay,carrier,trackingNumber,trackingUrl:turl,remainingItems:Array.isArray(payload.remainingItems)?payload.remainingItems:[],earlierItems:Array.isArray(payload.earlierItems)?payload.earlierItems:[],rejectionReason:first(payload.rejectionReason,payload.rejection_reason,order.rejection_reason)});
     if(preview)return new Response(JSON.stringify({ok:true,preview_only:true,preview:{type,label:built.label,to:email,subject:built.subject,html:built.html,text:built.text}}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
     const result=await sendMail([email],built.subject,built.html,built.text);
+    if(!result.ok&&claim){await sbRpc("ppu_email_release",{p_kind:claim.kind,p_claim:claim.id}).catch(()=>{}); claim=null;}
+    if(result.ok)claim=null;
     if(!result.ok)return new Response(JSON.stringify({ok:false,error:result.data?.message||result.data?.error||"Customer email failed.",resend:result.data}),{status:result.status,headers:{...corsHeaders,"Content-Type":"application/json"}});
     let admin:any={ok:true,skipped:true,data:{}};
     let recipients:string[]=[];
@@ -334,8 +362,9 @@ serve(async(req)=>{
     }
     // v60: the hard-coded email-to-text gateway (a PST phone number) is removed. Jeff gets new-order alerts as app push notifications (pst-push).
     const sms:any={ok:true,skipped:true};
-    return new Response(JSON.stringify({ok:true,type,email_id:result.data?.id||null,sms_alert:{ok:sms.ok,skipped:sms.skipped===true,email_id:sms.data?.id||null,error:sms.ok?null:(sms.data?.message||sms.data?.error||sms.error||'SMS gateway submission failed.')},admin_alert:{ok:admin.ok,skipped:admin.skipped===true,recipients,email_id:admin.data?.id||null,error:admin.ok?null:(admin.data?.message||admin.data?.error||"Admin alert email failed.")}}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
+    return new Response(JSON.stringify({ok:true,type,email_id:result.data?.id||null,sms_alert:{ok:sms.ok,skipped:sms.skipped===true,email_id:sms.data?.id||null,error:sms.ok?null:(sms.data?.message||sms.data?.error||sms.error||'SMS gateway submission failed.')},admin_alert:{ok:admin.ok,skipped:admin.skipped===true,...(who.trusted?{recipients}:{}),email_id:admin.data?.id||null,error:admin.ok?null:(admin.data?.message||admin.data?.error||"Admin alert email failed.")}}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
   }catch(err){
+    if(claim)await sbRpc("ppu_email_release",{p_kind:claim.kind,p_claim:claim.id}).catch(()=>{}); // so it can be sent again
     return new Response(JSON.stringify({ok:false,error:err?.message||String(err)}),{status:500,headers:{...corsHeaders,"Content-Type":"application/json"}});
   }
 });

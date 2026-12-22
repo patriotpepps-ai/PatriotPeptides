@@ -1,5 +1,5 @@
 /* Patriot Peptides USA · Business Partners page (business-partners.html, Dec 21 2026).
-   Sign up (name, email, phone, shipping address) or log in with an emailed code, then order from the Sophia Peptides list.
+   Sign up (name, email, phone, shipping address) or log in with an emailed code, then order from the Honey Pot list.
    Not part of the partner program and not tied to vendor.html. All data goes through the bp_* functions in
    server/sql/99ac_business_partners.sql: the server decides who sees the list, sets every price, and locks placed orders. */
 (() => {
@@ -104,17 +104,15 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<butt
     const h = cur && !dirty ? "" : !cur && !t.n ? "" : `<div class="vbar"><span><b>${kits(t.n)} · ${money(t.sub)}</b><small>${cur ? `Changes to ${esc(cur.order_number)} not saved yet` : "Before shipping"}</small></span><button class="btn sm" type="button" data-review>${cur ? "Review changes" : "Review order"}</button></div>`;
     if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; } // redrawing it mid-tap (leaving a quantity box) would swallow the tap
   }
-  // two charges: their share of what the supplier charges, then from us to them
-  const shipRows = (split, home) => [["Supplier shipping split", split != null ? money(split) : "Quote coming"], ["Shipping to you (flat rate)", money(home || 0)]];
   function card(o) {
     const [lbl, cls] = PILL[o.status] || [o.status, ""], n = o.items.reduce((s, i) => s + i.qty, 0);
     return `<details class="ocard" data-oid="${esc(o.id)}"${(openId || data.orders[0].id) === o.id ? " open" : ""}><summary class="oh"><div><b>${esc(o.order_number)}</b><span>${esc(P.fmtDate(o.created_at))} · ${kits(n)} · ${money(o.total)}</span></div><span class="opill ${cls}">${esc(lbl)}</span></summary><div class="ob">
 ${o.message ? `<p class="notice" style="white-space:pre-line;margin-top:12px">${esc(o.message)}</p>` : ""}
 <div class="oitems">${o.items.map(i => `<div class="oline"><span>${esc(i.name)} ${esc(i.strength || "")} × ${i.qty}</span><b>${money(i.qty * i.unit_price)}</b></div>`).join("")}
-${shipRows(o.shipping_quote, o.shipping_home).map(([l, v]) => `<div><span class="muted">${l}</span><span>${v}</span></div>`).join("")}<div><b>${o.shipping_quote != null ? "Total" : "Total before supplier shipping"}</b><b>${money(o.total)}</b></div>
+<div><span class="muted">Shipping</span><span>${o.shipping_quote != null ? money(o.shipping_quote) : "Quote coming"}</span></div><div><b>${o.shipping_quote != null ? "Total" : "Total before shipping"}</b><b>${money(o.total)}</b></div>
 ${o.tracking_number ? `<div><span class="muted">Tracking</span><a class="linkish" target="_blank" rel="noopener" style="overflow-wrap:anywhere" href="${esc(P.trackLink(o.tracking_number, o.tracking_carrier))}">${esc([o.tracking_carrier, o.tracking_number].filter(Boolean).join(" "))}</a></div>` : ""}
 <div><span class="muted">Ships to</span><span style="text-align:right">${esc([o.name, o.address1, o.address2, `${o.city}, ${o.state} ${o.zip}`].filter(Boolean).join(", "))}</span></div></div>
-<p class="muted small">${o.status === "open" ? "You can add or remove items below until we place this order." : o.status === "placed" ? "Placed with Sophia Peptides, so it can't be changed." : ""}</p>
+<p class="muted small">${o.status === "open" ? "You can add or remove items below until we place this order." : o.status === "placed" ? "Placed with Honey Pot, so it can't be changed." : ""}</p>
 <div class="oacts"><button class="btn ghost sm" type="button" data-print>Print</button><button class="btn ghost sm" type="button" data-pdf>Save as PDF</button>${o.status === "open" ? `${o.confirm_sent_at ? "" : `<button class="btn ghost sm" type="button" data-mail>Email me a copy</button>`}<button class="btn danger sm" type="button" data-cancel>Cancel order</button>` : ""}</div></div></details>`;
   }
   function draw() {
@@ -122,7 +120,7 @@ ${o.tracking_number ? `<div><span class="muted">Tracking</span><a class="linkish
     el().innerHTML = `${head()}<p class="muted small">Hi ${esc(m.name.split(/\s+/)[0])} · <button type="button" class="linkish" data-details>My details</button> · <button type="button" class="linkish" data-logout>Log out</button></p>
 ${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</h2>${data.orders.map(card).join("")}` : ""}
 <h2 class="serif" style="margin:26px 0 6px">${cur ? `Change order ${esc(cur.order_number)}` : "New order"}</h2><p class="muted small" style="white-space:pre-line">${esc(data.list_note)}</p>
-<input class="psearch" type="search" data-search value="${esc(q)}" placeholder="Search ${data.products.length} items" aria-label="Search the Sophia Peptides list"><div class="vlist" data-list></div><div data-vbar></div>`;
+<input class="psearch" type="search" data-search value="${esc(q)}" placeholder="Search ${data.products.length} items" aria-label="Search the Honey Pot list"><div class="vlist" data-list></div><div data-vbar></div>`;
     list(); bar();
   }
   function setQty(k, n, input) {
@@ -134,10 +132,10 @@ ${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</
   }
 
   function review() {
-    const t = totals(), ls = rows().filter(r => qty[r.k] > 0), m = data.member, sq = cur ? cur.shipping_quote : data.shipping?.supplier, sh = cur ? cur.shipping_home : data.shipping?.home;
+    const t = totals(), ls = rows().filter(r => qty[r.k] > 0), m = data.member;
     if (!ls.length) return P.toast("Nothing left on the order. Use Cancel order to drop it.");
     const w = P.sheet(`<div class="vrev"><h2 class="serif">${cur ? `Save changes to ${esc(cur.order_number)}` : "Place your order"}</h2><div class="vrl">${ls.map(r => `<div class="r"><span>${esc(r.name)} ${esc(r.strength || "")} <small class="muted">× ${qty[r.k]}</small></span><b>${money(qty[r.k] * r.price)}</b></div>`).join("")}</div>
-<div class="sum"><div class="r"><span>${kits(t.n)}</span><b>${money(t.sub)}</b></div>${shipRows(sq, sh).map(([l, v]) => `<div class="r"><span>${l}</span><b>${v}</b></div>`).join("")}<div class="r"><b>${sq != null ? "Total" : "Total before supplier shipping"}</b><b>${money(t.sub + Number(sq || 0) + Number(sh || 0))}</b></div></div>
+<div class="sum"><div class="r"><span>${kits(t.n)}</span><b>${money(t.sub)}</b></div><div class="r"><span>Shipping</span><b>${cur?.shipping_quote != null ? money(cur.shipping_quote) : "Quote coming"}</b></div></div>
 ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.address2, `${m.city}, ${m.state} ${m.zip}`].filter(Boolean).join(", "))}</p>`}
 <div class="form"><label>Notes (optional)<textarea data-notes maxlength="2000">${esc(notes)}</textarea></label></div>
 <button class="btn primary wide" type="button" data-place style="margin-top:12px">${cur ? "Save changes" : "Place order"}</button><p class="status" data-st role="status"></p></div>`, { label: "Review order" });

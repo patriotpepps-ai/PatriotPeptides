@@ -16,13 +16,15 @@
   const lines = () => sheet.filter(x => bag[x.id] > 0).map(x => ({ x, n: bag[x.id] }));
   const state = () => P.stateCode(profile?.shipping_state || profile?.state || "");
   // Dec 3 2026: flat shipping on every partner order (direct, and each partner's part of a group order); the database adds the same fee
-  let SHIP = 25; // owner setting (owner app > Partners > Prices), read at load
-  // Dec 17 2026 (Jeff): "Jeff will hand deliver" drops the shipping charge (own orders: hand; group part: ghand, saved on the member row)
+  // Dec 22 2026 (Jeff): two charges. SHIP = their split of the supplier's shipping; HOME = flat rate from Jeff to them, off when he hand delivers
+  let SHIP = 25, HOME = 15; // owner settings (owner app > Partners > Prices), read at load
+  // Dec 17 2026 (Jeff): "Jeff will hand deliver" drops the HOME charge (own orders: hand; group part: ghand, saved on the member row)
   let hand = false, ghand = false;
   const handOn = () => grp ? ghand : hand;
-  const totals = () => { const ls = lines(), sub = ls.reduce((s, l) => s + Number(l.x.price) * l.n, 0), n = ls.reduce((s, l) => s + l.n, 0), ship = n && !handOn() ? SHIP : 0; return { sub: P.round(sub), ship, total: P.round(sub + ship), n, label: count(ls.map(l => l.x), n) }; };
-  const handBox = (attr, on) => `<label class="vhand" style="display:flex;gap:10px;align-items:flex-start;margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer"><input type="checkbox" ${attr}${on ? " checked" : ""} style="width:20px;height:20px;flex:none;margin:1px 0 0"><span><b>Jeff will hand deliver</b><br><small class="muted">No ${money(SHIP)} shipping charge. Only pick this if Jeff is bringing your order to you.</small></span></label>`;
-  const shipRow = t => `<div class="r"><span>${handOn() ? "Hand delivery" : "Shipping (flat)"}</span><b>${handOn() ? "Free" : money(t.ship)}</b></div>`;
+  const shipFor = h => P.round(SHIP + (h ? 0 : HOME));
+  const totals = () => { const ls = lines(), sub = ls.reduce((s, l) => s + Number(l.x.price) * l.n, 0), n = ls.reduce((s, l) => s + l.n, 0), ship = n ? shipFor(handOn()) : 0; return { sub: P.round(sub), ship, total: P.round(sub + ship), n, label: count(ls.map(l => l.x), n) }; };
+  const handBox = (attr, on) => `<label class="vhand" style="display:flex;gap:10px;align-items:flex-start;margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer"><input type="checkbox" ${attr}${on ? " checked" : ""} style="width:20px;height:20px;flex:none;margin:1px 0 0"><span><b>Jeff will hand deliver</b><br><small class="muted">The ${money(HOME)} flat rate comes off. Only pick this if Jeff is bringing your order to you.</small></span></label>`;
+  const shipRow = () => `<div class="r"><span>Supplier shipping split</span><b>${money(SHIP)}</b></div><div class="r"><span>${handOn() ? "Hand delivery" : "Shipping to you (flat rate)"}</span><b>${handOn() ? "Free" : money(HOME)}</b></div>`;
   const kits = n => `${n} kit${n === 1 ? "" : "s"}`;
   // v6 (Nov 19 2026): items can be sold each (pens, cartridges: ppu_partner_prices.pack = 1) instead of kits of 10
   const each = x => Number(x?.pack ?? 10) <= 1, unit = x => each(x) ? "each" : `kit of ${x?.pack || 10}`, per = x => each(x) ? "ea" : "kit";
@@ -48,7 +50,7 @@
     sheet = s.data || []; methods = (m || []).filter(x => !P.isOtherPay?.(x.label));
     bag = loadBag(); Object.keys(bag).forEach(k => { if (!sheet.some(x => x.id === k) || !(bag[k] > 0)) delete bag[k]; }); saveBag();
     pay = pay || (methods.find(x => /venmo/i.test(x.id + x.label)) || methods[0] || {}).label || "";
-    try { const f = await P.client().rpc("ppu_partner_ship_fee"); if (f.data != null && !isNaN(Number(f.data))) SHIP = Number(f.data); } catch {}
+    try { const f = await P.client().rpc("ppu_partner_ship_fee"); if (f.data != null && !isNaN(Number(f.data))) SHIP = Number(f.data); const h = await P.client().rpc("ppu_partner_home_fee"); if (h.data != null && !isNaN(Number(h.data))) HOME = Number(h.data); } catch {}
     await Promise.all([loadGroups(), loadTests().catch(() => {})]);
     const want = new URLSearchParams(location.search).get("group"), g = want && groups.find(x => x.id === want);
     if (g) return enterGroup(g);
@@ -82,7 +84,7 @@ ${t.open ? (t.joined ? `<button class="btn ghost sm" type="button" data-tleave="
   function groupBanner() {
     if (!groups.length) return "";
     return `<div class="gbox">${groups.map(g => {
-      const n = gKits(g), sub = gSum(g), placed = g.status === "submitted" && g.order_id, due = Number(g.order_total) || sub + (g.hand_deliver ? 0 : SHIP);
+      const n = gKits(g), sub = gSum(g), placed = g.status === "submitted" && g.order_id, due = Number(g.order_total) || sub + shipFor(g.hand_deliver);
       const line = placed ? `Placed · your order <b>${esc(g.order_number || "")}</b> · ${money(due)}. Check your email for how to pay.`
         : g.open ? (n ? `You're in: ${gCount(g)} · ${money(sub)}. Change until ${esc(when(g.cutoff_at))}.` : `Add your kits by ${esc(when(g.cutoff_at))}. Nothing is charged until Jeff places it.`)
         : (n ? `Changes closed. Your ${gCount(g)} (${money(sub)}) go in when Jeff places it.` : `Changes closed ${esc(when(g.cutoff_at))}.`);
@@ -109,7 +111,7 @@ ${t.open ? (t.joined ? `<button class="btn ghost sm" type="button" data-tleave="
     const g = grp, info = `<div class="ginfo"><div class="r"><span>Order date</span><b>${esc(day(g.order_date))}</b></div><div class="r"><span>${g.open ? "Add or change kits until" : "Changes closed"}</span><b>${esc(when(g.cutoff_at))}</b></div>${g.note ? `<p class="small">${esc(g.note)}</p>` : ""}</div>`;
     const head = `<button class="btn ghost sm" type="button" data-gback>← My price sheet</button><div class="phead" style="margin-top:12px"><span class="ptier t${me.tier}">${me.tier}</span><div><span class="kick">Group order · Tier ${me.tier}</span><h1 class="serif">${esc(g.title || day(g.order_date))}</h1></div></div>${info}`;
     if (!g.open) { el().innerHTML = `${head}<p class="muted">${gKits(g) ? "Your kits on this order:" : "You didn't add anything to this one."}</p><div class="vrl">${(g.lines || []).map(l => `<div class="r"><span>${esc(l.name)} ${esc(l.amount || "")} <small class="muted">× ${cnt(l, l.qty)}</small></span><b>${money(Number(l.price) * l.qty)}</b></div>`).join("")}</div>`; return; }
-    el().innerHTML = `${head}<p class="muted small">Add the kits you want from your price sheet. <b>Nothing is charged now.</b> When Jeff places the order you'll get an email with your total and how to pay. Shipping is a flat ${money(SHIP)} on your part of the order, or free if Jeff hand delivers it.</p>
+    el().innerHTML = `${head}<p class="muted small">Add the kits you want from your price sheet. <b>Nothing is charged now.</b> When Jeff places the order you'll get an email with your total and how to pay. Shipping on your part: ${money(SHIP)} supplier split, plus ${money(HOME)} flat rate from Jeff to you. The ${money(HOME)} comes off if he hand delivers.</p>
 <input class="psearch" type="search" data-vsearch placeholder="Search ${sheet.length} products" aria-label="Search your price sheet">
 <div class="vlist" data-vlist>${sheet.map(rowHtml).join("")}</div><div data-vbar>${barHtml()}</div>`;
   }
@@ -141,9 +143,9 @@ ${out ? "" : `<p class="muted small" style="text-align:center">We'll email you a
   }
   async function payGroup(id) {
     const g = groups.find(x => x.id === id); if (!g?.order_id) return;
-    const amt = Number(g.order_total) || gSum(g) + (g.hand_deliver ? 0 : SHIP);
+    const amt = Number(g.order_total) || gSum(g) + shipFor(g.hand_deliver);
     const card = await P.payCard(g.payment_method || pay, amt, g.order_number, g.order_id).catch(() => "");
-    P.sheet(`<div class="vrev"><h2 class="serif">Pay for ${esc(g.order_number || "your order")}</h2><p class="muted small">${esc(gName(g))} · ${money(amt)} for ${gCount(g)}${amt > gSum(g) ? `, including ${money(amt - gSum(g))} flat shipping` : ""}.</p>${card || `<p>Check your email for payment instructions, or <a href="account.html#orders">open your orders</a>.</p>`}</div>`, { label: "Pay" });
+    P.sheet(`<div class="vrev"><h2 class="serif">Pay for ${esc(g.order_number || "your order")}</h2><p class="muted small">${esc(gName(g))} · ${money(amt)} for ${gCount(g)}${amt > gSum(g) ? `, including ${money(amt - gSum(g))} shipping` : ""}.</p>${card || `<p>Check your email for payment instructions, or <a href="account.html#orders">open your orders</a>.</p>`}</div>`, { label: "Pay" });
   }
 
   function promoter() {
@@ -167,10 +169,10 @@ ${stats ? `<div class="pstats"><div><small>Earned</small><b>${money(stats.earned
   }
   function barHtml() { const t = totals();
     if (grp) return t.n ? `<div class="vbar"><span><b>${t.label}</b><small>${money(t.sub)} · nothing charged now</small></span><button class="btn primary" type="button" data-greview>Review my part</button></div>` : grp.saved_at ? `<div class="vbar"><span><b>No kits</b><small>You're on this order with nothing</small></span><button class="btn primary" type="button" data-greview>Take me off</button></div>` : "";
-    return t.n ? `<div class="vbar"><span><b>${t.label}</b><small>${money(t.sub)} + ${hand ? "hand delivery (no shipping)" : `${money(t.ship)} flat shipping`}</small></span><button class="btn primary" type="button" data-vreview>Review order · ${money(t.total)}</button></div>` : ""; }
+    return t.n ? `<div class="vbar"><span><b>${t.label}</b><small>${money(t.sub)} + ${money(t.ship)} shipping${hand ? " · hand delivery" : ""}</small></span><button class="btn primary" type="button" data-vreview>Review order · ${money(t.total)}</button></div>` : ""; }
   function draw() {
     el().innerHTML = `<div class="phead"><span class="ptier t${me.tier}">${me.tier}</span><div><span class="kick">Tier ${me.tier} · ${esc(me.tier_name)}${me.company ? ` · ${esc(me.company)}` : ""}</span><h1 class="serif">Your price sheet</h1></div></div>
-${groupBanner()}${testsBanner()}${progress()}<p class="muted small">Prices are per 10-vial kit (pens and other items marked "each" are per piece) and for your account only. Orders go out with the next twice-monthly block. Shipping is a flat ${money(SHIP)} per order, or free if Jeff hand delivers.</p>
+${groupBanner()}${testsBanner()}${progress()}<p class="muted small">Prices are per 10-vial kit (pens and other items marked "each" are per piece) and for your account only. Orders go out with the next twice-monthly block. Shipping per order: ${money(SHIP)} supplier split, plus ${money(HOME)} flat rate from Jeff to you. The ${money(HOME)} comes off if he hand delivers.</p>
 <input class="psearch" type="search" data-vsearch placeholder="Search ${sheet.length} products" aria-label="Search your price sheet" value="${esc(q)}">
 <div class="vlist" data-vlist>${sheet.map(rowHtml).join("") || `<p class="muted">Your price sheet is being set up. Check back soon.</p>`}</div>
 <div data-vbar>${barHtml()}</div><div data-vrecent></div>`;

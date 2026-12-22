@@ -79,11 +79,11 @@ async function announce(g: Rec) {
   return out;
 }
 async function confirm(g: Rec, pt: Rec) {
-  const ls = await linesFor(g, pt), fee = Number(await rest("rpc/ppu_partner_ship_fee", { method: "POST", body: "{}" }).catch(() => 25)) || 0;
-  // v10 (Dec 17 2026): a partner who picked "Jeff will hand deliver" pays no shipping
+  const ls = await linesFor(g, pt), fee = Number(await rest("rpc/ppu_partner_ship_fee", { method: "POST", body: "{}" }).catch(() => 25)) || 0, home = Number(await rest("rpc/ppu_partner_home_fee", { method: "POST", body: "{}" }).catch(() => 15)) || 0;
+  // v10 (Dec 17 2026): a partner who picked "Jeff will hand deliver" doesn't pay the flat rate to them (Dec 22 2026: the supplier split stays)
   const hand = ((await rest(`ppu_group_members?group_id=eq.${g.id}&partner_id=eq.${pt.id}&select=hand_deliver`).catch(() => [])) as Rec[])[0]?.hand_deliver === true;
   if (!ls.length) return send(pt.email, `You're out of ${name(g)}`, shell(`${pill("Group order")}${h1("You're not on this one")}${p(`Hi ${esc(first(pt.name))}, you removed all your kits from ${esc(name(g))}. You can still add some until ${esc(when(g.cutoff_at))}.`)}${btn(link(g), "Add kits")}`, "No kits on this group order."), `You removed all your kits from ${name(g)}. Add some until ${when(g.cutoff_at)}: ${link(g)}`);
-  const html = shell(`${pill("Added to the group order", "#0f8a3b")}${h1("You're in")}${p(`Hi ${esc(first(pt.name))}, here's what you added to ${esc(name(g))}. <b>Nothing is charged now.</b> Once Jeff places the order, you'll get an email with your total and how to pay.`)}${linesHtml(ls)}<p style="margin:8px 0 0;font-size:13px;color:#6b7385">${hand ? "Jeff will hand deliver this, so there's no shipping charge." : fee > 0 ? `Shipping is a flat ${money(fee)}, added to your total when Jeff places the order.` : "Shipping is free on this order."}</p>${dates(g)}${btn(link(g), "Change my kits", "#0A1020")}`, `${ls.reduce((s, l) => s + l.qty, 0)} items on the ${day(g.order_date)} group order. Nothing charged yet.`);
+  const html = shell(`${pill("Added to the group order", "#0f8a3b")}${h1("You're in")}${p(`Hi ${esc(first(pt.name))}, here's what you added to ${esc(name(g))}. <b>Nothing is charged now.</b> Once Jeff places the order, you'll get an email with your total and how to pay.`)}${linesHtml(ls)}<p style="margin:8px 0 0;font-size:13px;color:#6b7385">${fee + (hand ? 0 : home) > 0 ? `Shipping is added to your total when Jeff places the order: ${[fee > 0 ? `${money(fee)} supplier split` : "", !hand && home > 0 ? `${money(home)} flat rate from Jeff to you` : ""].filter(Boolean).join(", plus ")}.${hand ? " Jeff will hand deliver, so there's no flat rate." : ""}` : "Shipping is free on this order."}</p>${dates(g)}${btn(link(g), "Change my kits", "#0A1020")}`, `${ls.reduce((s, l) => s + l.qty, 0)} items on the ${day(g.order_date)} group order. Nothing charged yet.`);
   return send(pt.email, `Your kits for ${name(g)}`, html, `Here's what you added to ${name(g)}. Nothing is charged now.\n\n${linesText(ls)}\n\nChange until ${when(g.cutoff_at)}: ${link(g)}`);
 }
 async function remind(only = "") { // only = a group id Jeff chose to remind now (skips the "about a day before" timing)
@@ -202,9 +202,11 @@ async function placed(g: Rec) {
   const methods = await payMethods(), out = [], byP = await linkedByPartner(g).catch(() => new Map<string, Rec[]>());
   for (const m of ms) {
     const pt = (await rest(`ppu_partners?id=eq.${m.partner_id}&select=id,name,email,tier`))?.[0]; if (!pt?.email) continue;
-    const o = (await rest(`orders?id=eq.${m.order_id}&select=order_number,total,shipping`))?.[0]; if (!o) continue;
-    // Dec 3 2026: flat partner shipping shows as its own line
-    const shipRow = Number(o.shipping) > 0 ? `<tr><td style="padding:8px 0;border-bottom:1px solid #e8e3da;font-size:15px">Shipping (flat)</td><td align="right" style="padding:8px 0;border-bottom:1px solid #e8e3da;font-size:15px;font-weight:600">${money(o.shipping)}</td></tr>` : "";
+    const o = (await rest(`orders?id=eq.${m.order_id}&select=order_number,total,shipping,customer_notes`))?.[0]; if (!o) continue;
+    // the order's note names both charges (Dec 22 2026); if Jeff changed the shipping since, it shows as one line
+    const two = String(o.customer_notes || "").match(/supplier split \$([\d.]+)(?: \+ \$([\d.]+) to you)?/i), split = Number(two?.[1] || 0), toYou = Number(two?.[2] || 0);
+    const shipLines: [string, number][] = two && Math.abs(split + toYou - Number(o.shipping)) < 0.005 ? [["Supplier shipping split", split], ["Shipping to you (flat rate)", toYou]] : [["Shipping", Number(o.shipping)]];
+    const shipRow = shipLines.filter(([, v]) => v > 0).map(([l, v]) => `<tr><td style="padding:8px 0;border-bottom:1px solid #e8e3da;font-size:15px">${l}</td><td align="right" style="padding:8px 0;border-bottom:1px solid #e8e3da;font-size:15px;font-weight:600">${money(v)}</td></tr>`).join("");
     const its = await rest(`order_items?order_id=eq.${m.order_id}&select=product_name,product_strength,quantity,unit_price,line_total`) as Rec[];
     const pm = methods.find((x: Rec) => [String(x.label).toLowerCase(), String(x.id).toLowerCase()].includes(String(m.payment_method || "").toLowerCase())) || {};
     const acct = pm.account || pm.handle || pm.wallet || "", qr = pm.qrUrl || pm.qr_url || "", label = pm.label || m.payment_method || "your payment app";

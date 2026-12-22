@@ -1,5 +1,5 @@
 /* Patriot Peptides USA · Business Partners page (business-partners.html, Dec 21 2026).
-   Sign up (name, email, phone, shipping address) or log in with an emailed code, then order from the Honey Pot list.
+   Sign up (name, email, phone, shipping address) or log in with a password (or an emailed code), then order from the Honey Pot list.
    Not part of the partner program and not tied to vendor.html. All data goes through the bp_* functions in
    server/sql/99ac_business_partners.sql: the server decides who sees the list, sets every price, and locks placed orders. */
 (() => {
@@ -18,6 +18,18 @@
   const local = { get(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } }, set(k, v) { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch { /* private mode */ } } };
 
   /* ---------- sign up / log in ---------- */
+  let newPw = null; // the password typed at sign-up, in memory only until the code is entered. Never saved on the device
+  const pwBox = (name, label, id, neu) => `<label class="pw">${label}<input id="${id}" name="${name}" type="password" ${neu ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'} maxlength="72" required><button type="button" data-pw="${id}" aria-label="Show password">Show</button></label>`;
+  const pwErr = e => /different from the old|same.?password/i.test(e.message) ? "That's already your password. Choose a new one." : /reauth|nonce|not.*recent|session/i.test(e.message) ? "To change your password, log out, log in with an emailed code, then try again." : e.message;
+  async function setPw(pw) { // others = signs out anywhere else that was logged in
+    if (pw.length < 8) throw new Error("Use at least 8 characters.");
+    const { data: d, error } = await P.client().auth.updateUser({ password: pw, data: { bp_password: true } }); if (error) throw new Error(pwErr(error));
+    user = d?.user || user; await P.client().auth.signOut({ scope: "others" }).catch(() => {});
+  }
+  const hasPw = () => !!user?.user_metadata?.bp_password;
+  const pwNudge = () => hasPw() ? "" : `<div class="authcard" data-pwnudge style="margin:14px 0"><p style="margin:0 0 10px"><b>Create a password</b><br><span class="muted small">Then you can log in without waiting on an emailed code.</span></p><button type="button" class="btn ghost" data-password>Create a password</button></div>`;
+  const pwForm = back => `<form class="form" data-f="password"${back ? " data-first" : ""}><input type="email" autocomplete="username" value="${esc(user.email || "")}" hidden readonly>${pwBox("password", "New password", "np", true)}<p class="muted small" style="margin:0">At least 8 characters. If you also have a shop account with this email, this is your password there too.</p><button class="btn primary wide" type="submit">Save password</button><p class="notice" data-msg hidden role="status"></p></form>`;
+  function choosePw() { window.__holdReload = true; el().innerHTML = `${head()}<div class="authcard" style="margin-top:20px"><h1 class="serif">Choose your password</h1><p class="authsub">You'll use it with <b>${esc(user.email || "")}</b> to log in here.</p>${pwForm(true)}<p class="codealt"><button type="button" class="linkish" data-pwskip>Skip for now</button></p></div>`; }
   const fields = (m = {}, email = true) => `<label>Name<input name="name" autocomplete="name" maxlength="200" required value="${esc(m.name || "")}"></label>
 ${email ? `<label>Email<input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" maxlength="200" required value="${esc(m.email || "")}"></label>` : ""}
 <label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="40" required value="${esc(m.phone || "")}"></label>
@@ -31,8 +43,8 @@ ${email ? `<label>Email<input name="email" type="email" autocomplete="email" inp
   function welcome(view = "login") {
     const up = view === "signup";
     el().innerHTML = `${head(page.page_intro)}<div class="authcard" style="margin-top:20px"><div class="oseg two" role="tablist"><button type="button" role="tab" aria-selected="${!up}" class="${up ? "" : "on"}" data-view="login">Log in</button><button type="button" role="tab" aria-selected="${up}" class="${up ? "on" : ""}" data-view="signup">Sign up</button></div>
-${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<button class="btn primary wide" type="submit">Sign up</button><p class="notice" data-msg hidden role="status"></p></form>`
-      : `<form class="form" data-f="login"><label>Email<input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" required value="${esc(local.get(WAIT)?.email || "")}"></label><button class="btn primary wide" type="submit">Email me a login code</button><p class="notice" data-msg hidden role="status"></p><p class="authhelp">No password needed.</p></form>`}</div>`;
+${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}${pwBox("password", "Create a password (at least 8 characters)", "sp", true)}<button class="btn primary wide" type="submit">Sign up</button><p class="notice" data-msg hidden role="status"></p></form>`
+      : `<form class="form" data-f="login"><label>Email<input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" required value="${esc(local.get(WAIT)?.email || "")}"></label>${pwBox("password", "Password", "lp")}<button class="btn primary wide" type="submit">Log in</button><p class="notice" data-msg hidden role="status"></p><button class="btn ghost wide" type="button" data-codelogin>Email me a login code instead</button><p class="authhelp"><button type="button" class="linkish" data-forgot>Forgot or never made a password?</button></p></form>`}</div>`;
   }
   function codeStep(email) {
     window.__holdReload = true; // don't swap in a new site version while someone is waiting on a code
@@ -46,14 +58,22 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<butt
     const d = await r.json().catch(() => ({})); if (d.ok) return;
     throw new Error(d.reason === "no_account" ? "No account uses that email. Check the spelling, or tap Sign up." : d.reason === "too_many" ? "Too many codes sent. Use the newest one in your email, or wait 15 minutes." : d.reason === "bad_email" ? "That doesn't look like an email address." : "Couldn't send the code. Try again.");
   }
-  async function signup(form) {
-    const email = form.email.toLowerCase();
-    local.set(WAIT, { email, form, t: Date.now() }); // kept until the code is entered, even if they leave to check email
-    const [first_name, ...rest] = form.name.split(/\s+/), pw = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, "0")).join("") + "aA1!"; // they log in with codes, never this
-    const { data: su, error } = await P.client().auth.signUp({ email, password: pw, options: { emailRedirectTo: new URL(PAGE, location.href).href, data: { first_name, last_name: rest.join(" "), marketing_opt_in: "business_partner" } } });
+  async function emailCode(email, pw) { await sendCode(email); local.set(WAIT, { email, t: Date.now(), ...(pw ? { pw: true } : {}) }); codeStep(email); } // pw = choose a password once the code is in
+  async function login(email, password) {
+    const { error } = await P.client().auth.signInWithPassword({ email, password });
+    if (!error) return boot(true);
+    if (/not confirmed/i.test(error.message)) return emailCode(email);
+    throw new Error(/invalid/i.test(error.message) ? "That email and password don't match. Try again, or have a login code emailed to you." : error.message);
+  }
+  async function signup({ password: pw, ...form }) {
+    const email = form.email.toLowerCase(); if (pw.length < 8) throw new Error("Use a password with at least 8 characters.");
+    local.set(WAIT, { email, form, pw: true, t: Date.now() }); // kept until the code is entered, even if they leave to check email
+    const [first_name, ...rest] = form.name.split(/\s+/);
+    const { data: su, error } = await P.client().auth.signUp({ email, password: pw, options: { emailRedirectTo: new URL(PAGE, location.href).href, data: { first_name, last_name: rest.join(" "), marketing_opt_in: "business_partner", bp_password: true } } });
     // ^ on purpose not true/false: the shop's sign-up trigger (ppu_profile_from_signup) then skips making a shop customer profile, so no WELCOME10 or other shop promotions. Nothing in the shop had to change.
     if (error && !/already|registered|exists/i.test(error.message)) throw error;
-    if (su?.session) return boot(true);
+    if (su?.session) { local.set(WAIT, { email, form, t: Date.now() }); return boot(true); }
+    newPw = !error && su?.user?.identities?.length ? { email, pw } : null; // brand-new account only: a shop account's password is never changed without asking
     await sendCode(email); codeStep(email); // already has a shop account (or must confirm the email first): the code proves it's theirs
   }
   async function verify(f) {
@@ -73,13 +93,16 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<butt
     const w = local.get(WAIT), mine = w?.form && w.email === String(user.email || "").toLowerCase();
     if (!data.member && mine) data = await rpc("bp_save_me", { p: w.form });
     local.set(WAIT, null);
+    if (w?.pw && w.email === String(user.email || "").toLowerCase()) { const n = newPw?.email === w.email ? newPw.pw : null; newPw = null;
+      if (!n) return choosePw();
+      await setPw(n).catch(() => {}); } // already saved at sign-up; this makes sure of it
     show();
   }
   function show() {
-    const m = data.member, who = `<p class="muted small">Logged in as <b>${esc(user.email || "")}</b> · <button type="button" class="linkish" data-logout>Log out</button></p>`;
+    const m = data.member, who = `<p class="muted small">Logged in as <b>${esc(user.email || "")}</b> · <button type="button" class="linkish" data-password>Password</button> · <button type="button" class="linkish" data-logout>Log out</button></p>`;
     if (!m) { el().innerHTML = `${head("Finish signing up so we know where to ship your orders.")}${who}<form class="form authcard" data-f="finish">${fields({}, false)}<button class="btn primary wide" type="submit">Sign up</button><p class="notice" data-msg hidden role="status"></p></form>`; return; }
     if (m.status !== "approved") {
-      el().innerHTML = `${head()}<div class="mgate">${P.icon(m.status === "pending" ? "check" : "lock", 28)}<h2 class="serif">${m.status === "pending" ? "You're signed up" : "Account paused"}</h2><p class="muted">${m.status === "pending" ? "We'll review your sign-up and email you when your account is ready. Then log in here to see the list and order." : "Your Business Partner account is paused right now."}</p><a class="btn ghost" href="contact.html">Contact us</a></div>${who}`; return; }
+      el().innerHTML = `${head()}<div class="mgate">${P.icon(m.status === "pending" ? "check" : "lock", 28)}<h2 class="serif">${m.status === "pending" ? "You're signed up" : "Account paused"}</h2><p class="muted">${m.status === "pending" ? "We'll review your sign-up and email you when your account is ready. Then log in here to see the list and order." : "Your Business Partner account is paused right now."}</p><a class="btn ghost" href="contact.html">Contact us</a></div>${pwNudge()}${who}`; return; }
     pick(); draw(); loadTests();
   }
   function pick() { // the open order, or a new one from what they'd started
@@ -150,7 +173,7 @@ ${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" 
   }
   function draw() {
     const m = data.member;
-    el().innerHTML = `${head()}<p class="muted small">Hi ${esc(m.name.split(/\s+/)[0])} · <button type="button" class="linkish" data-details>My details</button> · <button type="button" class="linkish" data-logout>Log out</button></p>
+    el().innerHTML = `${head()}<p class="muted small">Hi ${esc(m.name.split(/\s+/)[0])} · <button type="button" class="linkish" data-details>My details</button> · <button type="button" class="linkish" data-password>Password</button> · <button type="button" class="linkish" data-logout>Log out</button></p>${pwNudge()}
 ${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</h2>${data.orders.map(card).join("")}` : ""}
 <div data-tests>${testsHtml()}</div>
 <h2 class="serif" style="margin:26px 0 6px">${cur ? `Change order ${esc(cur.order_number)}` : "New order"}</h2><p class="muted small" style="white-space:pre-line">${esc(data.list_note)}</p>
@@ -203,7 +226,9 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     const f = e.target.closest("[data-f]"); if (!f) return; e.preventDefault(); if (busy) return; busy = true;
     const b = f.querySelector("[type=submit]"), t = b.textContent, msg = $("[data-msg]", f), v = read(f); b.disabled = true; b.textContent = "One moment…"; say(msg, "");
     try {
-      if (f.dataset.f === "login") { const email = v.email.toLowerCase(); await sendCode(email); local.set(WAIT, { email, t: Date.now() }); codeStep(email); }
+      if (f.password) v.password = f.password.value; // exactly as typed, spaces included
+      if (f.dataset.f === "login") await login(v.email.toLowerCase(), v.password);
+      else if (f.dataset.f === "password") { await setPw(v.password); if (f.dataset.first !== undefined) { window.__holdReload = false; show(); } else { P.closeSheet(); $("[data-pwnudge]")?.remove(); } P.toast("Password saved"); }
       else if (f.dataset.f === "signup") await signup(v);
       else if (f.dataset.f === "code") await verify(f);
       else if (f.dataset.f === "testask") { asked = (await rpc("bp_test_request", { p: v })) || []; P.closeSheet(); drawTests(); P.toast("Request sent. It'll show here once it's scheduled."); }
@@ -211,11 +236,15 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     } catch (err) { say(msg, oops(err)); }
     busy = false; if (b.isConnected) { b.disabled = false; b.textContent = t; }
   });
+  document.addEventListener("click", e => { const b = e.target.closest("[data-pw]"), i = b && document.getElementById(b.dataset.pw); if (!i) return; const on = i.type === "password"; i.type = on ? "text" : "password"; b.textContent = on ? "Hide" : "Show"; b.setAttribute("aria-label", on ? "Hide password" : "Show password"); });
   document.addEventListener("click", async e => {
     const hit = s => e.target.closest(s); if (!hit("[data-bp]")) return;
     const v = hit("[data-view]"); if (v) { local.set(WAIT, null); window.__holdReload = false; return welcome(v.dataset.view); }
     if (hit("[data-logout]")) { local.set(BAG, null); await P.client().auth.signOut(); location.reload(); return; }
     if (hit("[data-resend]")) { const f = hit("form"), msg = $("[data-msg]", f); try { await sendCode(f.dataset.email); say(msg, "New code sent. Use the newest one.", "ok"); } catch (err) { say(msg, oops(err)); } return; }
+    if (hit("[data-codelogin]") || hit("[data-forgot]")) { const f = hit("form"), msg = $("[data-msg]", f), b = hit("button"); if (busy || !f.email.reportValidity()) return; busy = b.disabled = true; say(msg, ""); try { await emailCode(f.email.value.trim().toLowerCase(), !!hit("[data-forgot]")); } catch (err) { say(msg, oops(err)); } busy = b.disabled = false; return; }
+    if (hit("[data-pwskip]")) { window.__holdReload = false; return show(); }
+    if (hit("[data-password]")) return P.sheet(`<h2 class="serif">${hasPw() ? "Change password" : "Create a password"}</h2>${pwForm()}`, { label: "Password" });
     if (hit("[data-details]")) return details();
     if (hit("[data-review]")) return review();
     if (hit("[data-testask]")) return askTest();

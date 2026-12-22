@@ -27,7 +27,7 @@
   const addDays = (date, n) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const waNum = ph => { let d = String(ph || "").replace(/\D/g, ""); if (d.length === 10) d = "1" + d; return d.length >= 11 ? d : ""; };
   const groupMsg = g => `Patriot Peptides group order for ${day(g.order_date)}${g.title ? ` (${g.title})` : ""}. Add your kits by ${when(g.cutoff_at)} Pacific. Nothing is charged until the order is placed.\n${LINK(g.id)}`;
-  const callMail = async (action, group_id) => { const { data, error } = await db().functions.invoke("ppu-group-mail", { body: { action, group_id } }); if (error || data?.ok === false) throw new Error(data?.error || error?.message || "Email failed"); return data.sent || []; };
+  const callMail = async (action, group_id, more = {}) => { const { data, error } = await db().functions.invoke("ppu-group-mail", { body: { action, group_id, ...more } }); if (error || data?.ok === false) throw new Error(data?.error || error?.message || "Email failed"); return data.sent || []; };
   const T = window.PPUTracks, tracksOf = g => T ? T.fromGroup(g) : (g?.tracking_number ? [{ c: g.tracking_carrier || "", n: g.tracking_number }] : []);
   const poTracks = po => T ? T.fromPO(po) : (po?.tracking || po?.tracking_number ? [{ c: po.carrier || po.tracking_carrier || "", n: po.tracking || po.tracking_number }] : []);
   const trackLabel = (raw, car) => T ? T.display(raw, car) : String(raw || "");
@@ -186,10 +186,16 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const cost = prods.reduce((s, x) => s + (board.costs[String(x.sku).toUpperCase()] || 0) * x.kits, 0), missing = prods.filter(x => board.costs[String(x.sku).toUpperCase()] == null);
     const past = new Date(g.cutoff_at) <= new Date(), soon = !past && new Date(g.cutoff_at) - Date.now() < 24 * 36e5;
     const first = n => String(n || "").split(/\s+/)[0] || "there";
+    // Dec 22 2026 (Jeff): each partner keeps their part with the group or has the supplier drop ship it; the supplier's quote goes in here (before or after placing, until they pay)
+    const shipBit = r => { if (!r.n || !r.m || g.status === "cancelled") return "";
+      if (r.m.ship_mode !== "drop_ship") return `<small>${r.m.hand_deliver ? "Group shipping · hand delivery" : "Group shipping"}</small>`;
+      const fee = r.m.drop_ship_fee, paid = r.o && String(r.o.payment_status).toLowerCase() !== "pending";
+      if (paid) return `<small><b>Drop ship</b> · supplier quote ${fee == null ? "never entered" : money(fee)}</small>`;
+      return `<form data-gdrop="${esc(r.p.id)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 0"><label for="gd-${esc(r.p.id)}" style="font-size:13px"><b>Drop ship</b>, supplier quote $</label><input id="gd-${esc(r.p.id)}" name="fee" type="number" min="0" max="5000" step="0.01" inputmode="decimal" placeholder="Pending" value="${fee == null ? "" : Number(fee).toFixed(2)}" style="width:100px;min-height:40px;font-size:16px"><button class="btn ${fee == null ? "primary" : "ghost"} sm">Save</button></form>`; };
     const partnerRow = r => { const wa = waNum(r.p.phone), msg = r.n ? `Hi ${first(r.p.name)}, you're in on the ${day(g.order_date)} group order with ${kits(r.n)}. You can change them until ${when(g.cutoff_at)} Pacific: ${LINK(g.id)}` : `Hi ${first(r.p.name)}, I'm placing a group order for ${day(g.order_date)}. Add your kits by ${when(g.cutoff_at)} Pacific: ${LINK(g.id)}`;
       const lkTxt = r.lk.length ? `Linked order${r.lk.length === 1 ? "" : "s"} ${r.lk.map(o => esc(o.order_number || "")).join(", ")}` : "";
       const detail = !r.n && r.lk.length ? lkTxt : r.n ? [lkTxt, `${r.ls.every(l => packOf(l.pr) > 1) ? kits(r.n) : `${r.n} items`}`, r.m?.payment_method ? `pays by ${esc(r.m.payment_method)}` : "", r.m?.saved_at ? `saved ${esc(when(r.m.saved_at))}` : ""].filter(Boolean).join(" · ") : (r.p.user_id ? "Not in yet" : "Not in yet · hasn't signed in to the portal");
-      return `<div class="gbrow"><span class="gbav t${r.p.tier}">${esc(initials(r.p.name || r.p.email))}</span><span class="gbmain"><b>${esc(r.p.name || r.p.email)}</b> <span class="gbtier">Tier ${r.p.tier}</span><small>${detail}</small>${r.o ? `<small>Order <b>${esc(r.o.order_number)}</b> ${paidTxt(r.o)}</small>` : ""}${r.m?.notes ? `<small class="gbq">“${esc(r.m.notes)}”</small>` : ""}${r.n && open ? minNote(r) : ""}</span><span class="gbend">${r.n ? `<b>${money(r.sub)}</b>` : ""}${open && wa ? `<a class="gbwa" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(r.p.name || "")}">${IC.wa}</a>` : ""}</span></div>`; };
+      return `<div class="gbrow"><span class="gbav t${r.p.tier}">${esc(initials(r.p.name || r.p.email))}</span><span class="gbmain"><b>${esc(r.p.name || r.p.email)}</b> <span class="gbtier">Tier ${r.p.tier}</span><small>${detail}</small>${r.o ? `<small>Order <b>${esc(r.o.order_number)}</b> ${paidTxt(r.o)}</small>` : ""}${shipBit(r)}${r.m?.notes ? `<small class="gbq">“${esc(r.m.notes)}”</small>` : ""}${r.n && open ? minNote(r) : ""}</span><span class="gbend">${r.n ? `<b>${money(r.sub)}</b>` : ""}${open && wa ? `<a class="gbwa" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(r.p.name || "")}">${IC.wa}</a>` : ""}</span></div>`; };
     host.innerHTML = `<div class="gb">
 <div class="gbtop"><button class="gback" type="button" data-glist>‹ Group orders</button>${open ? `<button class="gtext" type="button" data-gedit>Edit</button>` : ""}</div>
 <header class="gbhead"><span class="gbdate">${esc(day(g.order_date))}</span><h2 class="serif">${esc(g.title || "Group order")}</h2>${statusChip(g)}</header>
@@ -359,7 +365,9 @@ ${storeTaken.error ? `<p class="muted small">Store POs can be linked after serve
     if (b("[data-gsubmit]")) return busy(b("[data-gsubmit]"), async () => {
       const n = byPartner().filter(r => r.n).length, nl = (board.linked || []).length;
       const ride = nl ? `\n\n${nl} linked order${nl === 1 ? " rides" : "s ride"} along as ${nl === 1 ? "it is" : "they are"}: nothing new is charged for ${nl === 1 ? "it" : "them"}.` : "";
-      if (!confirm(`Place the group order now?\n\n${n ? `${n} new partner order${n === 1 ? "" : "s"} will be created, awaiting payment, and each partner gets an email with their total and how to pay.` : "No new partner orders are created."}${ride} Partners can't change their kits after this.`)) return;
+      const noQuote = byPartner().filter(r => r.n && r.m?.ship_mode === "drop_ship" && r.m.drop_ship_fee == null).map(r => r.p.name || r.p.email);
+      const wait = noQuote.length ? `\n\nNo drop-ship quote yet for ${noQuote.join(", ")}. They won't be asked to pay until you enter it.` : "";
+      if (!confirm(`Place the group order now?\n\n${n ? `${n} new partner order${n === 1 ? "" : "s"} will be created, awaiting payment, and each partner gets an email with their total and how to pay.` : "No new partner orders are created."}${ride}${wait}\n\nPartners can't change their kits after this.`)) return;
       const { data, error } = await db().rpc("ppu_group_submit", { p_group: g.id }); if (error) throw error;
       let sent = 0; try { sent = (await callMail("placed", g.id)).filter(x => x.ok).length; } catch (er) { P.toast(`Placed, but the payment emails didn't go: ${er.message}. Use "Resend payment emails".`); }
       let po = null; try { po = await savePO(g); } catch (er) { P.toast(`Placed, but the group buy PO didn't save: ${er.message}. Use "Save the group buy PO".`); }
@@ -373,7 +381,22 @@ ${storeTaken.error ? `<p class="muted small">Store POs can be linked after serve
     if (error) return P.toast(error.message); board.g.supplier_vendor_id = vid; await loadCosts(vid); drawBoard();
   }
   // Dec 15 2026: supplier tracking for the whole block, shown to partners on their group order (and copied to the group buy PO)
+  async function saveDrop(f) {
+    const pid = f.dataset.gdrop, v = f.fee.value.trim(), fee = v === "" ? null : Math.round(Number(v) * 100) / 100, r = byPartner().find(x => x.p.id === pid), g = board.g, btn = $("button", f);
+    if (fee != null && !(fee >= 0 && fee <= 5000)) return P.toast("Enter a shipping amount from $0 to $5,000.");
+    const who = r?.p.name || r?.p.email || "this partner"; btn.disabled = true;
+    try {
+      const { error } = await db().rpc("ppu_group_set_drop_ship_fee", { p_group: g.id, p_partner: pid, p_fee: fee }); if (error) throw error;
+      if (r?.m) r.m.drop_ship_fee = fee;
+      let msg = fee == null ? `${who}: quote cleared` : `${who}: drop ship ${money(fee)} saved`;
+      if (r?.o && fee != null && confirm(`Saved. Email ${who} their new total and how to pay?`)) {
+        try { const s = await callMail("placed", g.id, { partner_id: pid }); msg += s.some(x => x.ok) ? " and emailed" : ", but the email didn't go"; } catch (er) { msg += `, but the email didn't go: ${er.message}`; }
+      }
+      P.toast(msg); openBoard(g.id);
+    } catch (err) { P.toast(err.message || "Couldn't save the quote."); btn.disabled = false; }
+  }
   async function onSubmit(e) {
+    const d = e.target.closest("[data-gdrop]"); if (d && board) { e.preventDefault(); return saveDrop(d); }
     const f = e.target.closest("[data-gtrack]"); if (!f || !board) return; e.preventDefault();
     const list = T ? T.read(f) : [{ c: f.c?.value || "", n: (f.n?.value || "").trim().replace(/\s+/g, "") }].filter(x => x.n);
     if (list.some(x => !(T ? T.valid(x.n) : /^[A-Za-z0-9-]{6,40}$/.test(x.n)))) return P.toast("That tracking number doesn't look right.");

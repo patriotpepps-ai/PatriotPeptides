@@ -3,6 +3,7 @@ Allow: /
 Disallow: /admin.html
 Disallow: /owner.html
 Disallow: /labels.html
+Disallow: /print-labels.html
 Disallow: /partner-pephouse.html
 Disallow: /partner/
 Disallow: /vendor.html

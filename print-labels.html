@@ -8,7 +8,7 @@
 <link rel="icon" href="favicon.ico" sizes="any">
 <title>Print case labels | Patriot Peptides USA</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#eef0ff;font:16px/1.4 -apple-system,system-ui,Arial,sans-serif;padding:env(safe-area-inset-top,0) 0 calc(120px + env(safe-area-inset-bottom,0))}
+*{box-sizing:border-box}#back{display:inline-block;padding:10px 14px;margin:0 0 10px;border:1px solid #46508c;border-radius:8px;color:#eef0ff;text-decoration:none;font-weight:700}#prn{border-top:1px solid #2d3160;padding:12px 0;margin:0}#prn button{background:none;border:0;color:inherit;font:inherit;text-decoration:underline;padding:6px}body{margin:0;background:#0b1020;color:#eef0ff;font:16px/1.4 -apple-system,system-ui,Arial,sans-serif;padding:env(safe-area-inset-top,0) 0 calc(120px + env(safe-area-inset-bottom,0))}
 main{max-width:520px;margin:0 auto;padding:16px}h1{font-size:1.4rem;margin:4px 0 12px}
 #adj input[type=number]{width:100%;font:inherit;padding:10px 8px;border-radius:6px;border:1px solid #46508c;background:#11142e;color:inherit}
 .bar{position:fixed;inset:auto 0 0;background:#11142e;border-top:1px solid #2d3160;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0))}.bar>*{max-width:488px;margin:0 auto;display:block;width:100%}
@@ -17,24 +17,26 @@ details{border-top:1px solid #2d3160;padding:12px 0}summary{cursor:pointer}.adj{
 </style>
 </head>
 <body>
-<main><h1>Case labels</h1><p style="margin:0 0 10px;color:#a6abcf">Tap a label to change what it says.</p><div id="list"></div>
-<details id="adj"><summary>Print is off-center or upside down?</summary><div class="adj"><label>Move right (mm)<input type="number" id="x" step="0.5" min="-10" max="10" value="0"></label><label>Move down (mm)<input type="number" id="y" step="0.5" min="-10" max="10" value="0"></label></div><label><input type="checkbox" id="flip"> Turn it upside down</label></details></main>
+<main><a id="back" href="owner.html#lots">&larr; Back to labels</a><h1>Case labels</h1><p style="margin:0 0 10px;color:#a6abcf">Tap a label to change what it says.</p><div id="list"></div>
+<details id="adj"><summary>Print is off-center or upside down?</summary><div class="adj"><label>Move right (mm)<input type="number" id="x" step="0.5" min="-10" max="10" value="0"></label><label>Move down (mm)<input type="number" id="y" step="0.5" min="-10" max="10" value="0"></label></div><label><input type="checkbox" id="flip"> Turn it upside down</label></details><p id="prn" hidden>Printer: <b></b> <button type="button">Use a different one</button></p></main>
 <div class="bar"><p id="st" role="status"></p><label id="allw" hidden style="text-align:center;margin-bottom:10px"><input type="checkbox" id="all"> Show every Bluetooth device</label><button type="button" id="go">Print</button></div>
-<script src="js/ppu-case-label.js?v=3"></script>
+<script src="js/ppu-case-label.js?v=4"></script>
 <script>
 (async () => {
+  document.getElementById("back").onclick = e => { if (/\/owner\.html/.test(document.referrer) && history.length > 1) { e.preventDefault(); history.back(); } };
   const L = window.PPUCaseLabel, $ = id => document.getElementById(id), list = L.read(new URLSearchParams(location.search).get("l") || "");
   const say = (t, err) => { $("st").textContent = t; $("st").className = err ? "err" : ""; };
   if (!list.length) { $("go").hidden = true; $("adj").hidden = true; $("list").textContent = "Open Lots & labels in the owner app and tap Print. Your labels show up here."; return; }
-  const KEY = "ppu_label_adjust"; let a = {}; try { a = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+  const a = L.adjust(), prn = () => { const s = L.saved(); $("prn").hidden = !s; if (s) $("prn").querySelector("b").textContent = s.name || "saved"; }; prn();
+  $("prn").querySelector("button").onclick = () => { L.forget(); prn(); say("Tap Print to pick a printer."); };
   $("x").value = a.x || 0; $("y").value = a.y || 0; $("flip").checked = !!a.flip;
   const adj = () => ({ x: +$("x").value || 0, y: +$("y").value || 0, flip: $("flip").checked });
-  $("adj").onchange = () => { try { localStorage.setItem(KEY, JSON.stringify(adj())); } catch {} };
+  $("adj").onchange = () => L.adjust(adj());
   await L.fonts();
   let ble = !!navigator.bluetooth, busy = false, total = 0; const btn = () => { $("go").textContent = `Print ${total} label${total === 1 ? "" : "s"}`; $("go").disabled = !total || busy || !ble; };
   const picked = L.rows($("list"), list, n => { total = n; btn(); });
   if (!navigator.bluetooth) { say("This browser can't reach the printer. Open this page in Bluefy.", true); return; }
-  $("go").onclick = async () => { busy = true; btn(); try { await L.print(picked(), { ...adj(), all: $("all").checked }, say); $("allw").hidden = true; } catch (e) { $("allw").hidden = false; e?.name === "NotFoundError" ? say("No printer picked. Close the label app, turn the printer off and on, then tap Print.") : say(e?.message || "Couldn't print. Try again.", true); } busy = false; btn(); };
+  $("go").onclick = async () => { busy = true; btn(); try { await L.print(picked(), { ...adj(), all: $("all").checked }, say); $("allw").hidden = true; $("all").checked = false; } catch (e) { $("allw").hidden = false; e?.name === "NotFoundError" ? say("No printer picked. Close the label app, turn the printer off and on, then tap Print.") : say(e?.message || "Couldn't print. Try again.", true); } busy = false; btn(); prn(); };
 })();
 </script>
 </body>

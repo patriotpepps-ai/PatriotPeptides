@@ -27,9 +27,19 @@
     const w = P.sheet(`<div class="osheet"><h2 class="serif">Print from your iPhone</h2><p class="small">Bluefy is a free app that lets this site talk to your label printer. You only install it once.</p><div class="obar"><a class="btn ghost wide" href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">1. Get Bluefy</a><button class="btn primary wide" type="button" data-lgo>2. Print</button></div></div>`, "Print from your iPhone");
     w.querySelector("[data-lgo]").onclick = () => openBluefy(url, () => P.toast("Bluefy didn't open. Install it, then tap Print."));
   }
+  // owner app open in Bluefy: print right from this sheet, no second page
+  async function printHere(list, btn) {
+    const L = window.PPUCaseLabel, box = btn.closest(".osheet"); let st = box.querySelector("[data-lst]");
+    if (!st) { btn.insertAdjacentHTML("beforebegin", `<p class="status" data-lst role="status"></p><label class="small" data-lall hidden><input type="checkbox"> Show every Bluetooth device</label>`); st = box.querySelector("[data-lst]"); }
+    const all = box.querySelector("[data-lall]"), old = btn.textContent; btn.disabled = true;
+    try { await L.print(list, { ...L.adjust(), all: all.firstElementChild.checked }, t => { st.textContent = t; }); all.hidden = true; all.firstElementChild.checked = false; }
+    catch (e) { all.hidden = false; st.textContent = e?.name === "NotFoundError" ? "No printer picked. Close the label app, turn the printer off and on, then tap Print." : e?.message || "Couldn't print. Try again."; }
+    btn.disabled = false; btn.textContent = old;
+  }
   async function printLabels(list, btn) { // list = [[lot, copies], …]
     const L = window.PPUCaseLabel; if (!list.length) return P.toast("Pick at least one label."); if (!L) return P.toast("The label tool didn't load. Reload and try again.");
-    if (isPhone()) { const url = L.link(list); if (navigator.bluetooth) location.href = url; else if (bluefyOk()) openBluefy(url, () => setupSheet(url)); else setupSheet(url); return; }
+    if (navigator.bluetooth && isPhone()) return printHere(list, btn);
+    if (isPhone()) { const url = L.link(list); if (bluefyOk()) openBluefy(url, () => setupSheet(url)); else setupSheet(url); return; }
     const old = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = "Making labels…"; }
     try {
       await L.fonts(); const pages = [];

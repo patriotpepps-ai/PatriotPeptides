@@ -2,7 +2,7 @@
    Shared by Lots & labels (js/ppu-owner-lots.js) and print-labels.html, which prints straight to the Bluetooth label printer
    (Omezizy D450BT) with TSPL commands, so every job carries its own label size. iPhone Safari has no Bluetooth for websites:
    Lots opens print-labels.html in the free Bluefy browser. The labels travel in the link (?l=), so that page needs no sign-in.
-   window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows } */
+   window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows, adjust, saved, forget } */
 (() => {
   const W = 2.2, H = 1.2, DW = 448, DH = 244; // inches; dots at 203 dpi (width a multiple of 8)
   let fontsP = null;
@@ -44,31 +44,52 @@
   const BEST = /^(0000)?(ff02|2af1)|^49535343-8841/i;
   // Quin / Phomemo printers usually show up under their serial number (Jeff's D450BT starts Q356E)
   const NAMES = ["Q", "D450", "PM-", "PM2", "Phomemo", "Label"].map(namePrefix => ({ namePrefix }));
-  let dev = null, ch = null;
+  // The printer picked once is remembered on this device. Bluefy hands it back without the list when "Allow future connections" is on;
+  // where a browser can't, the list is cut down to that one printer.
+  const PKEY = "ppu_label_printer", AKEY = "ppu_label_adjust";
+  const get = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } }, put = (k, v) => { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch {} };
+  const saved = () => get(PKEY), forget = () => { drop(); dev = null; put(PKEY, null); };
+  const adjust = v => { if (v) put(AKEY, v); return get(AKEY) || {}; };
+  let dev = null, ch = null, busy = false, stale = false; // stale = the remembered printer didn't answer, so show the list next time
+  const drop = () => { ch = null; try { dev?.gatt?.disconnect(); } catch {} };
+  // let go of the printer when this page isn't in front: it only talks to one page or app at a time
+  document.addEventListener("visibilitychange", () => { if (document.hidden && !busy) drop(); });
+  window.addEventListener("pagehide", drop);
+  const inTime = (p, ms, msg) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(msg)), ms); })]).finally(() => clearTimeout(t)); };
+  async function open() {
+    const gatt = await dev.gatt.connect(), found = [];
+    for (const s of await gatt.getPrimaryServices()) for (const c of await s.getCharacteristics().catch(() => [])) if (c.properties.write || c.properties.writeWithoutResponse) found.push(c);
+    ch = found.find(c => BEST.test(c.uuid)) || found[0] || null;
+    if (!ch) { const e = new Error("That device isn't a label printer this page can use. Tap Print and pick the printer."); e.wrong = true; throw e; }
+  }
   async function connect(say, all) {
     if (dev?.gatt?.connected && ch) return;
-    ch = null;
-    if (!dev) { say("Pick your printer: the name starting with Q356, or D450BT."); dev = await navigator.bluetooth.requestDevice({ ...(all ? { acceptAllDevices: true } : { filters: NAMES }), optionalServices: SERVICES }); }
-    say("Connecting…");
-    try {
-      const late = wait(15000).then(() => { throw new Error("The printer didn't answer. Turn it off and on, close the label app, and try again."); });
-      await Promise.race([late, (async () => {
-        const gatt = await dev.gatt.connect(), found = [];
-        for (const s of await gatt.getPrimaryServices()) for (const c of await s.getCharacteristics().catch(() => [])) if (c.properties.write || c.properties.writeWithoutResponse) found.push(c);
-        ch = found.find(c => BEST.test(c.uuid)) || found[0];
-      })()]); late.catch(() => {});
-      if (!ch) throw new Error("That device isn't a label printer this page can use. Tap Print and pick the printer.");
-    } catch (e) { try { dev.gatt.disconnect(); } catch {} dev = null; ch = null; throw e; }
+    ch = null; const mem = saved();
+    if (!dev && mem && !stale && !all && navigator.bluetooth.getDevices) {
+      const known = await inTime(navigator.bluetooth.getDevices(), 3000, "").catch(() => []);
+      dev = (known || []).find(d => d.id === mem.id) || (known || []).find(d => mem.name && d.name === mem.name) || null;
+    }
+    if (!dev) {
+      const one = mem?.name && !stale && !all; say(one ? `Tap ${mem.name}.` : "Pick your printer: the name starting with Q356, or D450BT.");
+      dev = await navigator.bluetooth.requestDevice({ ...(all ? { acceptAllDevices: true } : { filters: one ? [{ name: mem.name }] : NAMES }), optionalServices: SERVICES });
+    }
+    say("Connecting to your printer…");
+    try { await inTime(open(), 12000, "The printer didn't answer. Check that it's on and the label app is closed, then tap Print."); }
+    catch (e) { drop(); dev = null; stale = true; if (e.wrong) put(PKEY, null); throw e; }
+    stale = false; put(PKEY, { id: dev.id, name: dev.name || "" });
   }
   async function send(bytes) {
     const ack = ch.properties.write, put = b => ack ? (ch.writeValueWithResponse ? ch.writeValueWithResponse(b) : ch.writeValue(b)) : (ch.writeValueWithoutResponse ? ch.writeValueWithoutResponse(b) : ch.writeValue(b));
     for (let i = 0; i < bytes.length; i += 180) { await put(bytes.slice(i, i + 180)); if (!ack) await wait(18); }
   }
   async function print(list, opt, say) {
+    if (busy) return; busy = true; try { await job(list, opt, say); } finally { busy = false; if (document.hidden) drop(); }
+  }
+  async function job(list, opt, say) {
     await fonts(); await connect(say, opt?.all);
     const total = list.reduce((s, x) => s + x[1], 0); let done = 0;
     try { for (const [l, n] of list) { say(`Printing ${done + 1} of ${total}…`); await send(tspl(l, n, opt)); done += n; await wait(400 + n * 400); } }
-    catch (e) { try { dev.gatt.disconnect(); } catch {} dev = null; ch = null; const er = new Error(`The printer stopped at ${l10(list, done)}. Check it, then print again.`); er.cause = e; throw er; }
+    catch (e) { drop(); const er = new Error(`The printer stopped at ${l10(list, done)}. Check it, then print again.`); er.cause = e; throw er; }
     say(`Sent ${total} label${total === 1 ? "" : "s"} to the printer.`);
   }
   const l10 = (list, done) => { let n = 0; for (const [l, c] of list) { if (done < n + c) return `${l.product_name} ${l.strength} (${l.lot_number})`; n += c; } return "the last label"; };
@@ -95,5 +116,5 @@
     }
     count(); return picked;
   }
-  window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows };
+  window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows, adjust, saved, forget };
 })();

@@ -2,7 +2,7 @@
    Shared by Lots & labels (js/ppu-owner-lots.js) and print-labels.html, which prints straight to the Bluetooth label printer
    (Omezizy D450BT) with TSPL commands, so every job carries its own label size. iPhone Safari has no Bluetooth for websites:
    Lots opens print-labels.html in the free Bluefy browser. The labels travel in the link (?l=), so that page needs no sign-in.
-   window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print } */
+   window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows } */
 (() => {
   const W = 2.2, H = 1.2, DW = 448, DH = 244; // inches; dots at 203 dpi (width a multiple of 8)
   let fontsP = null;
@@ -70,5 +70,28 @@
     say(`Sent ${total} label${total === 1 ? "" : "s"} to the printer.`);
   }
   const l10 = (list, done) => { let n = 0; for (const [l, c] of list) { if (done < n + c) return `${l.product_name} ${l.strength} (${l.lot_number})`; n += c; } return "the last label"; };
-  window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print };
+  /* the list both screens show: each label's picture (tap it to edit the words), and how many. Edits are for this print only: the lot's
+     record stays as it is. rows(box, [[lot, copies], …], total => …) returns a function giving what's picked, with the edits. */
+  function rows(box, list, onCount) {
+    const items = list.map(([l, n]) => ({ l: { product_name: l.product_name || "", strength: l.strength || "", lot_number: l.lot_number || "" }, n, qty: l.qty }));
+    const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+    const picked = () => items.filter(x => x.n > 0).map(x => [x.l, x.n]), count = () => onCount(items.reduce((s, x) => s + x.n, 0));
+    box.textContent = ""; box.append(el("style", "", `.clrow{border-top:1px solid #2d3160;padding:10px 0}.cltop{display:grid;grid-template-columns:minmax(0,1fr) 132px;gap:12px;align-items:center}.clpic{display:block;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;width:100%;min-height:0;letter-spacing:0;text-transform:none}.clpic canvas{display:block;width:100%;max-width:210px;height:auto;border-radius:4px;border:1px solid #46508c}.clpic span{display:block;margin-top:5px;font-size:13px;text-decoration:underline}.clq{display:flex;gap:4px;align-items:center}.clq button{width:40px;min-height:44px;flex:none;padding:0;border:1px solid #46508c;border-radius:6px;background:none;color:inherit;font:700 18px/1 inherit}.clq input{min-width:0;width:100%;min-height:44px;text-align:center;padding:0;border:1px solid #46508c;border-radius:6px;background:#11142e;color:#eef0ff;font:inherit;font-size:16px}.cled{display:grid;gap:8px;margin-top:10px}.cled[hidden]{display:none}.cled label{display:block;font-size:13px}.cled input{display:block;width:100%;min-height:44px;margin-top:3px;padding:8px 10px;border:1px solid #46508c;border-radius:6px;background:#11142e;color:#eef0ff;font:inherit;font-size:16px}.cled small{opacity:.75}`));
+    for (const x of items) {
+      const row = el("div", "clrow"), top = el("div", "cltop"), pic = el("button", "clpic"), tap = el("span", "", "Edit label"), q = el("div", "clq"), form = el("div", "cled"), num = el("input");
+      pic.type = "button"; form.hidden = true;
+      const paint = () => { pic.querySelector("canvas")?.remove(); pic.prepend(draw(x.l, 660, 360)); const name = `${x.l.product_name} ${x.l.strength}`.trim(); pic.setAttribute("aria-label", `Edit label: ${name}, ${x.l.lot_number}`); num.setAttribute("aria-label", `Labels for ${name}, ${x.l.lot_number}`); };
+      pic.onclick = () => { form.hidden = !form.hidden; tap.textContent = form.hidden ? "Edit label" : "Done editing"; if (!form.hidden) form.querySelector("input").focus(); };
+      for (const [k, t] of [["product_name", "Product name"], ["strength", "Strength"], ["lot_number", "Lot number"]]) { const lb = el("label", "", t), i = el("input"); i.type = "text"; i.maxLength = 40; i.autocomplete = "off"; i.spellcheck = false; i.value = x.l[k]; i.dataset.k = k; i.oninput = () => { x.l[k] = i.value.trim(); paint(); }; i.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); pic.click(); } }; lb.append(i); form.append(lb); }
+      form.append(el("small", "", "Changes this print only."));
+      const set = v => { x.n = Math.max(0, Math.min(99, parseInt(v, 10) || 0)); count(); };
+      num.type = "text"; num.maxLength = 2; num.inputMode = "numeric"; num.autocomplete = "off"; num.style.cssText = "padding:0;text-align:center"; num.onfocus = () => num.select(); num.value = x.n; num.oninput = () => set(num.value);
+      const step = (t, d, a) => { const b = el("button", "", t); b.type = "button"; b.setAttribute("aria-label", a); b.onclick = () => { set(x.n + d); num.value = x.n; }; return b; };
+      q.append(step("−", -1, "One fewer"), num, step("+", 1, "One more")); pic.append(tap);
+      const right = el("div"); right.append(q); if (x.qty != null) { const s = el("small", "", `${x.qty} vials received`); s.style.cssText = "display:block;text-align:center;margin-top:5px;opacity:.75"; right.append(s); }
+      paint(); top.append(pic, right); row.append(top, form); box.append(row);
+    }
+    count(); return picked;
+  }
+  window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows };
 })();

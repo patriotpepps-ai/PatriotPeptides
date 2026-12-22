@@ -40,18 +40,14 @@
     } catch (e) { P.toast(e?.message || "Couldn't make the labels."); }
     finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
   }
-  // every label from one receive, newest first
-  function printAll(from) { // from = one PO's lots when opened from the PO itself
-    const act = from || rows.filter(l => l.status === "active"), key = l => l.po_number || "No PO", pos = [...new Set(act.map(key))];
-    if (!pos.length) return P.toast("No active lots to print.");
-    let po = pos[0];
-    const w = P.sheet(`<div class="osheet"><style>.lblq{display:flex;gap:4px;align-items:center}.lblq .btn{min-width:40px;width:auto;padding:8px 0;flex:none}.lblq input{min-width:0;width:100%;text-align:center}</style><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(po)}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option>${esc(p)}</option>`).join("")}</select></label>`}<p class="muted small">How many of each label. Put 0 to skip one.</p><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
-    const list = () => act.filter(l => key(l) === po), box = w.querySelector("[data-lpl]"), go = w.querySelector("[data-lpgo]");
-    const picked = () => list().map(l => [l, Math.max(0, Math.min(99, parseInt(box.querySelector(`[data-ln="${l.id}"]`)?.value, 10) || 0))]).filter(x => x[1]);
-    const count = () => { const n = picked().reduce((s, x) => s + x[1], 0); go.textContent = `Print ${n} label${n === 1 ? "" : "s"}`; };
-    const fill = () => { box.innerHTML = list().map(l => `<div class="lotcode"><span>${esc(l.product_name)} ${esc(l.strength || "")}<br><small class="muted">${esc(l.lot_number)}${l.qty != null ? ` · ${esc(l.qty)} vials` : ""}</small></span><span class="lblq"><button class="btn ghost sm" type="button" data-lstep="-1" aria-label="One fewer">−</button><input type="number" min="0" max="99" inputmode="numeric" value="1" data-ln="${esc(l.id)}" aria-label="Labels for ${esc(l.lot_number)}"><button class="btn ghost sm" type="button" data-lstep="1" aria-label="One more">+</button></span></div>`).join(""); count(); };
-    const pick = w.querySelector("[data-lpo]"); if (pick) pick.onchange = e => { po = e.target.value; fill(); }; box.oninput = count;
-    box.onclick = e => { const b = e.target.closest("[data-lstep]"); if (!b) return; const i = b.parentNode.querySelector("input"); i.value = Math.max(0, Math.min(99, (parseInt(i.value, 10) || 0) + +b.dataset.lstep)); count(); }; go.onclick = () => printLabels(picked(), go); fill();
+  // pick how many of each, tap a label to edit it. from = these lots only (one PO, one lot); none = choose the PO here
+  async function printAll(from) {
+    const L = window.PPUCaseLabel, act = from || rows.filter(l => l.status === "active"), key = l => l.po_number || "No PO", pos = [...new Set(act.map(key))];
+    if (!pos.length) return P.toast("No active lots to print."); if (!L) return P.toast("The label tool didn't load. Reload and try again.");
+    await L.fonts(); let po = pos[0], picked = null;
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(po)}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option>${esc(p)}</option>`).join("")}</select></label>`}<p class="muted small">Set how many of each. Tap a label to change what it says.</p><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
+    const go = w.querySelector("[data-lpgo]"), fill = () => { picked = L.rows(w.querySelector("[data-lpl]"), act.filter(l => from || key(l) === po).map(l => [l, 1]), n => { go.textContent = `Print ${n} label${n === 1 ? "" : "s"}`; go.disabled = !n; }); };
+    const pick = w.querySelector("[data-lpo]"); if (pick) pick.onchange = e => { po = e.target.value; fill(); }; go.onclick = () => printLabels(picked(), go); fill();
   }
 
   // "Print case labels" on a purchase order
@@ -199,7 +195,7 @@ ${codes.length ? codes.map(c => `<div class="lotcode"><span>${esc(rows.find(l =>
       el.addEventListener("click", async e => {
         const vw = e.target.closest("[data-lview]"); if (vw) { view = vw.dataset.lview; draw(); return; }
         const ed = e.target.closest("[data-ledit]"); if (ed) { const l = rows.find(x => x.id === ed.dataset.ledit); if (l) edit(l); return; }
-        const pr = e.target.closest("[data-lprint]"); if (pr) { const l = rows.find(x => x.id === pr.dataset.lprint); if (l) printLabels([[l, 1]], pr); return; }
+        const pr = e.target.closest("[data-lprint]"); if (pr) { const l = rows.find(x => x.id === pr.dataset.lprint); if (l) printAll([l]); return; }
         if (e.target.closest("[data-lpall]")) return printAll();
         const cp = e.target.closest("[data-lcopy]"); if (cp) { try { await navigator.clipboard.writeText(cp.dataset.lcopy); P.toast("Lot # copied"); } catch { P.toast(cp.dataset.lcopy); } return; }
         if (e.target.closest("[data-ladd]")) return add();
@@ -242,8 +238,8 @@ ${lots.map(l => `<div class="lotnew"><div><b class="lotno">${esc(l.lot_number)}<
 <div class="obar"><button class="btn primary wide" type="button" data-nall>Print all ${lots.length} label${lots.length === 1 ? "" : "s"}</button><button class="btn primary wide">Save batch numbers</button><button class="btn ghost wide" type="button" data-nskip>Later</button></div></form>`, "New lots");
     const save = async () => { for (const i of w.querySelectorAll("[data-nb]")) { const v = i.value.trim(); if (v) await db().from("ppu_lots").update({ vendor_batch: v, updated_at: new Date().toISOString() }).eq("id", i.dataset.nb); } };
     w.querySelector("[data-nskip]").onclick = () => P.closeSheet();
-    w.querySelectorAll("[data-nlbl]").forEach(b => b.onclick = () => printLabels([[lots.find(l => l.id === b.dataset.nlbl), 1]], b));
-    w.querySelector("[data-nall]").onclick = e => printLabels(lots.map(l => [l, 1]), e.currentTarget);
+    w.querySelectorAll("[data-nlbl]").forEach(b => b.onclick = () => { save(); printAll([lots.find(l => l.id === b.dataset.nlbl)]); }); // save() keeps any batch numbers typed so far
+    w.querySelector("[data-nall]").onclick = () => { save(); printAll(lots); };
     w.querySelector("[data-lnew]").addEventListener("submit", async e => { e.preventDefault(); await save(); P.closeSheet(); P.toast("Batch numbers saved"); });
   }
   window.PPULotsOwner = { pane, afterReceive };

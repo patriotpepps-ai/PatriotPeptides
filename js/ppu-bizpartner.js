@@ -8,7 +8,7 @@
   const WAIT = "ppu-bp-signup", BAG = "ppu-bp-order", PAGE = "business-partners.html";
   const el = () => $("[data-bp]");
   const PILL = { open: ["Open", "pend"], placed: ["Placed · locked", "ok"], shipped: ["Shipped", "ship"], cancelled: ["Cancelled", "bad"] };
-  let tests = []; // lab tests they can join (bp_tests): what's tested and the dates only, never cost or names
+  let tests = null, asked = []; // asked = the tests they requested that aren't scheduled yet. tests = lab tests they can join (bp_tests): what's tested and the dates only, never cost or names
   let page = { page_title: "Business Partners", page_intro: "" }, user = null, data = null;
   let cur = null, qty = {}, notes = "", dirty = false, q = "", busy = false, openId = null; // cur = the open order being changed (null = a new one)
   const rpc = async (fn, args) => { const { data: d, error } = await P.client().rpc(fn, args); if (error) throw error; return d; };
@@ -132,12 +132,16 @@ ${payHtml(o)}
   const shortDay = d => new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const joinBy = t => new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   function testsHtml() {
-    if (!tests.length) return "";
-    return `<section class="vtests"><h2 class="serif" style="margin:22px 0 6px">Join a test</h2><p class="muted small">When you join a test, you'll receive a payment link for it once the test is initiated. The payment link is also where you'll submit your information for the COA.</p>${tests.map(t => `<div class="vtest${t.joined ? " in" : ""}" data-test="${esc(t.id)}"><div><b>${esc(t.title)}</b>${t.tests ? `<small>${esc(t.tests)}</small>` : ""}<small>${esc([`Week of ${shortDay(t.test_week)}`, t.open && t.join_by ? `join by ${joinBy(t.join_by)}` : ""].filter(Boolean).join(" · "))}</small>${/^https:\/\//i.test(t.results_url || "") ? `<a class="btn ghost sm" style="margin-top:6px" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
-${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" data-testjoin="0">You're in · Leave</button>` : t.joined ? `<span class="gchip ok">You're in</span>` : t.full ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-testjoin="1">Join</button>`}</div>`).join("")}</section>`;
+    if (!tests) return "";
+    return `<section class="vtests"><h2 class="serif" style="margin:22px 0 6px">Join a test</h2><p class="muted small">When you join a test, you'll receive a payment link for it once the test is initiated. The payment link is also where you'll submit your information for the COA.</p>${tests.length ? "" : `<p class="muted small">No tests are open to join right now.</p>`}${tests.map(t => `<div class="vtest${t.joined ? " in" : ""}" data-test="${esc(t.id)}"><div><b>${esc(t.title)}</b>${t.tests ? `<small>${esc(t.tests)}</small>` : ""}<small>${esc([`Week of ${shortDay(t.test_week)}`, t.open && t.join_by ? `join by ${joinBy(t.join_by)}` : ""].filter(Boolean).join(" · "))}</small>${/^https:\/\//i.test(t.results_url || "") ? `<a class="btn ghost sm" style="margin-top:6px" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
+${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" data-testjoin="0">You're in · Leave</button>` : t.joined ? `<span class="gchip ok">You're in</span>` : t.full ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-testjoin="1">Join</button>`}</div>`).join("")}
+<p class="muted small" style="margin:14px 0 8px">Want something tested that isn't listed? Send a request and we'll schedule it.${asked.length ? ` <b>Waiting to be scheduled:</b> ${esc(asked.map(r => [r.product, r.strength].filter(Boolean).join(" ")).join(", "))}` : ""}</p><button class="btn ghost sm" type="button" data-testask>Request a test</button></section>`;
   }
   const drawTests = () => { const n = $("[data-tests]"); if (n) n.innerHTML = testsHtml(); };
-  async function loadTests() { try { tests = (await rpc("bp_tests")) || []; } catch { tests = []; } drawTests(); } // ordering still works if this doesn't load
+  async function loadTests() { try { [tests, asked] = (await Promise.all([rpc("bp_tests"), rpc("bp_test_request")])).map(x => x || []); } catch { tests = null; } drawTests(); } // ordering still works if this doesn't load
+  function askTest() {
+    P.sheet(`<h2 class="serif">Request a test</h2><form class="form" data-f="testask"><label>Peptide you want tested<input name="product" maxlength="80" required placeholder="e.g. BPC-157"></label><label>Strength<input name="strength" maxlength="40" placeholder="e.g. 10mg"></label><label>Anything we should know? (optional)<textarea name="note" rows="3" maxlength="500"></textarea></label><button class="btn primary wide" type="submit">Send request</button><p class="notice" data-msg hidden role="status"></p></form>`, { label: "Request a test" });
+  }
   async function joinTest(b) {
     const id = b.closest("[data-test]").dataset.test, on = b.dataset.testjoin === "1"; if (!on && !confirm("Leave this test?")) return;
     b.disabled = true;
@@ -202,6 +206,7 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
       if (f.dataset.f === "login") { const email = v.email.toLowerCase(); await sendCode(email); local.set(WAIT, { email, t: Date.now() }); codeStep(email); }
       else if (f.dataset.f === "signup") await signup(v);
       else if (f.dataset.f === "code") await verify(f);
+      else if (f.dataset.f === "testask") { asked = (await rpc("bp_test_request", { p: v })) || []; P.closeSheet(); drawTests(); P.toast("Request sent. It'll show here once it's scheduled."); }
       else { data = await rpc("bp_save_me", { p: v }); P.closeSheet(); show(); if (f.dataset.f === "details") P.toast("Details saved"); }
     } catch (err) { say(msg, oops(err)); }
     busy = false; if (b.isConnected) { b.disabled = false; b.textContent = t; }
@@ -213,6 +218,7 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     if (hit("[data-resend]")) { const f = hit("form"), msg = $("[data-msg]", f); try { await sendCode(f.dataset.email); say(msg, "New code sent. Use the newest one.", "ok"); } catch (err) { say(msg, oops(err)); } return; }
     if (hit("[data-details]")) return details();
     if (hit("[data-review]")) return review();
+    if (hit("[data-testask]")) return askTest();
     const tj = hit("[data-testjoin]"); if (tj) return joinTest(tj);
     const st = hit("[data-step]"); if (st) { const k = st.closest("[data-k]").dataset.k; return setQty(k, (qty[k] || 0) + Number(st.dataset.step)); }
     const o = data?.orders?.find(x => x.id === hit("[data-oid]")?.dataset.oid); if (!o) return;

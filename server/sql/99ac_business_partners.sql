@@ -36,6 +36,7 @@ create table if not exists bp.orders (
   owner_note text,     -- private to the owner
   shipping_quote numeric(10,2) check (shipping_quote >= 0), -- the partner's share of the supplier's shipping; null = not quoted yet
   shipping_home numeric(10,2) not null default 0 check (shipping_home >= 0), -- from the owner to the partner
+  hand_delivery boolean not null default false, -- the partner ticks this: shipping_home isn't charged
   tracking_carrier text, tracking_number text,
   placed_at timestamptz, confirm_sent_at timestamptz,
   created_at timestamptz not null default now(), updated_at timestamptz not null default clock_timestamp()
@@ -66,6 +67,7 @@ create table if not exists bp.settings (
 );
 -- added Dec 22 2026: two shipping charges per order
 alter table bp.orders add column if not exists shipping_home numeric(10,2) not null default 0 check (shipping_home >= 0);
+alter table bp.orders add column if not exists hand_delivery boolean not null default false;
 alter table bp.settings add column if not exists ship_supplier numeric(10,2) default 25 check (ship_supplier >= 0);
 alter table bp.settings add column if not exists ship_home numeric(10,2) not null default 15 check (ship_home >= 0);
 alter table bp.settings alter column email_message set default 'Thanks for your order. You can add or remove items on your Business Partners page until we place it with Sophia Peptides. Your total includes your share of the supplier''s shipping and flat rate shipping to you.';
@@ -104,7 +106,7 @@ create or replace function bp.order_json(o bp.orders, p_owner boolean) returns j
   select (to_jsonb(o) - case when p_owner then '{}'::text[] else array['owner_note','user_id'] end)
     || jsonb_build_object('items', coalesce((select jsonb_agg(to_jsonb(i) - 'order_id' order by i.sort, i.name, i.strength) from bp.order_items i where i.order_id = o.id), '[]'::jsonb),
        'subtotal', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0),
-       'total', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0) + coalesce(o.shipping_quote, 0) + o.shipping_home) $$;
+       'total', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0) + coalesce(o.shipping_quote, 0) + case when o.hand_delivery then 0 else o.shipping_home end) $$;
 
 -- a line in the owner app's bell; never blocks the partner
 create or replace function bp.tell_owner(p_title text, p_body text) returns void language plpgsql security definer set search_path = '' as $$
@@ -156,7 +158,9 @@ end $$;
 
 -- p_order null = new order. p_lines = [{product, qty}] or [{line, qty}]; a line that isn't sent comes off the order.
 -- Prices always come from the server: lines already on the order keep their price, new ones get today's.
-create or replace function public.bp_save_order(p_order uuid, p_lines jsonb, p_notes text default null, p_seen timestamptz default null)
+-- p_hand null = leave hand delivery as it is.
+drop function if exists public.bp_save_order(uuid, jsonb, text, timestamptz); -- replaced by the one with p_hand
+create or replace function public.bp_save_order(p_order uuid, p_lines jsonb, p_notes text default null, p_seen timestamptz default null, p_hand boolean default null)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare m bp.members; o bp.orders; r record; pr bp.products; v_line uuid; v_keep uuid[] := '{}'; v_new boolean := p_order is null; v_total numeric; v_n int;
 begin
@@ -189,9 +193,9 @@ begin
     v_keep := v_keep || v_line;
   end loop;
   delete from bp.order_items where order_id = o.id and not id = any (v_keep);
-  update bp.orders set notes = bp.txt(p_notes, 'Notes', false, 2000), updated_at = clock_timestamp() where id = o.id;
+  update bp.orders set notes = bp.txt(p_notes, 'Notes', false, 2000), hand_delivery = coalesce(p_hand, hand_delivery), updated_at = clock_timestamp() where id = o.id returning * into o;
   select sum(qty * unit_price), sum(qty) into v_total, v_n from bp.order_items where order_id = o.id;
-  perform bp.tell_owner('Business Partner order ' || o.order_number || case when v_new then ' · new' else ' · changed' end, m.name || ' · ' || v_n || case when v_n = 1 then ' kit' else ' kits' end || ' · $' || to_char(v_total, 'FM999,990.00'));
+  perform bp.tell_owner('Business Partner order ' || o.order_number || case when v_new then ' · new' else ' · changed' end, m.name || ' · ' || v_n || case when v_n = 1 then ' kit' else ' kits' end || ' · $' || to_char(v_total, 'FM999,990.00') || case when o.hand_delivery then ' · hand delivery' else '' end);
   return public.bp_me() || jsonb_build_object('order_id', o.id);
 end $$;
 
@@ -257,7 +261,7 @@ begin
     state = bp.txt(p->>'state', 'State', true, 40), zip = bp.txt(p->>'zip', 'ZIP', true, 20),
     notes = bp.txt(p->>'notes', 'Notes', false, 2000), message = bp.txt(p->>'message', 'Message', false, 2000), owner_note = bp.txt(p->>'owner_note', 'Private note', false, 2000),
     shipping_quote = round(nullif(p->>'shipping_quote', '')::numeric, 2), shipping_home = case when p ? 'shipping_home' then coalesce(round(nullif(p->>'shipping_home', '')::numeric, 2), 0) else o.shipping_home end,
-    tracking_carrier = bp.txt(p->>'tracking_carrier', 'Carrier', false, 60), tracking_number = bp.txt(p->>'tracking_number', 'Tracking number', false, 120),
+    hand_delivery = coalesce((p->>'hand_delivery')::boolean, o.hand_delivery), tracking_carrier = bp.txt(p->>'tracking_carrier', 'Carrier', false, 60), tracking_number = bp.txt(p->>'tracking_number', 'Tracking number', false, 120),
     placed_at = case when v_status in ('placed', 'shipped') then coalesce(o.placed_at, now()) when v_status = 'open' then null else o.placed_at end,
     updated_at = clock_timestamp() where id = o.id;
   delete from bp.order_items where order_id = o.id;
@@ -300,10 +304,10 @@ create or replace function public.bp_mail_unclaim(p_id uuid) returns void langua
 /* ---------- who may call what ---------- */
 revoke all on all tables in schema bp from public, anon, authenticated;
 revoke all on all functions in schema bp from public, anon, authenticated;
-revoke all on function public.bp_page(), public.bp_me(), public.bp_save_me(jsonb), public.bp_save_order(uuid, jsonb, text, timestamptz), public.bp_cancel_order(uuid),
+revoke all on function public.bp_page(), public.bp_me(), public.bp_save_me(jsonb), public.bp_save_order(uuid, jsonb, text, timestamptz, boolean), public.bp_cancel_order(uuid),
   public.bp_admin(), public.bp_admin_member(jsonb), public.bp_admin_product(jsonb), public.bp_admin_order(jsonb), public.bp_admin_settings(jsonb),
   public.bp_mail_claim(text, uuid, uuid), public.bp_mail_unclaim(uuid) from public, anon, authenticated;
 grant execute on function public.bp_page() to anon, authenticated;
-grant execute on function public.bp_me(), public.bp_save_me(jsonb), public.bp_save_order(uuid, jsonb, text, timestamptz), public.bp_cancel_order(uuid),
+grant execute on function public.bp_me(), public.bp_save_me(jsonb), public.bp_save_order(uuid, jsonb, text, timestamptz, boolean), public.bp_cancel_order(uuid),
   public.bp_admin(), public.bp_admin_member(jsonb), public.bp_admin_product(jsonb), public.bp_admin_order(jsonb), public.bp_admin_settings(jsonb) to authenticated;
 grant execute on function public.bp_mail_claim(text, uuid, uuid), public.bp_mail_unclaim(uuid) to service_role;

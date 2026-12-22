@@ -9,7 +9,7 @@
   const el = () => $("[data-bp]");
   const PILL = { open: ["Open", "pend"], placed: ["Placed · locked", "ok"], shipped: ["Shipped", "ship"], cancelled: ["Cancelled", "bad"] };
   let page = { page_title: "Business Partners", page_intro: "" }, user = null, data = null;
-  let cur = null, qty = {}, notes = "", dirty = false, q = "", busy = false, openId = null; // cur = the open order being changed (null = a new one)
+  let cur = null, qty = {}, notes = "", dirty = false, q = "", busy = false, openId = null, hand = false; // cur = the open order being changed (null = a new one)
   const rpc = async (fn, args) => { const { data: d, error } = await P.client().rpc(fn, args); if (error) throw error; return d; };
   const say = (n, m, k = "err") => { if (!n) return; n.textContent = m; n.className = `notice ${k}`; n.hidden = !m; };
   const oops = e => /schema cache|does not exist|Could not find/i.test(e?.message || "") ? "This page isn't switched on yet." : /fetch|network|load failed/i.test(e?.message || "") ? "Couldn't connect. Check your connection and try again." : (e?.message || "Something went wrong. Try again.");
@@ -82,9 +82,9 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<butt
     pick(); draw();
   }
   function pick() { // the open order, or a new one from what they'd started
-    cur = data.orders.find(o => o.status === "open") || null; dirty = false; qty = {}; notes = cur?.notes || "";
+    cur = data.orders.find(o => o.status === "open") || null; dirty = false; qty = {}; notes = cur?.notes || ""; hand = !!cur?.hand_delivery;
     if (cur) cur.items.forEach(i => { qty[data.products.some(p => p.id === i.product_id) && !qty["p:" + i.product_id] ? "p:" + i.product_id : "l:" + i.id] = i.qty; });
-    else { const b = local.get(BAG); if (b?.who === user.id) { data.products.forEach(p => { const n = Number(b.qty?.["p:" + p.id]); if (n > 0) qty["p:" + p.id] = n; }); notes = b.notes || ""; } }
+    else { const b = local.get(BAG); if (b?.who === user.id) { data.products.forEach(p => { const n = Number(b.qty?.["p:" + p.id]); if (n > 0) qty["p:" + p.id] = n; }); notes = b.notes || ""; hand = !!b.hand; } }
   }
   const lineOf = k => cur?.items.find(i => k === "p:" + i.product_id || k === "l:" + i.id);
   // the list: items on their order that are no longer sold come first, then everything on sale. Lines already ordered keep their price.
@@ -105,15 +105,16 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<butt
     if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; } // redrawing it mid-tap (leaving a quantity box) would swallow the tap
   }
   // two charges: their share of what the supplier charges, then from us to them
-  const shipRows = (split, home) => [["Supplier shipping split", split != null ? money(split) : "Quote coming"], ["Shipping to you (flat rate)", money(home || 0)]];
+  const shipRows = (split, home, byHand) => [["Supplier shipping split", split != null ? money(split) : "Quote coming"], byHand ? ["Hand delivery", money(0)] : ["Shipping to you (flat rate)", money(home || 0)]];
+  const handBox = () => { const f = cur ? cur.shipping_home : data.shipping?.home; return `<label class="chk" style="margin:12px 0"><input type="checkbox" data-hand${hand ? " checked" : ""}> <span><b>Hand delivery</b><br><small class="muted">Check this if we're handing it to you in person.${Number(f) > 0 ? ` The ${money(f)} flat rate shipping comes off.` : ""}</small></span></label>`; };
   function card(o) {
     const [lbl, cls] = PILL[o.status] || [o.status, ""], n = o.items.reduce((s, i) => s + i.qty, 0);
     return `<details class="ocard" data-oid="${esc(o.id)}"${(openId || data.orders[0].id) === o.id ? " open" : ""}><summary class="oh"><div><b>${esc(o.order_number)}</b><span>${esc(P.fmtDate(o.created_at))} · ${kits(n)} · ${money(o.total)}</span></div><span class="opill ${cls}">${esc(lbl)}</span></summary><div class="ob">
 ${o.message ? `<p class="notice" style="white-space:pre-line;margin-top:12px">${esc(o.message)}</p>` : ""}
 <div class="oitems">${o.items.map(i => `<div class="oline"><span>${esc(i.name)} ${esc(i.strength || "")} × ${i.qty}</span><b>${money(i.qty * i.unit_price)}</b></div>`).join("")}
-${shipRows(o.shipping_quote, o.shipping_home).map(([l, v]) => `<div><span class="muted">${l}</span><span>${v}</span></div>`).join("")}<div><b>${o.shipping_quote != null ? "Total" : "Total before supplier shipping"}</b><b>${money(o.total)}</b></div>
+${shipRows(o.shipping_quote, o.shipping_home, o.hand_delivery).map(([l, v]) => `<div><span class="muted">${l}</span><span>${v}</span></div>`).join("")}<div><b>${o.shipping_quote != null ? "Total" : "Total before supplier shipping"}</b><b>${money(o.total)}</b></div>
 ${o.tracking_number ? `<div><span class="muted">Tracking</span><a class="linkish" target="_blank" rel="noopener" style="overflow-wrap:anywhere" href="${esc(P.trackLink(o.tracking_number, o.tracking_carrier))}">${esc([o.tracking_carrier, o.tracking_number].filter(Boolean).join(" "))}</a></div>` : ""}
-<div><span class="muted">Ships to</span><span style="text-align:right">${esc([o.name, o.address1, o.address2, `${o.city}, ${o.state} ${o.zip}`].filter(Boolean).join(", "))}</span></div></div>
+<div><span class="muted">${o.hand_delivery ? "Hand delivery to" : "Ships to"}</span><span style="text-align:right">${esc([o.name, o.address1, o.address2, `${o.city}, ${o.state} ${o.zip}`].filter(Boolean).join(", "))}</span></div></div>
 <p class="muted small">${o.status === "open" ? "You can add or remove items below until we place this order." : o.status === "placed" ? "Placed with Sophia Peptides, so it can't be changed." : ""}</p>
 <div class="oacts"><button class="btn ghost sm" type="button" data-print>Print</button><button class="btn ghost sm" type="button" data-pdf>Save as PDF</button>${o.status === "open" ? `${o.confirm_sent_at ? "" : `<button class="btn ghost sm" type="button" data-mail>Email me a copy</button>`}<button class="btn danger sm" type="button" data-cancel>Cancel order</button>` : ""}</div></div></details>`;
   }
@@ -121,26 +122,30 @@ ${o.tracking_number ? `<div><span class="muted">Tracking</span><a class="linkish
     const m = data.member;
     el().innerHTML = `${head()}<p class="muted small">Hi ${esc(m.name.split(/\s+/)[0])} · <button type="button" class="linkish" data-details>My details</button> · <button type="button" class="linkish" data-logout>Log out</button></p>
 ${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</h2>${data.orders.map(card).join("")}` : ""}
-<h2 class="serif" style="margin:26px 0 6px">${cur ? `Change order ${esc(cur.order_number)}` : "New order"}</h2><p class="muted small" style="white-space:pre-line">${esc(data.list_note)}</p>
+<h2 class="serif" style="margin:26px 0 6px">${cur ? `Change order ${esc(cur.order_number)}` : "New order"}</h2><p class="muted small" style="white-space:pre-line">${esc(data.list_note)}</p>${handBox()}
 <input class="psearch" type="search" data-search value="${esc(q)}" placeholder="Search ${data.products.length} items" aria-label="Search the Sophia Peptides list"><div class="vlist" data-list></div><div data-vbar></div>`;
     list(); bar();
   }
   function setQty(k, n, input) {
     n = Math.max(0, Math.min(1000, Math.floor(Number(n)) || 0)); if (n || k[0] === "l") qty[k] = n; else delete qty[k]; // "l:" rows stay visible at 0 so it can be undone
-    dirty = true; if (!cur) local.set(BAG, { who: user.id, qty, notes });
+    dirty = true; if (!cur) local.set(BAG, { who: user.id, qty, notes, hand });
     const r = rows().find(x => x.k === k), node = el().querySelector(`[data-k="${CSS.escape(k)}"]`);
     if (r && node) { if (input) { node.classList.toggle("in", !!n); node.querySelector('[data-step="-1"]').disabled = !n; } else { const h = document.createElement("div"); h.innerHTML = row(r); const at = document.activeElement?.dataset?.step; node.replaceWith(h.firstChild); if (at) el().querySelector(`[data-k="${CSS.escape(k)}"] [data-step="${at}"]`)?.focus(); } }
     bar();
   }
 
+  function setHand(on) { hand = on; dirty = true; if (!cur) local.set(BAG, { who: user.id, qty, notes, hand }); const b = $("[data-bp] [data-hand]"); if (b) b.checked = on; bar(); }
+
   function review() {
     const t = totals(), ls = rows().filter(r => qty[r.k] > 0), m = data.member, sq = cur ? cur.shipping_quote : data.shipping?.supplier, sh = cur ? cur.shipping_home : data.shipping?.home;
     if (!ls.length) return P.toast("Nothing left on the order. Use Cancel order to drop it.");
     const w = P.sheet(`<div class="vrev"><h2 class="serif">${cur ? `Save changes to ${esc(cur.order_number)}` : "Place your order"}</h2><div class="vrl">${ls.map(r => `<div class="r"><span>${esc(r.name)} ${esc(r.strength || "")} <small class="muted">× ${qty[r.k]}</small></span><b>${money(qty[r.k] * r.price)}</b></div>`).join("")}</div>
-<div class="sum"><div class="r"><span>${kits(t.n)}</span><b>${money(t.sub)}</b></div>${shipRows(sq, sh).map(([l, v]) => `<div class="r"><span>${l}</span><b>${v}</b></div>`).join("")}<div class="r"><b>${sq != null ? "Total" : "Total before supplier shipping"}</b><b>${money(t.sub + Number(sq || 0) + Number(sh || 0))}</b></div></div>
-${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.address2, `${m.city}, ${m.state} ${m.zip}`].filter(Boolean).join(", "))}</p>`}
+<div class="sum" data-sum></div>${handBox()}
+${cur ? "" : `<p class="small muted"><span data-shipto></span> ${esc([m.name, m.address1, m.address2, `${m.city}, ${m.state} ${m.zip}`].filter(Boolean).join(", "))}</p>`}
 <div class="form"><label>Notes (optional)<textarea data-notes maxlength="2000">${esc(notes)}</textarea></label></div>
 <button class="btn primary wide" type="button" data-place style="margin-top:12px">${cur ? "Save changes" : "Place order"}</button><p class="status" data-st role="status"></p></div>`, { label: "Review order" });
+    const sum = () => { $("[data-sum]", w).innerHTML = `<div class="r"><span>${kits(t.n)}</span><b>${money(t.sub)}</b></div>${shipRows(sq, sh, hand).map(([l, v]) => `<div class="r"><span>${l}</span><b>${v}</b></div>`).join("")}<div class="r"><b>${sq != null ? "Total" : "Total before supplier shipping"}</b><b>${money(t.sub + Number(sq || 0) + (hand ? 0 : Number(sh || 0)))}</b></div>`; const s = $("[data-shipto]", w); if (s) s.textContent = hand ? "Hand delivery to" : "Ships to"; };
+    sum(); $("[data-hand]", w).addEventListener("change", e => { setHand(e.target.checked); sum(); });
     $("[data-notes]", w).addEventListener("input", e => { notes = e.target.value; });
     $("[data-place]", w).addEventListener("click", () => place(w));
   }
@@ -148,7 +153,7 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     if (busy) return; busy = true; const b = $("[data-place]", w), st = $("[data-st]", w), isNew = !cur; b.disabled = true; st.className = "status"; st.textContent = "Saving…";
     try {
       const lines = Object.entries(qty).filter(([, n]) => n > 0).map(([k, n]) => k[0] === "p" ? { product: k.slice(2), qty: n } : { line: k.slice(2), qty: n });
-      const d = await rpc("bp_save_order", { p_order: cur?.id || null, p_lines: lines, p_notes: notes, p_seen: cur?.updated_at || null });
+      const d = await rpc("bp_save_order", { p_order: cur?.id || null, p_lines: lines, p_notes: notes, p_seen: cur?.updated_at || null, p_hand: hand });
       data = d; openId = d.order_id; local.set(BAG, null); P.closeSheet(); q = ""; pick(); draw(); window.scrollTo(0, 0);
       P.toast(isNew ? `Order ${cur?.order_number || ""} placed` : "Changes saved");
       if (isNew) await mail(d.order_id);
@@ -196,7 +201,7 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     if (e.target.matches("[data-search]")) { q = e.target.value.trim(); list(); }
     else if (e.target.matches("[data-bp] [data-qty]")) setQty(e.target.closest("[data-k]").dataset.k, e.target.value, true);
   });
-  document.addEventListener("change", e => { if (e.target.matches("[data-bp] [data-qty]")) setQty(e.target.closest("[data-k]").dataset.k, e.target.value); });
+  document.addEventListener("change", e => { if (e.target.matches("[data-bp] [data-hand]")) return setHand(e.target.checked); if (e.target.matches("[data-bp] [data-qty]")) setQty(e.target.closest("[data-k]").dataset.k, e.target.value); });
   window.addEventListener("beforeunload", e => { if (dirty && cur) e.preventDefault(); });
   document.addEventListener("DOMContentLoaded", () => boot().catch(e => { el().innerHTML = `${head()}<p class="notice err">${esc(oops(e))}</p>`; }));
 })();

@@ -54,8 +54,8 @@
   async function printAll(from, at) { // at = the PO to start on
     const L = window.PPUCaseLabel, act = from || rows.filter(l => l.status === "active"), key = l => l.po_number || "No PO", pos = [...new Set(act.map(key))];
     if (!pos.length) return P.toast("No active lots to print."); if (!L) return P.toast("The label tool didn't load. Reload and try again.");
-    await L.fonts(); let po = pos.includes(at) ? at : pos[0], picked = null; const shown = () => act.filter(l => from || key(l) === po);
-    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(po)}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option${p === po ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>`}<p class="muted small">Set how many of each. Tap a label to change what it says.</p><button class="btn ghost wide" type="button" data-lpadd style="margin:0 0 10px">+ Add a product</button><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
+    await Promise.all([L.fonts(), window.PPUPoName?.load()]); const who = p => window.PPUPoName?.get(p) ? `${p} · ${PPUPoName.get(p)}` : p; let po = pos.includes(at) ? at : pos[0], picked = null; const shown = () => act.filter(l => from || key(l) === po);
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(who(po))}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option value="${esc(p)}"${p === po ? " selected" : ""}>${esc(who(p))}</option>`).join("")}</select></label>`}<p class="muted small">Set how many of each. Tap a label to change what it says.</p><button class="btn ghost wide" type="button" data-lpadd style="margin:0 0 10px">+ Add a product</button><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
     const go = w.querySelector("[data-lpgo]"), fill = () => { picked = L.rows(w.querySelector("[data-lpl]"), shown().map(l => [l, l._n ?? 1]), n => { go.textContent = `Print ${n} label${n === 1 ? "" : "s"}`; go.disabled = !n; }); };
     const pick = w.querySelector("[data-lpo]"); if (pick) pick.onchange = e => { po = e.target.value; fill(); }; go.onclick = () => printLabels(picked(), go); fill();
     w.querySelector("[data-lpadd]").onclick = () => { // the counts and edits made so far come back with the new product
@@ -84,7 +84,7 @@
     return `<article class="lotc" data-lot="${esc(l.id)}">
 <header><b class="lotno">${esc(l.lot_number)}</b><span class="gchip ${CHIP[l.status] || ""}">${ST[l.status] || l.status}</span></header>
 <div class="lotp">${esc(l.product_name)} ${esc(l.strength || "")}${l.code ? ` <small class="muted">· ${esc(l.code)}</small>` : ""}</div>
-<dl>${l.po_number || l.vendor_name ? `<dt>PO</dt><dd>${esc([l.po_number, l.vendor_name].filter(Boolean).join(" · "))}</dd>` : ""}
+<dl>${l.po_number || l.vendor_name ? `<dt>PO</dt><dd>${l.po_number ? `${esc(l.po_number)}${window.PPUPoName ? PPUPoName.tag(l.po_number) : ""}${l.vendor_name ? " · " : ""}` : ""}${esc(l.vendor_name || "")}</dd>` : ""}
 <dt>Received</dt><dd>${esc(day(l.received_on))}${l.qty != null ? ` · ${esc(l.qty)} vials` : ""}</dd>
 <dt>Expires</dt><dd>${esc(day(l.expires_on))}</dd>
 <dt>Supplier batch</dt><dd>${l.vendor_batch ? esc(l.vendor_batch) : `<span class="muted">Not entered</span>`}</dd>
@@ -97,9 +97,9 @@ ${l.notes ? `<dt>Notes</dt><dd>${esc(l.notes)}</dd>` : ""}</dl>
     if (view === "set") { host.innerHTML = seg + drawSettings(); preview(); return; }
     const t = q.trim().toLowerCase();
     const list = rows.filter(l => show === "all" || l.status === show)
-      .filter(l => !t || [l.lot_number, l.product_name, l.strength, l.code, l.po_number, l.vendor_name, l.vendor_batch, l.notes].join(" ").toLowerCase().includes(t));
+      .filter(l => !t || [l.lot_number, l.product_name, l.strength, l.code, l.po_number, window.PPUPoName?.get(l.po_number), l.vendor_name, l.vendor_batch, l.notes].join(" ").toLowerCase().includes(t));
     host.innerHTML = `${seg}<p class="muted small" style="margin:0 0 8px">Receiving a PO line makes its PP lot number. Add the supplier's batch # so you can trace it back, then tap <b>Print case label</b>.</p>
-<div class="lotbar"><input type="search" data-lq value="${esc(q)}" placeholder="Search PP #, product, PO, vendor, supplier batch" aria-label="Search lots" autocomplete="off">
+<div class="lotbar"><input type="search" data-lq value="${esc(q)}" placeholder="Search PP #, product, PO, name, vendor, supplier batch" aria-label="Search lots" autocomplete="off">
 <select data-lshow aria-label="Show">${[["active", "Active"], ["all", "All lots"], ["quarantine", "Quarantine"], ["depleted", "Used up"]].map(([v, n]) => `<option value="${v}"${show === v ? " selected" : ""}>${n}</option>`).join("")}</select></div>
 <div class="lottools"><button class="btn primary sm" type="button" data-lpall>Print a PO's labels</button><button class="btn ghost sm" type="button" data-ladd>+ Add a lot</button><a class="btn ghost sm" href="labels.html">Label maker</a><button class="btn ghost sm" type="button" data-lcsv>Export CSV</button><button class="btn ghost sm" type="button" data-limp>Import from Label Maker</button></div>
 <div data-llist>${list.length ? list.map(card).join("") : `<div class="nalbox"><p class="muted small" style="margin:0">${rows.length ? "No lots match." : "No lots yet. Receive a PO and its lot numbers show up here."}</p></div>`}</div>`;

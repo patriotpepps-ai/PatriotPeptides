@@ -206,7 +206,7 @@ export function faqAnswer(text, knowledge) {
     return "Once a product leaves our custody it is a final sale. We do not accept returns, exchanges, or voluntary refunds on shipped, picked-up, or hand-delivered orders. If we sent the wrong product or quantity, or a package arrives damaged, contact us within 7 calendar days of delivery with your order number, a description, and photos. Report issues to info@patriotpeptides-usa.com.";
   }
   if (/\bpay|\bvenmo|\bcash app|\bcrypto\b/i.test(q)) {
-    return "Checkout currently offers Venmo (@Patriot-peptides-USA), Cash App ($inkfreak69), and Crypto (ETH on the Ethereum network, 5% off). Put your order number (PP-O…) in the payment note. Unpaid orders are held for 24 hours, then cancelled automatically if payment is not confirmed.";
+    return "Checkout currently offers Venmo (@Patriot-peptides-USA), Cash App ($inkfreak69), and Crypto (USDT on the Ethereum network, ERC-20 only, 5% off). Put your order number (PP-O…) in the payment note. Unpaid orders are held for 24 hours, then cancelled automatically if payment is not confirmed.";
   }
   if (/\bpurity|\bcoa|\blab report|\btested\b/i.test(q)) {
     return "Research materials go through independent third-party analytical testing. We hold a 99%+ purity standard for qualifying materials; results vary by product and batch, so check the Certificate of Analysis on the product page or the Lab reports page.";
@@ -238,10 +238,10 @@ export function staticStoreFacts() {
   return [
     "Company: Patriot Peptides USA, USA-based supplier of Research Use Only peptides and compounds. Site: https://www.patriotpeptides-usa.com. Email: info@patriotpeptides-usa.com. Age gate 21+.",
     "RUO: laboratory research only. Not for human or veterinary use, consumption, administration, diagnosis, treatment, prevention, or mitigation of disease.",
-    "Testing: independent third-party labs (including Analytical Formulations Inc. and Freedom Diagnostics). 99%+ purity standard for qualifying materials. COAs on product pages and testing.html. Lots/batches can differ.",
+    "Testing: independent third-party testing by Gold Standard Analytics, which now does all of our product testing; some earlier COAs are from Analytical Formulations Inc. and Freedom Diagnostics. 99%+ purity standard for qualifying materials. COAs on product pages and testing.html. Lots/batches can differ.",
     "Shipping: free over $200, otherwise flat $20 in the US. Express flat $45 (USPS Priority Mail Express). Process 1–2 business days after payment. Standard carrier UPS, usually 2–4 days. Tracking emailed after dispatch; also in My account and order alerts.",
     "Wholesale 10-vial kits: zone shipping, West $20 (~2 days), elsewhere $30 (~3–4 days). No standard free-shipping threshold on wholesale kits.",
-    "Payments: Venmo @Patriot-peptides-USA, Cash App $inkfreak69, Crypto ETH on Ethereum only (5% off). Put PP-O order number in the note. Unpaid orders cancel after 24 hours.",
+    "Payments: Venmo @Patriot-peptides-USA, Cash App $inkfreak69, Crypto USDT on Ethereum (ERC-20) only, never ETH or another network (5% off). Put PP-O order number in the note. Unpaid orders cancel after 24 hours.",
     "Orders: numbers look like PP-O100123. Customers: PP-C######.",
     "Returns: final sale after the product leaves custody. Wrong/damaged/incorrect orders: contact within 7 calendar days of delivery with order number, description, photos. Email info@patriotpeptides-usa.com.",
     "Cancellations: possible before processing/shipping; after fulfillment it may not be possible.",

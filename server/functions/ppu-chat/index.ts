@@ -36,6 +36,18 @@ async function sendMail(to: string[], subject: string, html: string, text: strin
   return { ok: r.ok };
 }
 
+async function isOwnerRequest(req: Request) {
+  try {
+    const auth = req.headers.get("Authorization") || "";
+    if (!auth.startsWith("Bearer ") || (ANON && auth.endsWith(ANON))) return false;
+    const r = await fetch(`${SB}/auth/v1/user`, { headers: { apikey: ANON || SR, Authorization: auth } });
+    const u = await r.json().catch(() => null);
+    if (!r.ok || !u?.id) return false;
+    const rows = await rest(`admin_users?select=user_id&user_id=eq.${encodeURIComponent(u.id)}&is_active=eq.true&limit=1`);
+    return Array.isArray(rows) && rows.length > 0;
+  } catch { return false; }
+}
+
 let catalogCache: { at: number; facts: string; kitText: string } | null = null;
 async function loadKnowledge() {
   if (catalogCache && Date.now() - catalogCache.at < 5 * 60e3) return catalogCache;
@@ -161,7 +173,9 @@ serve(async req => {
     if (cleanText(b.website, 200)) return json({ ok: true, reply: "Thanks." });
     const action = String(b.action || "chat");
     const settings = await loadSettings();
-    const preview = b.preview === true;
+    // Preview (?ppu-chat=1) only bypasses the off switch for a signed-in active owner, so the
+    // public can't spend the prepaid model balance while chat is switched off.
+    const preview = b.preview === true && !settings.enabled ? await isOwnerRequest(req) : false;
     if (!settings.enabled && !preview) return json({ ok: false, error: "Chat is not switched on yet.", enabled: false }, 403);
 
     const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim();

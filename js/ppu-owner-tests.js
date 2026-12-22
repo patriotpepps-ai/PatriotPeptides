@@ -10,7 +10,7 @@
 (() => {
   const P = window.PST; if (!P) return;
   const esc = P.esc, money = n => `$${Number(n || 0).toFixed(2)}`, db = () => P.client();
-  let host = null, tests = [], members = [], partners = [], month = null, prods = [], lots = [];
+  let host = null, tests = [], members = [], partners = [], asks = [], month = null, prods = [], lots = [];
   const ST = { open: ["Open", "ok"], closed: ["Closed", "pend"], results: ["Results in", "ok"], cancelled: ["Cancelled", ""] };
   const ymd = d => new Date(d).toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const day = d => d ? new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "";
@@ -25,12 +25,13 @@
   const prodName = k => { const p = prods.find(x => x.product_key === k); return p ? `${p.display_name}${p.strength ? " " + p.strength : ""}` : k || ""; };
 
   async function load() {
-    const [t, m, p, b] = await Promise.all([
+    const [t, m, p, b, rq] = await Promise.all([
       db().from("ppu_tests").select("*").order("test_week", { ascending: false }).order("created_at", { ascending: false }).limit(200),
       db().from("ppu_test_members").select("*").order("joined_at", { ascending: false }).limit(5000),
       db().from("ppu_partners").select("id,name,email,company,tier,status").in("tier", [2, 3]),
-      db().rpc("bp_admin_test_joins")]);
-    if (t.error || b.error) throw t.error || b.error;
+      db().rpc("bp_admin_test_joins"), db().rpc("bp_admin_test_requests")]);
+    if (t.error || b.error || rq.error) throw t.error || b.error || rq.error;
+    asks = rq.data || []; // tests Business Partners asked for (bp_test_request)
     const biz = (b.data || []).map(x => ({ ...x, partner_id: x.user_id, bp: true })); // Business Partners who joined
     tests = t.data || []; members = [...(m.data || []), ...biz]; partners = [...(p.data || []), ...new Map(biz.map(x => [x.user_id, { id: x.user_id, name: x.name, company: "Business Partner", bp: true }])).values()];
     if (!prods.length) prods = await P.products().catch(() => []);
@@ -65,16 +66,18 @@ ${rows.length ? rows.map(([pid, ms]) => `<div class="tmrow"><span>${esc(pname(pi
     host.innerHTML = `<style>.tcode{display:flex;align-items:center;gap:8px;margin:6px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px}.tcode span{font-size:.8rem;color:var(--muted)}.tcode b{font-size:1.25rem;letter-spacing:.04em;flex:1}</style>
 <p class="muted small" style="margin:0 0 8px">Post the week's tests. Partners and vendors join from their partner page, and Business Partners from theirs, until the join-by time. They only see their own tests. Business Partners never see the cost or your note. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p>
 <button class="btn primary wide" type="button" data-tnew>+ Post a test</button>
+${asks.length ? `<section class="gbox" style="margin:12px 0"><h3 style="margin:0 0 6px">Test requests</h3>${asks.map(r => `<div class="tmrow"><span><b>${esc([r.product, r.strength].filter(Boolean).join(" "))}</b><small>${esc(r.name)} · Business Partner · ${esc(when(r.created_at))}</small>${r.note ? `<small>${esc(r.note)}</small>` : ""}</span><button class="btn primary sm" type="button" data-task="${esc(r.id)}">Schedule</button><button class="gtext" type="button" data-taskno="${esc(r.id)}">Dismiss</button></div>`).join("")}</section>` : ""}
 ${live.length ? live.map(testCard).join("") : `<p class="muted small" style="margin:12px 0">No open tests.</p>`}
 ${tally()}
 ${done.length ? `<details class="gbmore"><summary>${done.length} finished or cancelled</summary>${done.map(testCard).join("")}</details>` : ""}`;
   }
 
-  function edit(t) {
+  function edit(t, ask = null) { // ask = the request being scheduled: fills in the product
+    const d = t || (ask && { title: [ask.product, ask.strength].filter(Boolean).join(" "), compound: ask.product, strength: ask.strength });
     const nextFri = (() => { const d = new Date(); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7 || 7)); d.setHours(17, 0, 0, 0); return d; })();
     const w = P.sheet(`<form class="osheet" data-tform><h2 class="serif">${t ? "Edit test" : "Post a test"}</h2>
-<label>Title<input name="title" required maxlength="120" value="${esc(t?.title || "")}" placeholder="e.g. BPC-157 10mg purity + endotoxin"></label>
-<div class="lot2"><label>Compound<input name="compound" value="${esc(t?.compound || "")}"></label><label>Strength<input name="strength" value="${esc(t?.strength || "")}"></label></div>
+<label>Title<input name="title" required maxlength="120" value="${esc(d?.title || "")}" placeholder="e.g. BPC-157 10mg purity + endotoxin"></label>
+<div class="lot2"><label>Compound<input name="compound" value="${esc(d?.compound || "")}"></label><label>Strength<input name="strength" value="${esc(d?.strength || "")}"></label></div>
 <label>Product the certificate goes on<select name="product_key"><option value="">Pick from the title (automatic)</option>${[...prods].sort((a, b) => prodName(a.product_key).localeCompare(prodName(b.product_key))).map(p => `<option value="${esc(p.product_key)}"${t?.product_key === p.product_key ? " selected" : ""}>${esc(prodName(p.product_key))} · ${esc(p.product_key)}</option>`).join("")}</select></label>
 <label>Batch being tested<select name="lot_id">${lotOpts(t?.product_key || "", t?.lot_id || "")}</select></label>
 <div class="lot2"><label>Lab<input name="lab" value="${esc(t?.lab || (t ? "" : "GSA"))}" placeholder="e.g. GSA"></label><label>What's tested<input name="tests" value="${esc(t?.tests || "")}" placeholder="Purity, ID, endotoxin"></label></div>
@@ -89,10 +92,11 @@ ${done.length ? `<details class="gbmore"><summary>${done.length} finished or can
         join_by: f.join_by.value ? new Date(f.join_by.value).toISOString() : null, cost_each: f.cost_each.value === "" ? null : Number(f.cost_each.value), max_spots: f.max_spots.value === "" ? null : parseInt(f.max_spots.value, 10), updated_at: new Date().toISOString() };
       if (!row.title) { st.textContent = "Give the test a title."; return; }
       const u = await P.getUser().catch(() => null);
-      const r = t ? await db().from("ppu_tests").update(row).eq("id", t.id) : await db().from("ppu_tests").insert({ ...row, created_by: u?.id || null });
+      const r = t ? await db().from("ppu_tests").update(row).eq("id", t.id) : await db().from("ppu_tests").insert({ ...row, created_by: u?.id || null }).select("id").single();
       if (r.error) { st.textContent = r.error.message; return; }
+      if (ask) { const { error } = await db().rpc("bp_admin_test_request", { p_id: ask.id, p_status: "scheduled", p_test: r.data.id }); if (error) P.toast(error.message); }
       P.closeSheet(); await refresh();
-      if (!t) { const made = tests.find(x => x.title === row.title && !members.some(m => m.test_id === x.id)) || tests[0]; P.toast(made?.sample_code ? `Test posted · Sample # ${made.sample_code}` : "Test posted"); if (made) label(made); }
+      if (!t) { const made = tests.find(x => x.id === r.data.id); P.toast(made?.sample_code ? `Test posted · Sample # ${made.sample_code}` : "Test posted"); if (made) label(made); }
       else P.toast("Test saved");
     });
   }
@@ -141,6 +145,9 @@ ${done.length ? `<details class="gbmore"><summary>${done.length} finished or can
       el.addEventListener("click", async e => {
         const b = s => e.target.closest(s);
         if (b("[data-tnew]")) return edit(null);
+        if (b("[data-task]")) return edit(null, asks.find(r => r.id === b("[data-task]").dataset.task));
+        if (b("[data-taskno]")) { const r = asks.find(x => x.id === b("[data-taskno]").dataset.taskno); if (!confirm(`Dismiss ${r.name}'s request for ${r.product}? They aren't told.`)) return;
+          const { error } = await db().rpc("bp_admin_test_request", { p_id: r.id, p_status: "dismissed" }); if (error) return P.toast(error.message); P.toast("Dismissed"); return refresh(); }
         if (b("[data-tedit]")) return edit(tests.find(t => t.id === b("[data-tedit]").dataset.tedit));
         if (b("[data-tres]")) return results(tests.find(t => t.id === b("[data-tres]").dataset.tres));
         if (b("[data-tlabel]")) return label(tests.find(t => t.id === b("[data-tlabel]").dataset.tlabel));

@@ -247,7 +247,7 @@ ${hand ? "" : `<p class="addr small">${addr ? `Ships to: ${esc(addr)} · <a href
       if (e.target.closest("[data-gback]")) leaveGroup();
       const gp = e.target.closest("[data-gpay]"); if (gp) payGroup(gp.dataset.gpay);
       const tj = e.target.closest("[data-tjoin]"); if (tj) joinTest(tj.dataset.tjoin, true, tj);
-      const tl = e.target.closest("[data-tleave]"); if (tl && confirm("Leave this test?")) joinTest(tl.dataset.tleave, false, tl); };
+      const tl = e.target.closest("[data-tleave]"); if (tl && confirm("You're in this test. Do you want to leave it?\n\nOK takes you off. Cancel keeps you in.")) joinTest(tl.dataset.tleave, false, tl); };
     el().oninput = e => { if (e.target.matches("[data-vsearch]")) { q = e.target.value.trim().toLowerCase(); filter(); } };
     el().onchange = e => { if (e.target.matches("[data-vn]")) setN(e.target.dataset.vn, e.target.value); };
   }

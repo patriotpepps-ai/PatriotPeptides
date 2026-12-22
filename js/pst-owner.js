@@ -76,6 +76,7 @@
     const gm = h.match(/^group=([0-9a-f-]{36})/i); // group order alerts: owner.html#group=<id> opens that group's board
     if (gm) { window.PPUGroupOwner?.focus(gm[1]); window.PPUPartnersOwner?.setTab("group"); go("more"); moreSub("partners"); return; }
     if (h === "alerts") { go("more"); setTimeout(() => $("#alerts")?.scrollIntoView({ block: "start", behavior: "smooth" }), 120); return; }
+    if (h === "tests") { window.PPUPartnersOwner?.setTab("tests"); go("more"); moreSub("partners"); return; } // test request alerts
     if (h === "stock") { go("products"); sub("stock"); return; }
     if (h === "reorder") { go("products"); sub("reorder"); return; }
     if (h === "merch") { go("products"); sub("merch"); return; }

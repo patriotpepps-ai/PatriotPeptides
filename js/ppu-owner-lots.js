@@ -51,15 +51,21 @@
     finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
   }
   // pick how many of each, tap a label to edit it. from = these lots only (one PO, one lot); none = choose the PO here
-  async function printAll(from) {
+  async function printAll(from, at) { // at = the PO to start on
     const L = window.PPUCaseLabel, act = from || rows.filter(l => l.status === "active"), key = l => l.po_number || "No PO", pos = [...new Set(act.map(key))];
     if (!pos.length) return P.toast("No active lots to print."); if (!L) return P.toast("The label tool didn't load. Reload and try again.");
-    await L.fonts(); let po = pos[0], picked = null;
-    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(po)}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option>${esc(p)}</option>`).join("")}</select></label>`}<p class="muted small">Set how many of each. Tap a label to change what it says.</p><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
-    const go = w.querySelector("[data-lpgo]"), fill = () => { picked = L.rows(w.querySelector("[data-lpl]"), act.filter(l => from || key(l) === po).map(l => [l, 1]), n => { go.textContent = `Print ${n} label${n === 1 ? "" : "s"}`; go.disabled = !n; }); };
+    await L.fonts(); let po = pos.includes(at) ? at : pos[0], picked = null; const shown = () => act.filter(l => from || key(l) === po);
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(po)}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option${p === po ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label>`}<p class="muted small">Set how many of each. Tap a label to change what it says.</p><button class="btn ghost wide" type="button" data-lpadd style="margin:0 0 10px">+ Add a product</button><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
+    const go = w.querySelector("[data-lpgo]"), fill = () => { picked = L.rows(w.querySelector("[data-lpl]"), shown().map(l => [l, l._n ?? 1]), n => { go.textContent = `Print ${n} label${n === 1 ? "" : "s"}`; go.disabled = !n; }); };
     const pick = w.querySelector("[data-lpo]"); if (pick) pick.onchange = e => { po = e.target.value; fill(); }; go.onclick = () => printLabels(picked(), go); fill();
+    w.querySelector("[data-lpadd]").onclick = () => { // the counts and edits made so far come back with the new product
+      const keep = shown().map((l, i) => ({ ...l, ...picked.items[i].l, _n: picked.items[i].n })), l0 = keep[0];
+      l0.po_number ? addToPo(l0.po_number, l => printAll([l, ...keep]), () => printAll(keep)) : add();
+    };
   }
 
+  // "Add a product" on a purchase order
+  document.addEventListener("click", e => { const b = e.target.closest("[data-poextra]"); if (!b) return; e.preventDefault(); const po = b.dataset.poextra; addToPo(po, l => printAll([l]), () => window.PSTOps3 ? PSTOps3.poOpen(po) : P.closeSheet()); });
   // "Print case labels" on a purchase order
   document.addEventListener("click", async e => {
     const b = e.target.closest("[data-polabels]"); if (!b) return; e.preventDefault(); b.disabled = true;
@@ -144,20 +150,43 @@ ${codes.length ? codes.map(c => `<div class="lotcode"><span>${esc(rows.find(l =>
     });
   }
 
+  // something came with a PO that wasn't on it: goes on the PO as received (stock goes up) and gets its lot number (ppu_po_add_received)
+  async function addToPo(po, done, back) {
+    const prods = (await P.allProducts().catch(() => [])).filter(p => !p.merch);
+    const w = P.sheet(`<form class="osheet" data-lpof><div class="oshead"><div><small class="muted">Came with ${esc(po)} but wasn't on it</small><h2 class="serif">Add a product</h2></div></div>
+<label>Product<select name="pk"><option value="">Choose a product…</option><option value="+">Not on my website: type the name</option>${prods.sort((a, b) => (a.display_name + a.strength).localeCompare(b.display_name + b.strength)).map(p => `<option value="${esc(p.product_key)}">${esc(p.display_name)} ${esc(p.strength || "")}</option>`).join("")}</select></label>
+<div class="lot2" data-lnm style="display:none"><label>Product name<input name="product_name" maxlength="40" autocomplete="off"></label><label>Strength<input name="strength" maxlength="20" autocomplete="off" placeholder="10mg"></label></div>
+<div class="lot2"><label>Vials received<input name="qty" type="number" min="1" max="99999" inputmode="numeric" required></label><label>Cost per kit of 10 (blank = none)<input name="kit_cost" inputmode="decimal" autocomplete="off"></label></div>
+<label>Supplier batch # (optional)<input name="vendor_batch" maxlength="60" autocomplete="off"></label>
+<p class="muted small" data-lpn>This goes on the PO as received, adds the vials to your stock and makes the lot number.</p>
+<p class="status" data-lps role="status"></p><div class="obar"><button class="btn primary wide">Add to PO</button><button class="btn ghost wide" type="button" data-lback>Back</button></div></form>`, "Add a product");
+    const f = w.querySelector("form"), nm = f.querySelector("[data-lnm]"), st = f.querySelector("[data-lps]"), own = () => f.pk.value === "+"; f.querySelector("[data-lback]").onclick = back;
+    f.pk.onchange = () => { nm.style.display = own() ? "" : "none"; f.querySelector("[data-lpn]").textContent = own() ? "This goes on the PO as received and makes the lot number. It isn't on your website, so there's no stock count to add to." : "This goes on the PO as received, adds the vials to your stock and makes the lot number."; if (own()) f.product_name.focus(); };
+    f.addEventListener("submit", async e => { e.preventDefault(); const b = f.querySelector(".btn.primary"); if (!f.pk.value) { st.textContent = "Choose a product."; return; } if (own() && !f.product_name.value.trim()) { st.textContent = "Type the product name."; return; }
+      b.disabled = true; st.textContent = "Adding…";
+      const { data, error } = await db().rpc("ppu_po_add_received", { p: { po, ...(own() ? { product_name: f.product_name.value, strength: f.strength.value } : { product_key: f.pk.value }), qty: f.qty.value.trim(), kit_cost: f.kit_cost.value.replace(/[$,\s]/g, ""), vendor_batch: f.vendor_batch.value } });
+      if (error) { st.textContent = error.message; b.disabled = false; return; }
+      rows.unshift(data); P.toast(`${data.lot_number} made`); if (host?.isConnected && settings) draw(); done(data);
+    });
+  }
   // add a lot by hand
   async function add() {
     const prods = (await P.allProducts().catch(() => [])).filter(p => !p.merch);
     const w = P.sheet(`<form class="osheet" data-laddf><div class="oshead"><div><small class="muted">For stock that didn't come in on a PO</small><h2 class="serif">Add a lot</h2></div></div>
-<label>Product<select name="pk" required><option value="">Choose a product…</option>${prods.sort((a, b) => (a.display_name + a.strength).localeCompare(b.display_name + b.strength)).map(p => `<option value="${esc(p.product_key)}">${esc(p.display_name)} ${esc(p.strength || "")}</option>`).join("")}</select></label>
+<label>Product<select name="pk" required><option value="">Choose a product…</option><option value="+">Not on my website: type the name</option>${prods.sort((a, b) => (a.display_name + a.strength).localeCompare(b.display_name + b.strength)).map(p => `<option value="${esc(p.product_key)}">${esc(p.display_name)} ${esc(p.strength || "")}</option>`).join("")}</select></label>
+<div class="lot2" data-lnm hidden style="display:none"><label>Product name<input name="product_name" maxlength="40" autocomplete="off"></label><label>Strength<input name="strength" maxlength="20" autocomplete="off" placeholder="10mg"></label></div>
 <div class="lot2"><label>Vendor<input name="vendor_name" autocomplete="off"></label><label>PO # (optional)<input name="po_number" autocomplete="off"></label></div>
 <div class="lot2"><label>Supplier batch #<input name="vendor_batch" autocomplete="off"></label><label>Vials<input name="qty" type="number" min="0" inputmode="numeric"></label></div>
 <div class="lot2"><label>Received<input name="received_on" type="date" value="${today()}"></label><label>Expires (blank = ${esc(String(settings?.exp_months || 24))} months)<input name="expires_on" type="date"></label></div>
+<p class="muted small">This makes a lot number and a label. It doesn't change your stock count.</p>
 <div class="obar"><button class="btn primary wide">Make the lot number</button></div></form>`, "Add a lot");
+    const lf = w.querySelector("[data-laddf]"), nm = lf.querySelector("[data-lnm]");
+    lf.pk.onchange = () => { const own = lf.pk.value === "+"; nm.hidden = !own; nm.style.display = own ? "" : "none"; lf.product_name.required = own; if (own) lf.product_name.focus(); };
     w.querySelector("[data-laddf]").addEventListener("submit", async e => {
-      e.preventDefault(); const f = e.target; if (!f.pk.value) return P.toast("Choose a product.");
-      const { data, error } = await db().rpc("ppu_add_lot", { p: { product_key: f.pk.value, vendor_name: f.vendor_name.value, po_number: f.po_number.value, vendor_batch: f.vendor_batch.value, qty: f.qty.value, received_on: f.received_on.value, expires_on: f.expires_on.value } });
-      if (error) return P.toast(error.message);
-      rows.unshift(data); P.closeSheet(); P.toast(`${data.lot_number} made`); draw();
+      e.preventDefault(); const f = e.target; if (!f.pk.value) return P.toast("Choose a product."); const own = f.pk.value === "+", btn = f.querySelector(".btn.primary"); if (own && !f.product_name.value.trim()) return P.toast("Type the product name."); btn.disabled = true;
+      const { data, error } = await db().rpc("ppu_add_lot", { p: { ...(own ? { product_name: f.product_name.value, strength: f.strength.value } : { product_key: f.pk.value }), vendor_name: f.vendor_name.value, po_number: f.po_number.value, vendor_batch: f.vendor_batch.value, qty: f.qty.value, received_on: f.received_on.value, expires_on: f.expires_on.value } });
+      btn.disabled = false; if (error) return P.toast(error.message);
+      rows.unshift(data); P.toast(`${data.lot_number} made`); if (host?.isConnected && settings) draw(); P.closeSheet();
     });
   }
 

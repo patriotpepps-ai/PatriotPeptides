@@ -20,7 +20,7 @@ details{border-top:1px solid #2d3160;padding:12px 0}summary{cursor:pointer}.adj{
 <main><a id="back" href="owner.html#lots">&larr; Back to labels</a><h1>Case labels</h1><p style="margin:0 0 10px;color:#a6abcf">Tap a label to change what it says.</p><div id="list"></div>
 <details id="adj"><summary>Print is off-center or upside down?</summary><div class="adj"><label>Move right (mm)<input type="number" id="x" step="0.5" min="-10" max="10" value="0"></label><label>Move down (mm)<input type="number" id="y" step="0.5" min="-10" max="10" value="0"></label></div><label><input type="checkbox" id="flip"> Turn it upside down</label></details><p id="prn" hidden>Printer: <b></b> <button type="button">Use a different one</button></p></main>
 <div class="bar"><p id="st" role="status"></p><label id="allw" hidden style="text-align:center;margin-bottom:10px"><input type="checkbox" id="all"> Show every Bluetooth device</label><button type="button" id="go">Print</button></div>
-<script src="js/ppu-case-label.js?v=4"></script>
+<script src="js/ppu-case-label.js?v=5"></script>
 <script>
 (async () => {
   document.getElementById("back").onclick = e => { if (/\/owner\.html/.test(document.referrer) && history.length > 1) { e.preventDefault(); history.back(); } };

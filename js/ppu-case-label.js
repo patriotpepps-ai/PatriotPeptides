@@ -114,7 +114,7 @@
       const right = el("div"); right.append(q); if (x.qty != null) { const s = el("small", "", `${x.qty} vials received`); s.style.cssText = "display:block;text-align:center;margin-top:5px;opacity:.75"; right.append(s); }
       paint(); top.append(pic, right); row.append(top, form); box.append(row);
     }
-    count(); return picked;
+    count(); picked.items = items; return picked;
   }
   window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows, adjust, saved, forget };
 })();

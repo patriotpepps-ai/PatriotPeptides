@@ -13,6 +13,66 @@
   const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const labelUrl = l => `labels.html?lot=${encodeURIComponent(l.lot_number)}`;
 
+  /* Case labels (Dec 22 2026): Jeff's 2.2 x 1.2 in thermal label, filled from the lot. Shop name, product, strength, lot number.
+     iPhone: a PDF (one page per label) opens the share sheet, because the Bluetooth label printer only prints from its own app.
+     Computer: the normal print dialog, page already set to the label size. */
+  const LW = 2.2, LH = 1.2, JSPDF = "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js";
+  const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let readyP = null; // PDF tool and fonts load when Lots opens, so a tap can go straight to the share sheet
+  const ready = () => readyP || (readyP = (async () => {
+    if (!document.querySelector("link[data-lblfont]")) await new Promise(ok => { const l = document.createElement("link"); l.rel = "stylesheet"; l.dataset.lblfont = "1"; l.href = "https://fonts.googleapis.com/css2?family=Noto+Sans:wght@500&family=Noto+Serif:wght@400&display=swap"; l.onload = l.onerror = ok; setTimeout(ok, 3000); document.head.appendChild(l); });
+    await Promise.race([Promise.all([document.fonts.load('500 40px "Noto Sans"'), document.fonts.load('400 40px "Noto Serif"')]).catch(() => {}), new Promise(ok => setTimeout(ok, 3000))]);
+    if (!window.jspdf?.jsPDF) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = JSPDF; s.onload = ok; s.onerror = () => no(new Error("The label tool didn't load. Check your connection and try again.")); document.head.appendChild(s); });
+  })().catch(e => { readyP = null; throw e; }));
+  function caseLabel(l) {
+    const W = 1320, H = 720, c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#000"; g.textAlign = "center";
+    const put = (t, wt, fam, size, max, x, y) => { const f = s => g.font = `${wt} ${s}px ${fam}`; f(size); const w = g.measureText(t).width; if (w > max) f(Math.floor(size * max / w)); g.fillText(t, x, y); };
+    const sans = '"Noto Sans",Arial,sans-serif', mg = String(l.strength || "").trim();
+    put("Patriot Peptides USA", 500, sans, 122, W * .88, W / 2, H * .235);
+    put(l.product_name, 400, '"Noto Serif",Georgia,serif', 250, W * .92, W / 2, H * .6);
+    if (mg) { put(mg, 500, sans, 122, W * .3, W * .215, H * .875); put(l.lot_number, 500, sans, 114, W * .53, W * .68, H * .875); }
+    else put(l.lot_number, 500, sans, 122, W * .88, W / 2, H * .875);
+    return c.toDataURL("image/png");
+  }
+  async function printLabels(list, btn) { // list = [lot, copies]
+    const pages = []; if (!list.length) return P.toast("Pick at least one label.");
+    const old = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = "Making labels…"; }
+    try {
+      await ready();
+      for (const [l, n] of list) { const src = caseLabel(l); for (let i = 0; i < n; i++) pages.push([src, l.id]); }
+      const name = list.length === 1 ? `${list[0][0].lot_number}-label.pdf` : `case-labels-${today()}.pdf`;
+      if (isPhone()) {
+        const doc = new window.jspdf.jsPDF({ unit: "in", format: [LW, LH], orientation: "landscape", compress: true });
+        pages.forEach(([src, id], i) => { if (i) doc.addPage([LW, LH], "landscape"); doc.addImage(src, "PNG", 0, 0, LW, LH, id, "FAST"); });
+        const blob = doc.output("blob"), file = new File([blob], name, { type: "application/pdf" });
+        if (navigator.canShare?.({ files: [file] })) {
+          try { await navigator.share({ files: [file] }); }
+          catch (e) { if (e?.name !== "NotAllowedError") throw e; // took too long since the tap: ask for a fresh one
+            const w = P.sheet(`<div class="osheet"><h2 class="serif">${pages.length} label${pages.length === 1 ? "" : "s"} ready</h2><div class="obar"><button class="btn primary wide" type="button" data-lgo>Print</button></div></div>`, "Labels ready");
+            w.querySelector("[data-lgo]").onclick = () => navigator.share({ files: [file] }).then(() => P.closeSheet(), () => {}); }
+        } else doc.save(name);
+      } else {
+        const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0"; f.title = "Labels"; document.body.appendChild(f);
+        const d = f.contentDocument; d.open(); d.write(`<!doctype html><title>${esc(name.replace(".pdf", ""))}</title><style>@page{size:${LW}in ${LH}in;margin:0}html,body{margin:0}img{display:block;width:${LW}in;height:${LH}in;break-after:page}img:last-child{break-after:auto}</style>${pages.map(([s]) => `<img src="${s}" alt="">`).join("")}`); d.close();
+        await Promise.all([...d.images].map(i => i.decode().catch(() => {}))); f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000);
+      }
+    } catch (e) { if (e?.name !== "AbortError") P.toast(e?.message || "Couldn't make the labels."); }
+    finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
+  }
+  // every label from one receive, newest first
+  function printAll(first) {
+    const act = rows.filter(l => l.status === "active"), key = l => l.po_number || "No PO", pos = [...new Set(act.map(key))];
+    if (!pos.length) return P.toast("No active lots to print.");
+    let po = first || pos[0];
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2><label>PO<select data-lpo>${pos.map(p => `<option${p === po ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label><p class="muted small">How many of each label. Put 0 to skip one.</p><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
+    const list = () => act.filter(l => key(l) === po), box = w.querySelector("[data-lpl]"), go = w.querySelector("[data-lpgo]");
+    const picked = () => list().map(l => [l, Math.max(0, Math.min(50, parseInt(box.querySelector(`[data-ln="${l.id}"]`)?.value, 10) || 0))]).filter(x => x[1]);
+    const count = () => { const n = picked().reduce((s, x) => s + x[1], 0); go.textContent = `Print ${n} label${n === 1 ? "" : "s"}`; };
+    const fill = () => { box.innerHTML = list().map(l => `<div class="lotcode"><span>${esc(l.product_name)} ${esc(l.strength || "")}<br><small class="muted">${esc(l.lot_number)}</small></span><input type="number" min="0" max="50" inputmode="numeric" value="1" data-ln="${esc(l.id)}" aria-label="Labels for ${esc(l.lot_number)}"></div>`).join(""); count(); };
+    w.querySelector("[data-lpo]").onchange = e => { po = e.target.value; fill(); }; box.oninput = count; go.onclick = () => printLabels(picked(), go); fill();
+  }
+
   async function load() {
     const [a, b, c] = await Promise.all([
       db().from("ppu_lots").select("*").order("created_at", { ascending: false }).limit(2000),
@@ -31,7 +91,7 @@
 <dt>Supplier batch</dt><dd>${l.vendor_batch ? esc(l.vendor_batch) : `<span class="muted">Not entered</span>`}</dd>
 ${l.purity ? `<dt>Purity</dt><dd>${esc(l.purity)}%</dd>` : ""}${l.coa_ref ? `<dt>COA</dt><dd>${/^https?:\/\//.test(l.coa_ref) ? `<a href="${esc(l.coa_ref)}" target="_blank" rel="noopener">Open</a>` : esc(l.coa_ref)}</dd>` : ""}
 ${l.notes ? `<dt>Notes</dt><dd>${esc(l.notes)}</dd>` : ""}</dl>
-<div class="lotact"><a class="btn primary sm" href="${esc(labelUrl(l))}">Make labels</a><button class="btn ghost sm" type="button" data-ledit="${esc(l.id)}">Edit</button><button class="btn ghost sm" type="button" data-lcopy="${esc(l.lot_number)}">Copy lot #</button></div></article>`;
+<div class="lotact"><button class="btn primary sm" type="button" data-lprint="${esc(l.id)}">Print case label</button><a class="btn ghost sm" href="${esc(labelUrl(l))}">Vial labels</a><button class="btn ghost sm" type="button" data-ledit="${esc(l.id)}">Edit</button><button class="btn ghost sm" type="button" data-lcopy="${esc(l.lot_number)}">Copy lot #</button></div></article>`;
   }
   function draw() {
     const seg = `<div class="oseg two" role="tablist" style="margin:0 0 10px"><button type="button" class="${view === "lots" ? "on" : ""}" data-lview="lots">Lots (${rows.length})</button><button type="button" class="${view === "set" ? "on" : ""}" data-lview="set">Settings</button></div>`;
@@ -39,10 +99,10 @@ ${l.notes ? `<dt>Notes</dt><dd>${esc(l.notes)}</dd>` : ""}</dl>
     const t = q.trim().toLowerCase();
     const list = rows.filter(l => show === "all" || l.status === show)
       .filter(l => !t || [l.lot_number, l.product_name, l.strength, l.code, l.po_number, l.vendor_name, l.vendor_batch, l.notes].join(" ").toLowerCase().includes(t));
-    host.innerHTML = `${seg}<p class="muted small" style="margin:0 0 8px">Receiving a PO line makes its PP lot number. Add the supplier's batch # so you can trace it back, then tap <b>Make labels</b>.</p>
+    host.innerHTML = `${seg}<p class="muted small" style="margin:0 0 8px">Receiving a PO line makes its PP lot number. Add the supplier's batch # so you can trace it back, then tap <b>Print case label</b>.</p>
 <div class="lotbar"><input type="search" data-lq value="${esc(q)}" placeholder="Search PP #, product, PO, vendor, supplier batch" aria-label="Search lots" autocomplete="off">
 <select data-lshow aria-label="Show">${[["active", "Active"], ["all", "All lots"], ["quarantine", "Quarantine"], ["depleted", "Used up"]].map(([v, n]) => `<option value="${v}"${show === v ? " selected" : ""}>${n}</option>`).join("")}</select></div>
-<div class="lottools"><button class="btn ghost sm" type="button" data-ladd>+ Add a lot</button><a class="btn ghost sm" href="labels.html">Label maker</a><button class="btn ghost sm" type="button" data-lcsv>Export CSV</button><button class="btn ghost sm" type="button" data-limp>Import from Label Maker</button></div>
+<div class="lottools"><button class="btn primary sm" type="button" data-lpall>Print a PO's labels</button><button class="btn ghost sm" type="button" data-ladd>+ Add a lot</button><a class="btn ghost sm" href="labels.html">Label maker</a><button class="btn ghost sm" type="button" data-lcsv>Export CSV</button><button class="btn ghost sm" type="button" data-limp>Import from Label Maker</button></div>
 <div data-llist>${list.length ? list.map(card).join("") : `<div class="nalbox"><p class="muted small" style="margin:0">${rows.length ? "No lots match." : "No lots yet. Receive a PO and its lot numbers show up here."}</p></div>`}</div>`;
   }
   function drawSettings() {
@@ -152,6 +212,8 @@ ${codes.length ? codes.map(c => `<div class="lotcode"><span>${esc(rows.find(l =>
       el.addEventListener("click", async e => {
         const vw = e.target.closest("[data-lview]"); if (vw) { view = vw.dataset.lview; draw(); return; }
         const ed = e.target.closest("[data-ledit]"); if (ed) { const l = rows.find(x => x.id === ed.dataset.ledit); if (l) edit(l); return; }
+        const pr = e.target.closest("[data-lprint]"); if (pr) { const l = rows.find(x => x.id === pr.dataset.lprint); if (l) printLabels([[l, 1]], pr); return; }
+        if (e.target.closest("[data-lpall]")) return printAll();
         const cp = e.target.closest("[data-lcopy]"); if (cp) { try { await navigator.clipboard.writeText(cp.dataset.lcopy); P.toast("Lot # copied"); } catch { P.toast(cp.dataset.lcopy); } return; }
         if (e.target.closest("[data-ladd]")) return add();
         if (e.target.closest("[data-lcsv]")) return csv();
@@ -178,6 +240,7 @@ ${codes.length ? codes.map(c => `<div class="lotcode"><span>${esc(rows.find(l =>
         if (error) return P.toast(error.message);
         settings = { ...settings, ...patch }; P.toast("Saved. New lots use this format.");
       }); }
+    ready().catch(() => {});
     try { await load(); draw(); } catch (err) { el.innerHTML = `<p class="notice err">${esc(err.message)}</p>`; }
   }
 
@@ -186,14 +249,16 @@ ${codes.length ? codes.map(c => `<div class="lotcode"><span>${esc(rows.find(l =>
     let lots = [];
     for (let i = 0; i < 4 && !lots.length; i++) { const r = await db().from("ppu_lots").select("*").in("incoming_id", lineIds); lots = r.data || []; if (!lots.length) await new Promise(ok => setTimeout(ok, 500)); }
     if (!lots.length) return;
+    ready().catch(() => {});
     const w = P.sheet(`<form class="osheet" data-lnew><div class="oshead"><div><small class="muted">${esc(po)} received</small><h2 class="serif">New lot number${lots.length === 1 ? "" : "s"}</h2></div></div>
 <p class="muted small">Type the supplier's batch # from each box or COA (optional, you can add it later under More → Lots &amp; labels).</p>
 ${lots.map(l => `<div class="lotnew"><div><b class="lotno">${esc(l.lot_number)}</b><small>${esc(l.product_name)} ${esc(l.strength || "")}${l.qty != null ? ` · ${esc(l.qty)} vials` : ""}</small></div>
-<input data-nb="${esc(l.id)}" placeholder="Supplier batch #" aria-label="Supplier batch for ${esc(l.lot_number)}" autocomplete="off"><a class="btn ghost sm" href="${esc(labelUrl(l))}" data-nlbl>Labels</a></div>`).join("")}
-<div class="obar"><button class="btn primary wide">Save batch numbers</button><button class="btn ghost wide" type="button" data-nskip>Later</button></div></form>`, "New lots");
+<input data-nb="${esc(l.id)}" placeholder="Supplier batch #" aria-label="Supplier batch for ${esc(l.lot_number)}" autocomplete="off"><button class="btn ghost sm" type="button" data-nlbl="${esc(l.id)}">Print label</button></div>`).join("")}
+<div class="obar"><button class="btn primary wide" type="button" data-nall>Print all ${lots.length} label${lots.length === 1 ? "" : "s"}</button><button class="btn primary wide">Save batch numbers</button><button class="btn ghost wide" type="button" data-nskip>Later</button></div></form>`, "New lots");
     const save = async () => { for (const i of w.querySelectorAll("[data-nb]")) { const v = i.value.trim(); if (v) await db().from("ppu_lots").update({ vendor_batch: v, updated_at: new Date().toISOString() }).eq("id", i.dataset.nb); } };
     w.querySelector("[data-nskip]").onclick = () => P.closeSheet();
-    w.querySelectorAll("[data-nlbl]").forEach(a => a.addEventListener("click", async ev => { ev.preventDefault(); await save(); location.href = a.getAttribute("href"); }));
+    w.querySelectorAll("[data-nlbl]").forEach(b => b.onclick = () => printLabels([[lots.find(l => l.id === b.dataset.nlbl), 1]], b));
+    w.querySelector("[data-nall]").onclick = e => printLabels(lots.map(l => [l, 1]), e.currentTarget);
     w.querySelector("[data-lnew]").addEventListener("submit", async e => { e.preventDefault(); await save(); P.closeSheet(); P.toast("Batch numbers saved"); });
   }
   window.PPULotsOwner = { pane, afterReceive };

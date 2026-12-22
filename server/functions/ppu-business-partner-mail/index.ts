@@ -1,7 +1,7 @@
 // ppu-business-partner-mail (Dec 21 2026): emails for Business Partners (server/sql/99ac_business_partners.sql). Not part of the partner program.
 //   ordered  {id: order}    the partner who placed it -> their order confirmation, once per order
 //   update   {id: order}    owner signed in           -> the partner: the order as it stands (shipping quote, tracking, message)
-//   approved {id: user}     owner signed in           -> the partner: your account is ready
+//   approved {id: user}     owner signed in, or x-hook-key (our own database) -> the partner: your account is ready
 // Same branded template as every other email. Deploy with verify_jwt off (it checks the caller itself).
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { buildMail } from "./mail.ts";
@@ -23,6 +23,14 @@ async function signedIn(req: Request) {
   return r.ok && isUuid(u?.id) ? u : null;
 }
 
+// our own database, with the key it already uses for the other emails. Only 'approved' accepts it; it acts as the owner.
+async function hookOwner(req: Request) {
+  const k = req.headers.get("x-hook-key") || ""; if (!k) return null;
+  const get = async (q: string) => { const r = await fetch(`${SB}/rest/v1/${q}`, { headers: { apikey: SR, Authorization: `Bearer ${SR}` } }); return r.ok ? await r.json() : []; };
+  const s = await get("pst_app_secrets?select=value&key=eq.hook_key"); if (!s[0]?.value || s[0].value !== k) return null;
+  const a = await get("admin_users?select=user_id&is_active=eq.true&limit=1"); return isUuid(a[0]?.user_id) ? { id: a[0].user_id } : null;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
@@ -30,7 +38,7 @@ serve(async (req) => {
   try {
     const { action, id } = await req.json().catch(() => ({}));
     if (!["ordered", "update", "approved"].includes(action) || !isUuid(id)) return json({ ok: false, error: "Bad request" }, 400);
-    const user = await signedIn(req); if (!user) return json({ ok: false, error: "Please log in." }, 401);
+    const user = (action === "approved" ? await hookOwner(req) : null) || await signedIn(req); if (!user) return json({ ok: false, error: "Please log in." }, 401);
     const data = await rpc("bp_mail_claim", { p_kind: action, p_id: id, p_user: user.id });
     if (!data) return json({ ok: false, error: "Nothing to send." }, 404);
     if (action === "ordered") claimed = id;

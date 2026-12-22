@@ -34,7 +34,8 @@ create table if not exists bp.orders (
   notes text,          -- from the partner
   message text,        -- from the owner, the partner sees it
   owner_note text,     -- private to the owner
-  shipping_quote numeric(10,2) check (shipping_quote >= 0), -- null = not quoted yet
+  shipping_quote numeric(10,2) check (shipping_quote >= 0), -- the partner's share of the supplier's shipping; null = not quoted yet
+  shipping_home numeric(10,2) not null default 0 check (shipping_home >= 0), -- from the owner to the partner
   tracking_carrier text, tracking_number text,
   placed_at timestamptz, confirm_sent_at timestamptz,
   created_at timestamptz not null default now(), updated_at timestamptz not null default clock_timestamp()
@@ -58,9 +59,17 @@ create table if not exists bp.settings (
   list_note text not null default 'Prices are per kit. You can change your order until we place it with Sophia Peptides.',
   email_subject text not null default 'We got your order {order}',
   email_headline text not null default 'We got your order',
-  email_message text not null default 'Thanks for your order. You can add or remove items on your Business Partners page until we place it with Sophia Peptides. We''ll add your shipping quote next.',
-  auto_approve boolean not null default false
+  email_message text not null default 'Thanks for your order. You can add or remove items on your Business Partners page until we place it with Sophia Peptides. Your total includes your share of the supplier''s shipping and flat rate shipping to you.',
+  auto_approve boolean not null default false,
+  ship_supplier numeric(10,2) default 25 check (ship_supplier >= 0), -- what a new order starts with; null = quote each one
+  ship_home numeric(10,2) not null default 15 check (ship_home >= 0)
 );
+-- added Dec 22 2026: two shipping charges per order
+alter table bp.orders add column if not exists shipping_home numeric(10,2) not null default 0 check (shipping_home >= 0);
+alter table bp.settings add column if not exists ship_supplier numeric(10,2) default 25 check (ship_supplier >= 0);
+alter table bp.settings add column if not exists ship_home numeric(10,2) not null default 15 check (ship_home >= 0);
+alter table bp.settings alter column email_message set default 'Thanks for your order. You can add or remove items on your Business Partners page until we place it with Sophia Peptides. Your total includes your share of the supplier''s shipping and flat rate shipping to you.';
+update bp.settings set email_message = replace(email_message, 'We''ll add your shipping quote next.', 'Your total includes your share of the supplier''s shipping and flat rate shipping to you.');
 insert into bp.settings (id) values (1) on conflict do nothing;
 
 alter table bp.members enable row level security;
@@ -95,7 +104,7 @@ create or replace function bp.order_json(o bp.orders, p_owner boolean) returns j
   select (to_jsonb(o) - case when p_owner then '{}'::text[] else array['owner_note','user_id'] end)
     || jsonb_build_object('items', coalesce((select jsonb_agg(to_jsonb(i) - 'order_id' order by i.sort, i.name, i.strength) from bp.order_items i where i.order_id = o.id), '[]'::jsonb),
        'subtotal', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0),
-       'total', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0) + coalesce(o.shipping_quote, 0)) $$;
+       'total', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0) + coalesce(o.shipping_quote, 0) + o.shipping_home) $$;
 
 -- a line in the owner app's bell; never blocks the partner
 create or replace function bp.tell_owner(p_title text, p_body text) returns void language plpgsql security definer set search_path = '' as $$
@@ -116,6 +125,7 @@ begin
   return jsonb_build_object(
     'member', case when m.user_id is null then null else to_jsonb(m) - 'owner_note' - 'user_id' end,
     'list_note', (select list_note from bp.settings where id = 1),
+    'shipping', case when ok then (select jsonb_build_object('supplier', ship_supplier, 'home', ship_home) from bp.settings where id = 1) end,
     'products', case when ok then coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'sku', p.sku, 'name', p.name, 'strength', p.strength, 'kit_size', p.kit_size, 'price', p.price)
         order by lower(p.name), coalesce(substring(p.strength from '\d+\.?\d*')::numeric, 0), p.strength) from bp.products p where p.active), '[]'::jsonb) else '[]'::jsonb end,
     'orders', case when ok then coalesce((select jsonb_agg(bp.order_json(o, false) order by o.created_at desc) from bp.orders o where o.user_id = m.user_id), '[]'::jsonb) else '[]'::jsonb end);
@@ -156,8 +166,8 @@ begin
   if jsonb_array_length(p_lines) > 500 then raise exception 'That order is too long.'; end if;
   if v_new then
     if exists (select 1 from bp.orders where user_id = m.user_id and status = 'open') then raise exception 'You already have an open order. Refresh the page and add to that one.'; end if;
-    insert into bp.orders (user_id, name, email, phone, address1, address2, city, state, zip)
-    values (m.user_id, m.name, m.email, m.phone, m.address1, m.address2, m.city, m.state, m.zip) returning * into o;
+    insert into bp.orders (user_id, name, email, phone, address1, address2, city, state, zip, shipping_quote, shipping_home)
+    select m.user_id, m.name, m.email, m.phone, m.address1, m.address2, m.city, m.state, m.zip, s.ship_supplier, s.ship_home from bp.settings s where s.id = 1 returning * into o;
   else
     select * into o from bp.orders where id = p_order and user_id = m.user_id for update;
     if o.id is null then raise exception 'Order not found.'; end if;
@@ -246,7 +256,8 @@ begin
     address1 = bp.txt(p->>'address1', 'Address', true), address2 = bp.txt(p->>'address2', 'Apt or suite', false), city = bp.txt(p->>'city', 'City', true),
     state = bp.txt(p->>'state', 'State', true, 40), zip = bp.txt(p->>'zip', 'ZIP', true, 20),
     notes = bp.txt(p->>'notes', 'Notes', false, 2000), message = bp.txt(p->>'message', 'Message', false, 2000), owner_note = bp.txt(p->>'owner_note', 'Private note', false, 2000),
-    shipping_quote = round(nullif(p->>'shipping_quote', '')::numeric, 2), tracking_carrier = bp.txt(p->>'tracking_carrier', 'Carrier', false, 60), tracking_number = bp.txt(p->>'tracking_number', 'Tracking number', false, 120),
+    shipping_quote = round(nullif(p->>'shipping_quote', '')::numeric, 2), shipping_home = case when p ? 'shipping_home' then coalesce(round(nullif(p->>'shipping_home', '')::numeric, 2), 0) else o.shipping_home end,
+    tracking_carrier = bp.txt(p->>'tracking_carrier', 'Carrier', false, 60), tracking_number = bp.txt(p->>'tracking_number', 'Tracking number', false, 120),
     placed_at = case when v_status in ('placed', 'shipped') then coalesce(o.placed_at, now()) when v_status = 'open' then null else o.placed_at end,
     updated_at = clock_timestamp() where id = o.id;
   delete from bp.order_items where order_id = o.id;
@@ -264,6 +275,8 @@ begin
   update bp.settings set page_title = bp.txt(p->>'page_title', 'Page title', true), page_intro = coalesce(bp.txt(p->>'page_intro', 'Page text', false, 2000), ''),
     list_note = coalesce(bp.txt(p->>'list_note', 'List note', false, 2000), ''), email_subject = bp.txt(p->>'email_subject', 'Email subject', true),
     email_headline = bp.txt(p->>'email_headline', 'Email headline', true), email_message = bp.txt(p->>'email_message', 'Email message', true, 4000),
+    ship_supplier = case when p ? 'ship_supplier' then round(nullif(p->>'ship_supplier', '')::numeric, 2) else ship_supplier end,
+    ship_home = case when p ? 'ship_home' then coalesce(round(nullif(p->>'ship_home', '')::numeric, 2), 0) else ship_home end,
     auto_approve = coalesce((p->>'auto_approve')::boolean, false) where id = 1;
 end $$;
 

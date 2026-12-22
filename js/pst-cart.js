@@ -139,6 +139,7 @@ ${smsOn ? (has && !smsCustom ? `<p class="muted small">Texts go to ${esc(P.fmtPh
         credit = await P.creditBalance().catch(() => 0);
         [frees, choices] = await Promise.all([P.freeVials(rows).catch(() => []), P.choiceRewards(rows).catch(() => [])]);
       }
+      if (user && !rows.length) { const open = await openOrder(); if (open) { placed(open, true); return; } }
       bo = await P.backordersOn().catch(() => false);
       // a code that came in on a link (?code=) applies here once the shopper is signed in (codes need an account)
       const pc = P.pendingCode?.get();
@@ -169,6 +170,7 @@ ${smsOn ? (has && !smsCustom ? `<p class="muted small">Texts go to ${esc(P.fmtPh
       const res = await P.submitOrder({ paymentLabel: pay, payMethod: methods.find(m => m.label === pay) || null, delivery, speed: rows.some(r => P.isWholesale(r.product)) ? "standard" : speed, discount, applyCredit, rewardChoices, notes: notes.trim(), sendPepkeep: pkOn });
       ss.set("ppu_discount", null); P.store.set("ppu_delivery", delivery);
       if (smsTo) P.client().rpc("pst_sms_consent", { p_on: true, p_phone: smsTo, p_source: "checkout", p_text: P.SMS_CONSENT }).then(r => { if (!r.error && profile) profile.sms_opt_in = true; });
+      P.store.set("ppu_open_order", { ...res, uid: user?.id, saved: Date.now() });
       placed(res);
     } catch (err) {
       stat.textContent = err.message || "That didn't go through. Try again."; stat.className = "status bad";
@@ -176,21 +178,36 @@ ${smsOn ? (has && !smsCustom ? `<p class="muted small">Texts go to ${esc(P.fmtPh
     } finally { busy = false; }
   }
 
-  async function placed(r) {
+  /* Dec 22 2026: phones often reload this page while the customer is in Venmo. An order still waiting on payment comes
+     back here instead of an empty bag, for its 24-hour hold. Always checked with the server first. */
+  async function openOrder() {
+    const o = P.store.get("ppu_open_order", null);
+    if (!o || !o.id || o.uid !== user.id) return null;
+    if (!(Date.now() - o.saved < 864e5)) { P.store.set("ppu_open_order", null); return null; }
+    const { data, error } = await P.client().from("orders").select("*").eq("id", o.id).maybeSingle().then(x => x, e => ({ error: e }));
+    if (error) return null;
+    const st = data && P.stageOf(data);
+    if (!st || st.bad || st.n !== 0) { P.store.set("ppu_open_order", null); return null; } // paid, cancelled or gone
+    return o;
+  }
+
+  async function placed(r, again = false) {
+    window.__holdReload = true; // a site update never reloads this page while they're off paying
     const isV = /venmo/i.test(r.method || ""), isO = P.isOtherPay(r.method), link = P.venmoLink(r.due, r.no);
     window.scrollTo(0, 0); const bt = $("[data-bagtitle]"); if (bt) bt.hidden = true; document.title = `Order ${r.no} | Patriot Peptides USA`;
     host().innerHTML = `<div class="placed"><div class="okc">${P.icon("check", 30)}</div><span class="kick">Order received</span><h1 class="serif">Order ${esc(r.no)}</h1>
-<p class="muted">${r.emailed ? `A confirmation is on its way to ${esc(r.email)}.` : "Your order is saved. The confirmation email didn't send, but we can see your order."}</p>
-${r.due > 0 ? `<div data-paycard><div class="paycard"><p class="muted">Loading payment details…</p></div></div>` : ""}
+<p class="muted">${again ? `Your order is saved. If you already paid, tap "I've sent payment" below so we know to look for it.` : r.emailed ? `A confirmation is on its way to ${esc(r.email)}.` : "Your order is saved. The confirmation email didn't send, but we can see your order."}</p>
+${r.due > 0 ? `<div data-paycard><div class="paycard"><p class="muted">Loading payment details…</p></div></div>${isV && !again ? `<p class="muted small">Venmo won't bring you back on its own. After you pay, come back to this page and tap "I've sent payment".</p>` : ""}` : ""}
 ${r.due > 0 && !isO ? `<p class="holdnote">${P.icon("clock", 15)} We're holding your items until <b>${new Date(r.deadline).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })}</b>. Pay within 24 hours, or the order is cancelled automatically and the items go back on the shelf.</p>` : ""}
 ${r.backorder?.length ? `<p class="holdnote">${P.icon("box", 15)} ${r.backorder.map(esc).join("<br>")}. Backordered vials go out as soon as they arrive.</p>` : ""}
-<ol class="track"><li class="ok"><b>Order placed</b><span>Just now</span></li><li class="cur"><b>Payment confirmed</b><span>${isO ? "Our team will contact you to arrange payment" : "We match it to your order number"}</span></li><li><b>${r.delivery === "pickup" ? "Ready for pickup" : "Packed"}</b><span>${r.delivery === "pickup" ? "We'll text you where and when" : "Goes out the same night"}</span></li><li><b>${r.delivery === "pickup" ? "Picked up" : "Shipped"}</b><span>${r.delivery === "pickup" ? "" : "Tracking in your account"}</span></li></ol>
+<ol class="track"><li class="ok"><b>Order placed</b><span>${again ? "We have it" : "Just now"}</span></li><li class="cur"><b>Payment confirmed</b><span>${isO ? "Our team will contact you to arrange payment" : "We match it to your order number"}</span></li><li><b>${r.delivery === "pickup" ? "Ready for pickup" : "Packed"}</b><span>${r.delivery === "pickup" ? "We'll text you where and when" : "Goes out the same night"}</span></li><li><b>${r.delivery === "pickup" ? "Picked up" : "Shipped"}</b><span>${r.delivery === "pickup" ? "" : "Tracking in your account"}</span></li></ol>
 <div data-alertcta></div>
 <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><a class="btn ghost" href="account.html">Track this order</a><a class="btn ghost" href="catalog.html">Keep browsing</a></div>
 <div data-placedref></div>
 ${P.followBlock("Follow for restocks, lab reports and giveaways. Rate this order when it lands and we'll pack a surprise gift in your next one.")}</div>`;
     fillPlacedReferral();
-    if (r.due > 0) P.payCard(r.method, r.due, r.no, r.id).then(h => { const el = $("[data-paycard]"); if (el) el.innerHTML = h; }).catch(() => {});
+    if (r.due > 0) P.payCard(r.method, r.due, r.no, r.id).then(h => { const el = $("[data-paycard]"); if (!el) return; el.innerHTML = h;
+      const b = el.querySelector("[data-sent]"); if (b && P.store.get("pst_paid_sent", {})[r.id]) { b.disabled = true; b.textContent = "✓ Payment sent"; el.querySelector(".btn.venmo")?.remove(); /* never invite a second payment */ const m = $(".placed > p.muted"); if (again && m) m.textContent = "Your order is saved and you told us you paid. We'll confirm it soon."; } }).catch(() => {});
     const cta = $("[data-alertcta]"), st = await P.pushState().catch(() => "unsupported");
     if (st === "off" || st === "needs-install") {
       cta.innerHTML = `<div class="alertcta">${P.icon("bell", 26)}<b>Get a ping when it's confirmed</b><span>${st === "needs-install" ? "Add Patriot Peptides USA to your Home Screen to get order alerts on your iPhone." : "Payment confirmed, shipped, delivered. One alert each."}</span><button class="btn primary" type="button" data-act3="push">${st === "needs-install" ? "Show me how" : "Turn on order alerts"}</button></div>`;

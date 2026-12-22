@@ -1316,6 +1316,7 @@ ${prefs ? `<p class="kick" style="margin:22px 0 6px">What you'll hear about</p><
     if (!isStandalone()) return false;
     const page = document.body.dataset.page || "", first = !sessionStorage.getItem("pst_launched");
     sessionStorage.setItem("pst_launched", "1");
+    if (first && ["home", "catalog"].includes(page) && (page === "home" || params.get("source") === "app") && store.get("ppu-bp-home", 0)) { location.replace("business-partners.html"); return true; } // Business Partners: the app opens on their page (set there, js/ppu-bizpartner.js)
     if (first && page === "home" && !params.get("source")) { location.replace("catalog.html?source=app"); return true; }
     if (params.get("source") === "app" && !["login", "register", "forgot", "reset"].includes(page) && !sessionStorage.getItem("pst_app_guest")) {
       const { data } = await client().auth.getSession().catch(() => ({ data: null })); // local check: works offline too

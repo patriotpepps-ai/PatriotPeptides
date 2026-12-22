@@ -103,6 +103,7 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}${pwB
     if (!m) { el().innerHTML = `${head("Finish signing up so we know where to ship your orders.")}${who}<form class="form authcard" data-f="finish">${fields({}, false)}<button class="btn primary wide" type="submit">Sign up</button><p class="notice" data-msg hidden role="status"></p></form>`; return; }
     if (m.status !== "approved") {
       el().innerHTML = `${head()}<div class="mgate">${P.icon(m.status === "pending" ? "check" : "lock", 28)}<h2 class="serif">${m.status === "pending" ? "You're signed up" : "Account paused"}</h2><p class="muted">${m.status === "pending" ? "We'll review your sign-up and email you when your account is ready. Then log in here to see the list and order." : "Your Business Partner account is paused right now."}</p><a class="btn ghost" href="contact.html">Contact us</a></div>${pwNudge()}${who}`; return; }
+    P.store.set("ppu-bp-home", localStorage.getItem("pst-is-owner") ? 0 : 1); // the Home Screen app opens here from now on (appLaunch in the shop code); not for the store owner
     pick(); draw(); loadTests();
   }
   function pick() { // the open order, or a new one from what they'd started
@@ -243,7 +244,7 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     if (hit("[data-logout]")) { local.set(BAG, null); await P.client().auth.signOut(); location.reload(); return; }
     if (hit("[data-resend]")) { const f = hit("form"), msg = $("[data-msg]", f); try { await sendCode(f.dataset.email); say(msg, "New code sent. Use the newest one.", "ok"); } catch (err) { say(msg, oops(err)); } return; }
     if (hit("[data-codelogin]") || hit("[data-forgot]")) { const f = hit("form"), msg = $("[data-msg]", f), b = hit("button"); if (busy || !f.email.reportValidity()) return; busy = b.disabled = true; say(msg, ""); try { await emailCode(f.email.value.trim().toLowerCase(), !!hit("[data-forgot]")); } catch (err) { say(msg, oops(err)); } busy = b.disabled = false; return; }
-    if (hit("[data-shoplogin]")) { location.href = "login.html"; return; }
+    if (hit("[data-shoplogin]")) { P.store.set("ppu-bp-home", 0); location.href = "login.html?site=shop"; return; }
     if (hit("[data-pwskip]")) { window.__holdReload = false; return show(); }
     if (hit("[data-password]")) return P.sheet(`<h2 class="serif">${hasPw() ? "Change password" : "Create a password"}</h2>${pwForm()}`, { label: "Password" });
     if (hit("[data-details]")) return details();

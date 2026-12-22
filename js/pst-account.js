@@ -27,7 +27,8 @@
   async function account() {
     const root = $("[data-account]");
     user = await P.getUser();
-    if (!user) { location.href = "login.html?redirect=" + encodeURIComponent("account.html" + location.search + location.hash); return; } // keep the alert's deep link
+    if (!user) { location.href = "login.html?redirect=" + encodeURIComponent("account.html" + location.search + location.hash) + (window.__linkUsed ? "&used=1" : ""); return; } // keep the alert's deep link
+    if (window.__linkIn && await bizPartner()) { location.replace("business-partners.html"); return; } // a Business Partner who signed in from an email link goes to their page, not the shop
     root.innerHTML = `<p class="muted">Loading your account…</p>`;
     profile = await P.getProfile(user);
     admin = await P.isAdmin(user).catch(() => false);
@@ -227,17 +228,17 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
     const ag = t.closest("[data-again]"); if (ag) { const all = await P.products(); const p = all.find(q => q.product_key === ag.dataset.again || q.id === ag.dataset.pid); if (p && P.qty(p) > 0) { P.addAndShow(p.product_key, Math.max(1, Math.min(Number(ag.dataset.q || 1), P.qty(p)))); ag.innerHTML = `${P.icon("check", 14)} Added`; setTimeout(() => { ag.innerHTML = `${P.icon("plus", 14)} Add to bag`; }, 2200); } else if (p) P.openAvailability(p); else P.toast("That item isn't listed right now."); return; }
     const sd = t.closest("[data-sent]"); if (sd) { sd.disabled = true; sd.textContent = "Sending…"; const ok = await P.paidNotice(sd.dataset.sent); const m = P.store.get("pst_paid_sent", {}); m[sd.dataset.sent] = 1; P.store.set("pst_paid_sent", m); sd.textContent = "✓ Payment sent"; P.toast(ok ? "Thanks! Jeff's been notified." : "Thanks! We'll match it to your order."); return; }
     const pu = t.closest("[data-push]"); if (pu) { try { if (pu.dataset.push === "on") await P.enablePush("customer"); else await P.disablePush(); showTab("alerts"); } catch (err) { P.toast(err.message); } return; }
-    if (t.closest("[data-signout]")) { (localStorage.removeItem("pst-shelf-cache"), await P.client().auth.signOut()); location.href = "index.html"; }
+    if (t.closest("[data-signout]")) { (localStorage.removeItem("pst-shelf-cache"), await P.client().auth.signOut({ scope: "local" })); location.href = "index.html"; } // this device only
   }
 
   /* ---------------- SIGN IN: email code first (no password to remember), password as the backup ---------------- */
   const LAST = "ppu-last-email";
   const remember = e => { try { localStorage.setItem(LAST, String(e || "").trim().toLowerCase()); } catch {} };
   const lastEmail = () => { try { return localStorage.getItem(LAST) || ""; } catch { return ""; } };
-  const bizPartner = () => Promise.race([P.client().rpc("bp_me").then(r => r.data?.member?.status === "approved", () => false), new Promise(r => setTimeout(r, 4000, false))]);
+  const bizPartner = () => Promise.race([P.client().rpc("bp_me").then(r => ["approved", "pending"].includes(r.data?.member?.status), () => false), new Promise(r => setTimeout(r, 4000, false))]);
   function login() {
     const to = safeRedirect(P.params.get("redirect"), "account.html");
-    // an approved Business Partner logging in here goes to their page, unless they picked Regular site or were headed somewhere specific (checkout, an order)
+    // a Business Partner (approved, or signed up and waiting) logging in here goes to their page, unless they picked Regular site or were headed somewhere specific (checkout, an order)
     const go = async () => P.params.get("site") !== "shop" && /^(account|catalog|index)\.html$/.test(to) && await bizPartner() ? "business-partners.html" : to;
     const cf = $("[data-form=code]"), vf = $("[data-form=verify]"), cmsg = $("[data-cmsg]"), vmsg = $("[data-vmsg]"), pwalt = $("[data-pwalt]"), pf = $("[data-form=login]");
     if (P.params.get("password") === "reset") { pwalt.open = true; notice($("[data-msg]"), "Password updated. Sign in with your new password.", "ok"); }
@@ -250,7 +251,7 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
       card.querySelector("[data-guest]").addEventListener("click", () => { sessionStorage.setItem("pst_app_guest", "1"); location.replace(to === "account.html" ? "catalog.html" : to); });
     }
     $$("a[data-keep-redirect]").forEach(a => { if (P.params.get("redirect")) a.href += (a.href.includes("?") ? "&" : "?") + "redirect=" + encodeURIComponent(P.params.get("redirect")); });
-    P.getUser().then(async u => { if (u && !P.params.get("switch")) location.replace(await go()); });
+    P.getUser().then(async u => { if (u && !P.params.get("switch")) location.replace(await go()); else if (window.__linkUsed || P.params.get("used")) notice(vf.hidden ? cmsg : vmsg, "That email link was already used or expired. Get a new code to sign in.", "err"); });
     const pre = (P.params.get("email") || lastEmail()).trim();
     if (pre) { cf.email.value = pre; pf.email.value = pre; }
     cf.email.addEventListener("input", () => { if (!pf.email.value || pf.email.dataset.sync) { pf.email.value = cf.email.value; pf.email.dataset.sync = "1"; } });

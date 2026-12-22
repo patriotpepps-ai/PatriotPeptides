@@ -158,7 +158,7 @@ ${payHtml(o)}
   function testsHtml() {
     if (!tests) return "";
     return `<section class="vtests"><h2 class="serif" style="margin:22px 0 6px">Join a test</h2><p class="muted small">When you join a test, you'll receive a payment link for it once the test is initiated. The payment link is also where you'll submit your information for the COA.</p>${tests.length ? "" : `<p class="muted small">No tests are open to join right now.</p>`}${tests.map(t => `<div class="vtest${t.joined ? " in" : ""}" data-test="${esc(t.id)}"><div><b>${esc(t.title)}</b>${t.tests ? `<small>${esc(t.tests)}</small>` : ""}<small>${esc([`Week of ${shortDay(t.test_week)}`, t.open && t.join_by ? `join by ${joinBy(t.join_by)}` : ""].filter(Boolean).join(" · "))}</small>${/^https:\/\//i.test(t.results_url || "") ? `<a class="btn ghost sm" style="margin-top:6px" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
-${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" data-testjoin="0">You're in · Leave</button>` : t.joined ? `<span class="gchip ok">You're in</span>` : t.full ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-testjoin="1">Join</button>`}</div>`).join("")}
+${t.open && t.joined && !t.locked ? `<div style="text-align:right"><span class="gchip ok">You're in</span><br><button class="linkish" type="button" data-testjoin="0" style="margin-top:8px;padding:8px 0;min-height:40px;font-size:13px">Leave test</button></div>` : t.joined ? `<span class="gchip ok">You're in</span>` : t.full ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-testjoin="1">Join</button>`}</div>`).join("")}
 <p class="muted small" style="margin:14px 0 8px">Want something tested that isn't listed? Send a request and we'll schedule it.${asked.length ? ` <b>Waiting to be scheduled:</b> ${esc(asked.map(r => [r.product, r.strength].filter(Boolean).join(" ")).join(", "))}` : ""}</p><button class="btn ghost sm" type="button" data-testask>Request a test</button></section>`;
   }
   const drawTests = () => { const n = $("[data-tests]"); if (n) n.innerHTML = testsHtml(); };
@@ -167,7 +167,7 @@ ${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" 
     P.sheet(`<h2 class="serif">Request a test</h2><form class="form" data-f="testask"><label>Peptide you want tested<input name="product" maxlength="80" required placeholder="e.g. BPC-157"></label><label>Strength<input name="strength" maxlength="40" placeholder="e.g. 10mg"></label><label>Anything we should know? (optional)<textarea name="note" rows="3" maxlength="500"></textarea></label><button class="btn primary wide" type="submit">Send request</button><p class="notice" data-msg hidden role="status"></p></form>`, { label: "Request a test" });
   }
   async function joinTest(b) {
-    const id = b.closest("[data-test]").dataset.test, on = b.dataset.testjoin === "1"; if (!on && !confirm("Leave this test?")) return;
+    const id = b.closest("[data-test]").dataset.test, on = b.dataset.testjoin === "1"; if (!on && !confirm("You're in this test. Do you want to leave it?\n\nOK takes you off. Cancel keeps you in.")) return;
     b.disabled = true;
     try { tests = (await rpc("bp_test_join", { p_test: id, p_join: on })) || []; drawTests(); P.toast(on ? "You're in. Results will show here when they're back." : "You're off this test."); }
     catch (e) { P.toast(oops(e)); await loadTests(); }

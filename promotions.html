@@ -1951,7 +1951,7 @@ function build(){
   for(const id of ids){const input=document.getElementById(id);if(!input)continue;const field=input.closest(".field");if(field){fields.appendChild(field);continue;}if(input.type==="checkbox"){const label=input.closest("label");if(label){const box=document.createElement("div");box.className="field";box.appendChild(label);fields.appendChild(box);}}}
   form.appendChild(section);
  });
- const buttons=document.getElementById("saveBtn")?.closest(".field");if(button){buttons.classList.add("pst-editor-actions");form.appendChild(button);}
+ const buttons=document.getElementById("saveBtn")?.closest(".field");if(buttons){buttons.classList.add("pst-editor-actions");form.appendChild(buttons);}
  const note=document.createElement("p");note.className="pst-studio-preview-note";note.textContent="Live preview reflects the visual design. Reward eligibility is enforced at checkout/payment.";previewCard.querySelector(".card-body")?.appendChild(note);
  document.getElementById("pstStudioNew").onclick=()=>{document.getElementById("newBtn")?.click();editor.scrollIntoView({behavior:"smooth",block:"start"})};
  function reflectType(){

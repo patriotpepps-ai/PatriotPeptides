@@ -8,7 +8,7 @@
   const P = window.PST, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], esc = P.esc, money = P.money;
   const BAGKEY = "ppu_partner_bag_v1";
   let me = null, user = null, profile = null, sheet = [], bag = {}, q = "", methods = [], pay = "", notes = "", busy = false, stats = null;
-  let tests = { tests: [] }; // Dec 15 2026: weekly lab tests runners + vendors can join (ppu_tests_mine / ppu_test_join)
+  let tests = { tests: [] }; // Dec 15 2026: weekly lab tests partners + vendors can join (ppu_tests_mine / ppu_test_join)
   let groups = [], grp = null, nbag = {}, gpay = "", gnotes = ""; // group order mode: bag holds the group lines, nbag the normal bag
   const el = () => $("[data-portal]");
   const loadBag = () => { try { const b = JSON.parse(localStorage.getItem(BAGKEY) || "{}"); return b && typeof b === "object" ? b : {}; } catch { return {}; } };

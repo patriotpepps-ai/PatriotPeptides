@@ -1,5 +1,5 @@
 /* Patriot Peptides USA · owner app: partner lab tests (Dec 15 2026). Partners → Tests.
-   Jeff posts the week's tests; runners + vendors join or leave in their portal until the join-by time (ppu_test_join). Here: every
+   Jeff posts the week's tests; partners + vendors join or leave in their portal until the join-by time (ppu_test_join). Here: every
    test with who's in and paid, edit / close / post results / cancel, and each partner's joins by month. Tables ppu_tests,
    ppu_test_members (owners only; partners go through ppu_tests_mine / ppu_test_join and never see each other).
    Dec 18 2026: each test gets a sample number (PPT-0001, made by the database). Write it on the vial (or print the label) and
@@ -53,12 +53,12 @@ ${t.results_url ? `<p class="small"><a href="${esc(t.results_url)}" target="_bla
     const lbl = k => new Date(`${k}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
     return `<section class="gbox ttally"><div class="tth"><h3>Tests joined by partner</h3><select data-tmonth aria-label="Month">${months.map(k => `<option value="${k}"${k === month ? " selected" : ""}>${lbl(k)}</option>`).join("")}</select></div>
 ${rows.length ? rows.map(([pid, ms]) => `<div class="tmrow"><span>${esc(pname(pid))}<small>${ms.map(m => esc(tests.find(t => t.id === m.test_id)?.title || "Test")).join(", ")}</small></span><b>${ms.length}</b></div>`).join("") : `<p class="muted small">No one joined a test in ${lbl(month)}.</p>`}
-<p class="muted small" style="margin:6px 0 0">${inM.length} join${inM.length === 1 ? "" : "s"} across ${rows.length} partner${rows.length === 1 ? "" : "s"} · ${partners.filter(p => p.status === "active").length} active runners and vendors</p></section>`;
+<p class="muted small" style="margin:6px 0 0">${inM.length} join${inM.length === 1 ? "" : "s"} across ${rows.length} partner${rows.length === 1 ? "" : "s"} · ${partners.filter(p => p.status === "active").length} active partners and vendors</p></section>`;
   }
   function draw() {
     const live = tests.filter(t => t.status === "open" || t.status === "closed"), done = tests.filter(t => !live.includes(t));
     host.innerHTML = `<style>.tcode{display:flex;align-items:center;gap:8px;margin:6px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px}.tcode span{font-size:.8rem;color:var(--muted)}.tcode b{font-size:1.25rem;letter-spacing:.04em;flex:1}</style>
-<p class="muted small" style="margin:0 0 8px">Post the week's tests. Runners and vendors join from their partner page until the join-by time, and only see their own tests. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p>
+<p class="muted small" style="margin:0 0 8px">Post the week's tests. Partners and vendors join from their partner page until the join-by time, and only see their own tests. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p>
 <button class="btn primary wide" type="button" data-tnew>+ Post a test</button>
 ${live.length ? live.map(testCard).join("") : `<p class="muted small" style="margin:12px 0">No open tests.</p>`}
 ${tally()}

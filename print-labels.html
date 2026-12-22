@@ -19,8 +19,8 @@ details{border-top:1px solid #2d3160;padding:12px 0}summary{cursor:pointer}.adj{
 <body>
 <main><h1>Case labels</h1><p style="margin:0 0 10px;color:#a6abcf">Tap a label to change what it says.</p><div id="list"></div>
 <details id="adj"><summary>Print is off-center or upside down?</summary><div class="adj"><label>Move right (mm)<input type="number" id="x" step="0.5" min="-10" max="10" value="0"></label><label>Move down (mm)<input type="number" id="y" step="0.5" min="-10" max="10" value="0"></label></div><label><input type="checkbox" id="flip"> Turn it upside down</label></details></main>
-<div class="bar"><p id="st" role="status"></p><button type="button" id="go">Print</button></div>
-<script src="js/ppu-case-label.js?v=2"></script>
+<div class="bar"><p id="st" role="status"></p><label id="allw" hidden style="text-align:center;margin-bottom:10px"><input type="checkbox" id="all"> Show every Bluetooth device</label><button type="button" id="go">Print</button></div>
+<script src="js/ppu-case-label.js?v=3"></script>
 <script>
 (async () => {
   const L = window.PPUCaseLabel, $ = id => document.getElementById(id), list = L.read(new URLSearchParams(location.search).get("l") || "");
@@ -34,7 +34,7 @@ details{border-top:1px solid #2d3160;padding:12px 0}summary{cursor:pointer}.adj{
   let ble = !!navigator.bluetooth, busy = false, total = 0; const btn = () => { $("go").textContent = `Print ${total} label${total === 1 ? "" : "s"}`; $("go").disabled = !total || busy || !ble; };
   const picked = L.rows($("list"), list, n => { total = n; btn(); });
   if (!navigator.bluetooth) { say("This browser can't reach the printer. Open this page in Bluefy.", true); return; }
-  $("go").onclick = async () => { busy = true; btn(); try { await L.print(picked(), adj(), say); } catch (e) { e?.name === "NotFoundError" ? say("No printer picked. Tap Print to try again.") : say(e?.message || "Couldn't print. Try again.", true); } busy = false; btn(); };
+  $("go").onclick = async () => { busy = true; btn(); try { await L.print(picked(), { ...adj(), all: $("all").checked }, say); $("allw").hidden = true; } catch (e) { $("allw").hidden = false; e?.name === "NotFoundError" ? say("No printer picked. Close the label app, turn the printer off and on, then tap Print.") : say(e?.message || "Couldn't print. Try again.", true); } busy = false; btn(); };
 })();
 </script>
 </body>

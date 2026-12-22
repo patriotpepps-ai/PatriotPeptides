@@ -42,11 +42,13 @@
   const full = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
   const SERVICES = [full("ff00"), full("18f0"), "49535343-fe7d-4ae5-8fa9-9fafd205e455", "e7810a71-73ae-499d-8c15-faa9aef0c3f2", full("ffe0"), full("fff0"), full("ae30"), full("fee7")];
   const BEST = /^(0000)?(ff02|2af1)|^49535343-8841/i;
+  // Quin / Phomemo printers usually show up under their serial number (Jeff's D450BT starts Q356E)
+  const NAMES = ["Q", "D450", "PM-", "PM2", "Phomemo", "Label"].map(namePrefix => ({ namePrefix }));
   let dev = null, ch = null;
-  async function connect(say) {
+  async function connect(say, all) {
     if (dev?.gatt?.connected && ch) return;
     ch = null;
-    if (!dev) { say("Pick your label printer from the list."); dev = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES }); }
+    if (!dev) { say("Pick your printer: the name starting with Q356, or D450BT."); dev = await navigator.bluetooth.requestDevice({ ...(all ? { acceptAllDevices: true } : { filters: NAMES }), optionalServices: SERVICES }); }
     say("Connecting…");
     try {
       const late = wait(15000).then(() => { throw new Error("The printer didn't answer. Turn it off and on, close the label app, and try again."); });
@@ -63,7 +65,7 @@
     for (let i = 0; i < bytes.length; i += 180) { await put(bytes.slice(i, i + 180)); if (!ack) await wait(18); }
   }
   async function print(list, opt, say) {
-    await fonts(); await connect(say);
+    await fonts(); await connect(say, opt?.all);
     const total = list.reduce((s, x) => s + x[1], 0); let done = 0;
     try { for (const [l, n] of list) { say(`Printing ${done + 1} of ${total}…`); await send(tspl(l, n, opt)); done += n; await wait(400 + n * 400); } }
     catch (e) { try { dev.gatt.disconnect(); } catch {} dev = null; ch = null; const er = new Error(`The printer stopped at ${l10(list, done)}. Check it, then print again.`); er.cause = e; throw er; }

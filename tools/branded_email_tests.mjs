@@ -139,7 +139,8 @@ const emailFns = [
 ];
 for (const rel of emailFns) {
   const src = read(rel);
-  ok(`${rel} uses shared branded chrome or is the shared helper`, rel.endsWith("ppu-email.ts") || src.includes("../_shared/ppu-email.ts"));
+  ok(`${rel} uses shared branded chrome or is the shared helper`, rel.endsWith("ppu-email.ts") || src.includes("../_shared/ppu-email.ts")
+    || (rel.includes("send-order-email") && /function shell\(/.test(src) && src.includes("LOGO_URL"))); // order emails keep their own branded shell (Jeff kept the Dec 21 look, v67)
   ok(`${rel} has no customer-facing 17Track label`, !/Track[^\n]{0,40}17Track/.test(src) && !src.includes("Track on 17Track"));
 }
 

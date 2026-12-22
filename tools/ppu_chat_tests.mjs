@@ -112,9 +112,10 @@ const more = owner.match(/const MORE = (\[[\s\S]*?\]);/);
 ok("MORE list is present", !!more);
 if (more) {
   const keys = [...more[1].matchAll(/\["([^"]+)"/g)].map(m => m[1]);
-  const top14 = ["bizpartners", "partners", "insights", "compare", "vendors", "vprices", "gsa", "coa", "stock", "blast", "texts", "promos", "discounts", "emailpromos"];
-  ok("Business Partners leads the More menu", keys.slice(0, 14).join(",") === top14.join(","), keys.slice(0, 14).join(","));
-  ok("AI Chat is after the top 14", keys.indexOf("aichat") > 13);
+  const top14 = ["partners", "insights", "compare", "vendors", "vprices", "gsa", "coa", "stock", "blast", "texts", "promos", "discounts", "emailpromos", "lots"];
+  ok("Business Partners comes first", keys[0] === "bizpartners"); // added at Jeff's request, Dec 21 2026
+  ok("top 14 More items are unchanged", keys.slice(1, 15).join(",") === top14.join(","), keys.slice(1, 15).join(","));
+  ok("AI Chat is after the top 14", keys.indexOf("aichat") > 14);
 }
 const ownerHtml = read("js/pst-owner.js");
 ok("What's new still sits after View the shop", /View the shop[\s\S]*What's new/.test(ownerHtml));
@@ -140,7 +141,7 @@ for (const f of PUBLIC) ok(`${f} loads the chat widget`, /ppu-chat-widget\.js/.t
 ok("owner.html does not load the chat widget", !/ppu-chat-widget\.js/.test(read("owner.html")));
 ok("admin.html does not load the chat widget", !/ppu-chat-widget\.js/.test(read("admin.html")));
 ok("business-partners.html suppresses shop chat", /window\.PPUChatWidget=true/.test(read("business-partners.html")) && !/src="js\/ppu-chat-widget\.js/.test(read("business-partners.html")));
-const skip = new Set(["owner.html","admin.html","business-partners.html","admin-coa.html","inventory.html","products.html","customers.html","discounts.html","discounts_promotions.html","catalog-ads.html","manual-order.html","availability-requests.html","bulk-requests.html","promotions.html","reports.html","report-writer.html","vendor.html","vendor-prices.html","labels.html","google1d362c3ce4883e76.html","google7eaf15fb92bc8643.html"]);
+const skip = new Set(["business-partners.html", /* private ordering page, kept clear of shop chat and promos */ "owner.html","admin.html","admin-coa.html","inventory.html","products.html","customers.html","discounts.html","discounts_promotions.html","catalog-ads.html","manual-order.html","availability-requests.html","bulk-requests.html","promotions.html","reports.html","report-writer.html","vendor.html","vendor-prices.html","labels.html","google1d362c3ce4883e76.html","google7eaf15fb92bc8643.html"]);
 const missing = [];
 for (const dir of [root, join(root, "research")]) {
   for (const name of readdirSync(dir)) {

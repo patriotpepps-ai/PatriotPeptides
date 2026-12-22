@@ -8,6 +8,7 @@
   const WAIT = "ppu-bp-signup", BAG = "ppu-bp-order", PAGE = "business-partners.html";
   const el = () => $("[data-bp]");
   const PILL = { open: ["Open", "pend"], placed: ["Placed · locked", "ok"], shipped: ["Shipped", "ship"], cancelled: ["Cancelled", "bad"] };
+  let tests = []; // lab tests they can join (bp_tests): what's tested and the dates only, never cost or names
   let page = { page_title: "Business Partners", page_intro: "" }, user = null, data = null;
   let cur = null, qty = {}, notes = "", dirty = false, q = "", busy = false, openId = null; // cur = the open order being changed (null = a new one)
   const rpc = async (fn, args) => { const { data: d, error } = await P.client().rpc(fn, args); if (error) throw error; return d; };
@@ -79,7 +80,7 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<butt
     if (!m) { el().innerHTML = `${head("Finish signing up so we know where to ship your orders.")}${who}<form class="form authcard" data-f="finish">${fields({}, false)}<button class="btn primary wide" type="submit">Sign up</button><p class="notice" data-msg hidden role="status"></p></form>`; return; }
     if (m.status !== "approved") {
       el().innerHTML = `${head()}<div class="mgate">${P.icon(m.status === "pending" ? "check" : "lock", 28)}<h2 class="serif">${m.status === "pending" ? "You're signed up" : "Account paused"}</h2><p class="muted">${m.status === "pending" ? "We'll review your sign-up and email you when your account is ready. Then log in here to see the list and order." : "Your Business Partner account is paused right now."}</p><a class="btn ghost" href="contact.html">Contact us</a></div>${who}`; return; }
-    pick(); draw();
+    pick(); draw(); loadTests();
   }
   function pick() { // the open order, or a new one from what they'd started
     cur = data.orders.find(o => o.status === "open") || null; dirty = false; qty = {}; notes = cur?.notes || "";
@@ -127,10 +128,27 @@ ${payHtml(o)}
 <p class="muted small">${o.status === "open" ? "You can add or remove items below until we place this order." : o.status === "placed" ? "Placed with Honey Pot, so it can't be changed." : ""}</p>
 <div class="oacts"><button class="btn ghost sm" type="button" data-print>Print</button><button class="btn ghost sm" type="button" data-pdf>Save as PDF</button>${o.status === "open" ? `${o.confirm_sent_at ? "" : `<button class="btn ghost sm" type="button" data-mail>Email me a copy</button>`}<button class="btn danger sm" type="button" data-cancel>Cancel order</button>` : ""}</div></div></details>`;
   }
+  /* ---------- lab tests ---------- */
+  const shortDay = d => new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  const joinBy = t => new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  function testsHtml() {
+    if (!tests.length) return "";
+    return `<section class="vtests"><h2 class="serif" style="margin:22px 0 6px">Join a test</h2><p class="muted small">When you join a test, you'll receive a payment link for it once the test is initiated.</p>${tests.map(t => `<div class="vtest${t.joined ? " in" : ""}" data-test="${esc(t.id)}"><div><b>${esc(t.title)}</b>${t.tests ? `<small>${esc(t.tests)}</small>` : ""}<small>${esc([`Week of ${shortDay(t.test_week)}`, t.open && t.join_by ? `join by ${joinBy(t.join_by)}` : ""].filter(Boolean).join(" · "))}</small>${/^https:\/\//i.test(t.results_url || "") ? `<a class="btn ghost sm" style="margin-top:6px" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
+${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" data-testjoin="0">You're in · Leave</button>` : t.joined ? `<span class="gchip ok">You're in</span>` : t.full ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-testjoin="1">Join</button>`}</div>`).join("")}</section>`;
+  }
+  const drawTests = () => { const n = $("[data-tests]"); if (n) n.innerHTML = testsHtml(); };
+  async function loadTests() { try { tests = (await rpc("bp_tests")) || []; } catch { tests = []; } drawTests(); } // ordering still works if this doesn't load
+  async function joinTest(b) {
+    const id = b.closest("[data-test]").dataset.test, on = b.dataset.testjoin === "1"; if (!on && !confirm("Leave this test?")) return;
+    b.disabled = true;
+    try { tests = (await rpc("bp_test_join", { p_test: id, p_join: on })) || []; drawTests(); P.toast(on ? "You're in. Results will show here when they're back." : "You're off this test."); }
+    catch (e) { P.toast(oops(e)); await loadTests(); }
+  }
   function draw() {
     const m = data.member;
     el().innerHTML = `${head()}<p class="muted small">Hi ${esc(m.name.split(/\s+/)[0])} · <button type="button" class="linkish" data-details>My details</button> · <button type="button" class="linkish" data-logout>Log out</button></p>
 ${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</h2>${data.orders.map(card).join("")}` : ""}
+<div data-tests>${testsHtml()}</div>
 <h2 class="serif" style="margin:26px 0 6px">${cur ? `Change order ${esc(cur.order_number)}` : "New order"}</h2><p class="muted small" style="white-space:pre-line">${esc(data.list_note)}</p>
 <input class="psearch" type="search" data-search value="${esc(q)}" placeholder="Search ${data.products.length} items" aria-label="Search the Honey Pot list"><div class="vlist" data-list></div><div data-vbar></div>`;
     list(); bar();
@@ -195,6 +213,7 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     if (hit("[data-resend]")) { const f = hit("form"), msg = $("[data-msg]", f); try { await sendCode(f.dataset.email); say(msg, "New code sent. Use the newest one.", "ok"); } catch (err) { say(msg, oops(err)); } return; }
     if (hit("[data-details]")) return details();
     if (hit("[data-review]")) return review();
+    const tj = hit("[data-testjoin]"); if (tj) return joinTest(tj);
     const st = hit("[data-step]"); if (st) { const k = st.closest("[data-k]").dataset.k; return setQty(k, (qty[k] || 0) + Number(st.dataset.step)); }
     const o = data?.orders?.find(x => x.id === hit("[data-oid]")?.dataset.oid); if (!o) return;
     if (hit("[data-print]")) return PPUBizDoc.print(o);

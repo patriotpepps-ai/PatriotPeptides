@@ -30,10 +30,10 @@
   // owner app open in Bluefy: print right from this sheet, no second page
   async function printHere(list, btn) {
     const L = window.PPUCaseLabel, box = btn.closest(".osheet"); let st = box.querySelector("[data-lst]");
-    if (!st) { btn.insertAdjacentHTML("beforebegin", `<p class="status" data-lst role="status"></p><label class="small" data-lall hidden><input type="checkbox"> Show every Bluetooth device</label>`); st = box.querySelector("[data-lst]"); }
+    if (!st) { btn.insertAdjacentHTML("beforebegin", `<p class="status" data-lst role="status"></p><label class="small" data-lall style="display:none"><input type="checkbox"> Show every Bluetooth device</label>`); st = box.querySelector("[data-lst]"); }
     const all = box.querySelector("[data-lall]"), old = btn.textContent; btn.disabled = true;
-    try { await L.print(list, { ...L.adjust(), all: all.firstElementChild.checked }, t => { st.textContent = t; }); all.hidden = true; all.firstElementChild.checked = false; }
-    catch (e) { all.hidden = false; st.textContent = e?.name === "NotFoundError" ? "No printer picked. Close the label app, turn the printer off and on, then tap Print." : e?.message || "Couldn't print. Try again."; }
+    try { await L.print(list, { ...L.adjust(), all: all.firstElementChild.checked }, t => { st.textContent = t; }); all.style.display = "none"; all.firstElementChild.checked = false; }
+    catch (e) { all.style.display = ""; st.textContent = e?.name === "NotFoundError" ? "No printer picked. Close the label app, turn the printer off and on, then tap Print." : e?.message || "Couldn't print. Try again."; }
     btn.disabled = false; btn.textContent = old;
   }
   async function printLabels(list, btn) { // list = [[lot, copies], …]

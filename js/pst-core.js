@@ -52,7 +52,9 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   function client() {
     if (sb) return sb;
     if (!window.supabase?.createClient) throw new Error("Couldn't connect. Check your connection and refresh.");
-    sb = window.supabase.createClient(CFG.url, CFG.key);
+    // Dec 22 2026: an email sign-in link tapped twice comes back with #error=...otp_expired, and the library answers that by logging the person OUT. Drop the error first, so whoever is logged in stays logged in.
+    try { if (/[#&]error(_code)?=/.test(location.hash)) { window.__linkUsed = true; history.replaceState(history.state, "", location.pathname + location.search); } else if (/[#&]access_token=/.test(location.hash) && /[#&]type=magiclink\b/.test(location.hash)) window.__linkIn = true; } catch {} // __linkIn: they just signed in from an email link
+    sb =window.supabase.createClient(CFG.url, CFG.key);
     try { sb.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY" && !/reset-password\.html$/.test(location.pathname)) location.href = "reset-password.html"; }); } catch {} // code-style reset links
     return sb;
   }
@@ -1443,7 +1445,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
       const s = document.createElement("script"); s.src = "js/ppu-chat-widget.js?v=4"; s.defer = true; document.head.appendChild(s);
     } catch {}
   });
-  document.addEventListener("click", async e => { if (!e.target.closest("[data-signout-g]")) return; e.preventDefault(); try { (localStorage.removeItem("pst-shelf-cache"), await client().auth.signOut()); } catch {} location.href = "index.html"; });
+  document.addEventListener("click", async e => { if (!e.target.closest("[data-signout-g]")) return; e.preventDefault(); try { (localStorage.removeItem("pst-shelf-cache"), await client().auth.signOut({ scope: "local" })); } catch {} location.href = "index.html"; }); // local: this device only, their phone or app stays logged in
   // pages with a Build-A-Kit line (homepage) show his current tiers, or hide it when kits are off
   document.addEventListener("DOMContentLoaded", () => { if (!document.querySelector("[data-kittext]")) return;
     kitCfg().then(() => document.querySelectorAll("[data-kittext]").forEach(el => { const t = kitText(); if (t) el.textContent = t; else (el.closest("[data-kitpromo]") || el).hidden = true; })); });

@@ -42,7 +42,7 @@ ${email ? `<label>Email<input name="email" type="email" autocomplete="email" inp
 
   function welcome(view = "login") {
     const up = view === "signup";
-    el().innerHTML = `${head(page.page_intro)}<div class="authcard" style="margin-top:20px"><div class="oseg two" role="tablist"><button type="button" role="tab" aria-selected="${!up}" class="${up ? "" : "on"}" data-view="login">Log in</button><button type="button" role="tab" aria-selected="${up}" class="${up ? "on" : ""}" data-view="signup">Sign up</button></div>
+    el().innerHTML = `${head(page.page_intro)}<div class="authcard" style="margin-top:20px"><div data-where style="margin:0 0 20px;padding:0 0 6px;border-bottom:1px solid var(--line)"><p class="muted small" style="margin:0">Where are you logging in?</p><div class="oseg two"><button type="button" data-shoplogin>Regular site</button><button type="button" class="on" aria-current="page">Business Partners</button></div></div><div class="oseg two" role="tablist"><button type="button" role="tab" aria-selected="${!up}" class="${up ? "" : "on"}" data-view="login">Log in</button><button type="button" role="tab" aria-selected="${up}" class="${up ? "on" : ""}" data-view="signup">Sign up</button></div>
 ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}${pwBox("password", "Create a password (at least 8 characters)", "sp", true)}<button class="btn primary wide" type="submit">Sign up</button><p class="notice" data-msg hidden role="status"></p></form>`
       : `<form class="form" data-f="login"><label>Email<input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" required value="${esc(local.get(WAIT)?.email || "")}"></label>${pwBox("password", "Password", "lp")}<button class="btn primary wide" type="submit">Log in</button><p class="notice" data-msg hidden role="status"></p><button class="btn ghost wide" type="button" data-codelogin>Email me a login code instead</button><p class="authhelp"><button type="button" class="linkish" data-forgot>Forgot or never made a password?</button></p></form>`}</div>`;
   }
@@ -243,6 +243,7 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     if (hit("[data-logout]")) { local.set(BAG, null); await P.client().auth.signOut(); location.reload(); return; }
     if (hit("[data-resend]")) { const f = hit("form"), msg = $("[data-msg]", f); try { await sendCode(f.dataset.email); say(msg, "New code sent. Use the newest one.", "ok"); } catch (err) { say(msg, oops(err)); } return; }
     if (hit("[data-codelogin]") || hit("[data-forgot]")) { const f = hit("form"), msg = $("[data-msg]", f), b = hit("button"); if (busy || !f.email.reportValidity()) return; busy = b.disabled = true; say(msg, ""); try { await emailCode(f.email.value.trim().toLowerCase(), !!hit("[data-forgot]")); } catch (err) { say(msg, oops(err)); } busy = b.disabled = false; return; }
+    if (hit("[data-shoplogin]")) { location.href = "login.html"; return; }
     if (hit("[data-pwskip]")) { window.__holdReload = false; return show(); }
     if (hit("[data-password]")) return P.sheet(`<h2 class="serif">${hasPw() ? "Change password" : "Create a password"}</h2>${pwForm()}`, { label: "Password" });
     if (hit("[data-details]")) return details();

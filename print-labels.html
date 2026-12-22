@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b1747">
+<link rel="icon" href="favicon.ico" sizes="any">
+<title>Print case labels | Patriot Peptides USA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1020;color:#eef0ff;font:16px/1.4 -apple-system,system-ui,Arial,sans-serif;padding:env(safe-area-inset-top,0) 0 calc(120px + env(safe-area-inset-bottom,0))}
+main{max-width:520px;margin:0 auto;padding:16px}h1{font-size:1.4rem;margin:4px 0 12px}
+.l{display:grid;grid-template-columns:150px 1fr 74px;gap:12px;align-items:center;border-top:1px solid #2d3160;padding:10px 0}.l canvas{width:150px;height:auto;border-radius:4px;display:block}.l small{display:block;color:#a6abcf}
+input[type=number]{width:100%;font:inherit;padding:10px 8px;border-radius:6px;border:1px solid #46508c;background:#11142e;color:inherit}
+.bar{position:fixed;inset:auto 0 0;background:#11142e;border-top:1px solid #2d3160;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0))}.bar>*{max-width:488px;margin:0 auto;display:block;width:100%}
+button{font:inherit;font-weight:700;border:0;border-radius:8px;background:#c3172c;color:#fff;padding:15px}button:disabled{opacity:.6}#st{text-align:center;margin:0 auto 8px;min-height:1.4em}#st.err{color:#ffb4b4}
+details{border-top:1px solid #2d3160;padding:12px 0}summary{cursor:pointer}.adj{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}.adj label{font-size:.9rem;color:#a6abcf}
+</style>
+</head>
+<body>
+<main><h1>Case labels</h1><div id="list"></div>
+<details id="adj"><summary>Print is off-center or upside down?</summary><div class="adj"><label>Move right (mm)<input type="number" id="x" step="0.5" min="-10" max="10" value="0"></label><label>Move down (mm)<input type="number" id="y" step="0.5" min="-10" max="10" value="0"></label></div><label><input type="checkbox" id="flip"> Turn it upside down</label></details></main>
+<div class="bar"><p id="st" role="status"></p><button type="button" id="go">Print</button></div>
+<script src="js/ppu-case-label.js?v=1"></script>
+<script>
+(async () => {
+  const L = window.PPUCaseLabel, $ = id => document.getElementById(id), list = L.read(new URLSearchParams(location.search).get("l") || "");
+  const say = (t, err) => { $("st").textContent = t; $("st").className = err ? "err" : ""; };
+  if (!list.length) { $("go").hidden = true; $("adj").hidden = true; $("list").textContent = "Open Lots & labels in the owner app and tap Print. Your labels show up here."; return; }
+  const KEY = "ppu_label_adjust"; let a = {}; try { a = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+  $("x").value = a.x || 0; $("y").value = a.y || 0; $("flip").checked = !!a.flip;
+  const adj = () => ({ x: +$("x").value || 0, y: +$("y").value || 0, flip: $("flip").checked });
+  $("adj").onchange = () => { try { localStorage.setItem(KEY, JSON.stringify(adj())); } catch {} };
+  await L.fonts();
+  list.forEach(([l, n], i) => { const d = document.createElement("div"); d.className = "l"; const t = document.createElement("div"); t.textContent = `${l.product_name} ${l.strength}`; const s = document.createElement("small"); s.textContent = l.lot_number; t.append(s);
+    const q = document.createElement("input"); q.type = "number"; q.min = 0; q.max = 99; q.value = n; q.inputMode = "numeric"; q.setAttribute("aria-label", `Labels for ${l.lot_number}`); q.dataset.i = i; d.append(L.draw(l, 440, 240), t, q); $("list").append(d); });
+  const picked = () => list.map(([l], i) => [l, Math.max(0, Math.min(99, parseInt(document.querySelector(`[data-i="${i}"]`).value, 10) || 0))]).filter(x => x[1]);
+  const count = () => { const n = picked().reduce((s, x) => s + x[1], 0); $("go").textContent = `Print ${n} label${n === 1 ? "" : "s"}`; $("go").disabled = !n; }; $("list").oninput = count; count();
+  if (!navigator.bluetooth) { say("This browser can't reach the printer. Open this page in Bluefy.", true); $("go").disabled = true; $("list").oninput = null; return; }
+  $("go").onclick = async () => { $("go").disabled = true; try { await L.print(picked(), adj(), say); } catch (e) { e?.name === "NotFoundError" ? say("No printer picked. Tap Print to try again.") : say(e?.message || "Couldn't print. Try again.", true); } $("go").disabled = false; };
+})();
+</script>
+</body>
+</html>

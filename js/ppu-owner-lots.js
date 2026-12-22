@@ -13,66 +13,53 @@
   const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Chicago" });
   const labelUrl = l => `labels.html?lot=${encodeURIComponent(l.lot_number)}`;
 
-  /* Case labels (Dec 22 2026): Jeff's 2.2 x 1.2 in thermal label, filled from the lot. Shop name, product, strength, lot number.
-     iPhone: a PDF (one page per label) opens the share sheet, because the Bluetooth label printer only prints from its own app.
-     Computer: the normal print dialog, page already set to the label size. */
-  const LW = 2.2, LH = 1.2, JSPDF = "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js";
+  /* Case labels (Dec 22 2026, js/ppu-case-label.js). Phone: opens print-labels.html, which prints over Bluetooth at 2.2 x 1.2 in; on
+     iPhone that page opens in the free Bluefy browser (Safari has no Bluetooth for websites). Computer: the normal print dialog. */
   const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  let readyP = null; // PDF tool and fonts load when Lots opens, so a tap can go straight to the share sheet
-  const ready = () => readyP || (readyP = (async () => {
-    if (!document.querySelector("link[data-lblfont]")) await new Promise(ok => { const l = document.createElement("link"); l.rel = "stylesheet"; l.dataset.lblfont = "1"; l.href = "https://fonts.googleapis.com/css2?family=Noto+Sans:wght@500&family=Noto+Serif:wght@400&display=swap"; l.onload = l.onerror = ok; setTimeout(ok, 3000); document.head.appendChild(l); });
-    await Promise.race([Promise.all([document.fonts.load('500 40px "Noto Sans"'), document.fonts.load('400 40px "Noto Serif"')]).catch(() => {}), new Promise(ok => setTimeout(ok, 3000))]);
-    if (!window.jspdf?.jsPDF) await new Promise((ok, no) => { const s = document.createElement("script"); s.src = JSPDF; s.onload = ok; s.onerror = () => no(new Error("The label tool didn't load. Check your connection and try again.")); document.head.appendChild(s); });
-  })().catch(e => { readyP = null; throw e; }));
-  function caseLabel(l) {
-    const W = 1320, H = 720, c = document.createElement("canvas"); c.width = W; c.height = H;
-    const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#000"; g.textAlign = "center";
-    const put = (t, wt, fam, size, max, x, y) => { const f = s => g.font = `${wt} ${s}px ${fam}`; f(size); const w = g.measureText(t).width; if (w > max) f(Math.floor(size * max / w)); g.fillText(t, x, y); };
-    const sans = '"Noto Sans",Arial,sans-serif', mg = String(l.strength || "").trim();
-    put("Patriot Peptides USA", 500, sans, 122, W * .88, W / 2, H * .235);
-    put(l.product_name, 400, '"Noto Serif",Georgia,serif', 250, W * .92, W / 2, H * .6);
-    if (mg) { put(mg, 500, sans, 122, W * .3, W * .215, H * .875); put(l.lot_number, 500, sans, 114, W * .53, W * .68, H * .875); }
-    else put(l.lot_number, 500, sans, 122, W * .88, W / 2, H * .875);
-    return c.toDataURL("image/png");
+  const BF = "ppu_bluefy_ok", bluefyOk = v => { try { if (v) localStorage.setItem(BF, "1"); else if (v === false) localStorage.removeItem(BF); return localStorage.getItem(BF) === "1"; } catch { return false; } };
+  function openBluefy(url, onMiss) { // the page goes to the background when Bluefy opens; if it doesn't, Bluefy isn't there
+    let left = false; const seen = () => { if (document.hidden) { left = true; bluefyOk(true); } };
+    document.addEventListener("visibilitychange", seen);
+    setTimeout(() => { document.removeEventListener("visibilitychange", seen); if (!left) { bluefyOk(false); onMiss?.(); } }, 2500);
+    location.href = "bluefy://open?url=" + encodeURIComponent(url);
   }
-  async function printLabels(list, btn) { // list = [lot, copies]
-    const pages = []; if (!list.length) return P.toast("Pick at least one label.");
+  function setupSheet(url) {
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print from your iPhone</h2><p class="small">Bluefy is a free app that lets this site talk to your label printer. You only install it once.</p><div class="obar"><a class="btn ghost wide" href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">1. Get Bluefy</a><button class="btn primary wide" type="button" data-lgo>2. Print</button></div></div>`, "Print from your iPhone");
+    w.querySelector("[data-lgo]").onclick = () => openBluefy(url, () => P.toast("Bluefy didn't open. Install it, then tap Print."));
+  }
+  async function printLabels(list, btn) { // list = [[lot, copies], …]
+    const L = window.PPUCaseLabel; if (!list.length) return P.toast("Pick at least one label."); if (!L) return P.toast("The label tool didn't load. Reload and try again.");
+    if (isPhone()) { const url = L.link(list); if (navigator.bluetooth) location.href = url; else if (bluefyOk()) openBluefy(url, () => setupSheet(url)); else setupSheet(url); return; }
     const old = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = "Making labels…"; }
     try {
-      await ready();
-      for (const [l, n] of list) { const src = caseLabel(l); for (let i = 0; i < n; i++) pages.push([src, l.id]); }
-      const name = list.length === 1 ? `${list[0][0].lot_number}-label.pdf` : `case-labels-${today()}.pdf`;
-      if (isPhone()) {
-        const doc = new window.jspdf.jsPDF({ unit: "in", format: [LW, LH], orientation: "landscape", compress: true });
-        pages.forEach(([src, id], i) => { if (i) doc.addPage([LW, LH], "landscape"); doc.addImage(src, "PNG", 0, 0, LW, LH, id, "FAST"); });
-        const blob = doc.output("blob"), file = new File([blob], name, { type: "application/pdf" });
-        if (navigator.canShare?.({ files: [file] })) {
-          try { await navigator.share({ files: [file] }); }
-          catch (e) { if (e?.name !== "NotAllowedError") throw e; // took too long since the tap: ask for a fresh one
-            const w = P.sheet(`<div class="osheet"><h2 class="serif">${pages.length} label${pages.length === 1 ? "" : "s"} ready</h2><div class="obar"><button class="btn primary wide" type="button" data-lgo>Print</button></div></div>`, "Labels ready");
-            w.querySelector("[data-lgo]").onclick = () => navigator.share({ files: [file] }).then(() => P.closeSheet(), () => {}); }
-        } else doc.save(name);
-      } else {
-        const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0"; f.title = "Labels"; document.body.appendChild(f);
-        const d = f.contentDocument; d.open(); d.write(`<!doctype html><title>${esc(name.replace(".pdf", ""))}</title><style>@page{size:${LW}in ${LH}in;margin:0}html,body{margin:0}img{display:block;width:${LW}in;height:${LH}in;break-after:page}img:last-child{break-after:auto}</style>${pages.map(([s]) => `<img src="${s}" alt="">`).join("")}`); d.close();
-        await Promise.all([...d.images].map(i => i.decode().catch(() => {}))); f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000);
-      }
-    } catch (e) { if (e?.name !== "AbortError") P.toast(e?.message || "Couldn't make the labels."); }
+      await L.fonts(); const pages = [];
+      for (const [l, n] of list) { const src = L.draw(l).toDataURL("image/png"); for (let i = 0; i < n; i++) pages.push(src); }
+      const f = document.createElement("iframe"); f.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0"; f.title = "Labels"; document.body.appendChild(f);
+      const d = f.contentDocument; d.open(); d.write(`<!doctype html><title>Case labels</title><style>@page{size:${L.W}in ${L.H}in;margin:0}html,body{margin:0}img{display:block;width:${L.W}in;height:${L.H}in;break-after:page}img:last-child{break-after:auto}</style>${pages.map(s => `<img src="${s}" alt="">`).join("")}`); d.close();
+      await Promise.all([...d.images].map(i => i.decode().catch(() => {}))); f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 60000);
+    } catch (e) { P.toast(e?.message || "Couldn't make the labels."); }
     finally { if (btn) { btn.disabled = false; btn.textContent = old; } }
   }
   // every label from one receive, newest first
-  function printAll(first) {
-    const act = rows.filter(l => l.status === "active"), key = l => l.po_number || "No PO", pos = [...new Set(act.map(key))];
+  function printAll(from) { // from = one PO's lots when opened from the PO itself
+    const act = from || rows.filter(l => l.status === "active"), key = l => l.po_number || "No PO", pos = [...new Set(act.map(key))];
     if (!pos.length) return P.toast("No active lots to print.");
-    let po = first || pos[0];
-    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2><label>PO<select data-lpo>${pos.map(p => `<option${p === po ? " selected" : ""}>${esc(p)}</option>`).join("")}</select></label><p class="muted small">How many of each label. Put 0 to skip one.</p><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
+    let po = pos[0];
+    const w = P.sheet(`<div class="osheet"><style>.lblq{display:flex;gap:4px;align-items:center}.lblq .btn{min-width:40px;width:auto;padding:8px 0;flex:none}.lblq input{min-width:0;width:100%;text-align:center}</style><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(po)}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option>${esc(p)}</option>`).join("")}</select></label>`}<p class="muted small">How many of each label. Put 0 to skip one.</p><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
     const list = () => act.filter(l => key(l) === po), box = w.querySelector("[data-lpl]"), go = w.querySelector("[data-lpgo]");
-    const picked = () => list().map(l => [l, Math.max(0, Math.min(50, parseInt(box.querySelector(`[data-ln="${l.id}"]`)?.value, 10) || 0))]).filter(x => x[1]);
+    const picked = () => list().map(l => [l, Math.max(0, Math.min(99, parseInt(box.querySelector(`[data-ln="${l.id}"]`)?.value, 10) || 0))]).filter(x => x[1]);
     const count = () => { const n = picked().reduce((s, x) => s + x[1], 0); go.textContent = `Print ${n} label${n === 1 ? "" : "s"}`; };
-    const fill = () => { box.innerHTML = list().map(l => `<div class="lotcode"><span>${esc(l.product_name)} ${esc(l.strength || "")}<br><small class="muted">${esc(l.lot_number)}</small></span><input type="number" min="0" max="50" inputmode="numeric" value="1" data-ln="${esc(l.id)}" aria-label="Labels for ${esc(l.lot_number)}"></div>`).join(""); count(); };
-    w.querySelector("[data-lpo]").onchange = e => { po = e.target.value; fill(); }; box.oninput = count; go.onclick = () => printLabels(picked(), go); fill();
+    const fill = () => { box.innerHTML = list().map(l => `<div class="lotcode"><span>${esc(l.product_name)} ${esc(l.strength || "")}<br><small class="muted">${esc(l.lot_number)}${l.qty != null ? ` · ${esc(l.qty)} vials` : ""}</small></span><span class="lblq"><button class="btn ghost sm" type="button" data-lstep="-1" aria-label="One fewer">−</button><input type="number" min="0" max="99" inputmode="numeric" value="1" data-ln="${esc(l.id)}" aria-label="Labels for ${esc(l.lot_number)}"><button class="btn ghost sm" type="button" data-lstep="1" aria-label="One more">+</button></span></div>`).join(""); count(); };
+    const pick = w.querySelector("[data-lpo]"); if (pick) pick.onchange = e => { po = e.target.value; fill(); }; box.oninput = count;
+    box.onclick = e => { const b = e.target.closest("[data-lstep]"); if (!b) return; const i = b.parentNode.querySelector("input"); i.value = Math.max(0, Math.min(99, (parseInt(i.value, 10) || 0) + +b.dataset.lstep)); count(); }; go.onclick = () => printLabels(picked(), go); fill();
   }
 
+  // "Print case labels" on a purchase order
+  document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-polabels]"); if (!b) return; e.preventDefault(); b.disabled = true;
+    const { data, error } = await db().from("ppu_lots").select("*").eq("po_number", b.dataset.polabels).order("lot_number"); b.disabled = false;
+    if (error) return P.toast(error.message); if (!data?.length) return P.toast("No lot numbers on this PO yet. Receive it first."); printAll(data);
+  });
   async function load() {
     const [a, b, c] = await Promise.all([
       db().from("ppu_lots").select("*").order("created_at", { ascending: false }).limit(2000),
@@ -240,7 +227,6 @@ ${codes.length ? codes.map(c => `<div class="lotcode"><span>${esc(rows.find(l =>
         if (error) return P.toast(error.message);
         settings = { ...settings, ...patch }; P.toast("Saved. New lots use this format.");
       }); }
-    ready().catch(() => {});
     try { await load(); draw(); } catch (err) { el.innerHTML = `<p class="notice err">${esc(err.message)}</p>`; }
   }
 
@@ -249,7 +235,6 @@ ${codes.length ? codes.map(c => `<div class="lotcode"><span>${esc(rows.find(l =>
     let lots = [];
     for (let i = 0; i < 4 && !lots.length; i++) { const r = await db().from("ppu_lots").select("*").in("incoming_id", lineIds); lots = r.data || []; if (!lots.length) await new Promise(ok => setTimeout(ok, 500)); }
     if (!lots.length) return;
-    ready().catch(() => {});
     const w = P.sheet(`<form class="osheet" data-lnew><div class="oshead"><div><small class="muted">${esc(po)} received</small><h2 class="serif">New lot number${lots.length === 1 ? "" : "s"}</h2></div></div>
 <p class="muted small">Type the supplier's batch # from each box or COA (optional, you can add it later under More → Lots &amp; labels).</p>
 ${lots.map(l => `<div class="lotnew"><div><b class="lotno">${esc(l.lot_number)}</b><small>${esc(l.product_name)} ${esc(l.strength || "")}${l.qty != null ? ` · ${esc(l.qty)} vials` : ""}</small></div>

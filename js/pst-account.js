@@ -31,7 +31,7 @@
     root.innerHTML = `<p class="muted">Loading your account…</p>`;
     profile = await P.getProfile(user);
     admin = await P.isAdmin(user).catch(() => false);
-    partner = await P.client().rpc("ppu_my_partner").then(r => r.data || null, () => null); // partners get a button to their portal
+    let biz; [partner, biz] = await Promise.all([P.client().rpc("ppu_my_partner").then(r => r.data || null, () => null), bizPartner()]); // partners and Business Partners get a button to their page
     let r = await P.client().from("orders").select("id,order_number,status,order_status,total,subtotal,shipping,tax,payment_status,payment_method,tracking_number,tracking_carrier,customer_notes,created_at,updated_at,send_pepkeep").eq("customer_id", user.id).order("created_at", { ascending: false });
     if (r.error) r = await P.client().from("orders").select("id,order_number,status,total,subtotal,shipping,tax,payment_status,tracking_number,tracking_carrier,created_at").eq("customer_id", user.id).order("created_at", { ascending: false });
     orders = r.data || []; items = {};
@@ -44,7 +44,7 @@
     legacy = await P.client().from("ppu_legacy_orders").select("woo_order,ordered_at,status,total,shipping,payment_method,items").order("ordered_at", { ascending: false }).then(r => r.data || [], () => []); // orders from the old WooCommerce store
     mine = await P.myProducts(await P.myHistory(user)).catch(() => []);
     const due = mine.filter(m => !m.inProgress && m.left <= 7).map(m => ({ days: m.left }));
-    root.innerHTML = `<div class="hello"><img src="img/pst-emblem-96.webp" width="52" height="52" alt=""><div><small>${esc(profile?.customer_number ? "Customer PP-C" + profile.customer_number : "My account")}</small><h1 class="serif" style="font-size:2.2rem;margin:0">Hi, ${esc(P.firstName(profile, user))}</h1></div><button class="btn ghost sm hsign" type="button" data-signout>Sign out</button></div>${admin ? `<a class="ownercta" href="owner.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open the owner app</b><small>Orders, payments, customers, products</small></span><span class="oc-go">›</span></a>` : ""}${partner && partner.status !== "paused" ? `<a class="ownercta" href="vendor.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open your partner portal</b><small>${esc(partner.tier_name || "Partner")} ${partner.tier === 1 ? "· your code and earnings" : "· your pricing and orders"}</small></span><span class="oc-go">›</span></a>` : ""}
+    root.innerHTML = `<div class="hello"><img src="img/pst-emblem-96.webp" width="52" height="52" alt=""><div><small>${esc(profile?.customer_number ? "Customer PP-C" + profile.customer_number : "My account")}</small><h1 class="serif" style="font-size:2.2rem;margin:0">Hi, ${esc(P.firstName(profile, user))}</h1></div><button class="btn ghost sm hsign" type="button" data-signout>Sign out</button></div>${admin ? `<a class="ownercta" href="owner.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open the owner app</b><small>Orders, payments, customers, products</small></span><span class="oc-go">›</span></a>` : ""}${biz ? `<a class="ownercta" href="business-partners.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open Business Partners</b><small>Your list, orders and tests</small></span><span class="oc-go">›</span></a>` : ""}${partner && partner.status !== "paused" ? `<a class="ownercta" href="vendor.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open your partner portal</b><small>${esc(partner.tier_name || "Partner")} ${partner.tier === 1 ? "· your code and earnings" : "· your pricing and orders"}</small></span><span class="oc-go">›</span></a>` : ""}
 <div class="acct"><nav class="atabs" aria-label="Account sections">${[["orders", "Orders"], ["running-low", `Running low${due.filter(d => d.days <= 7).length ? ` (${due.filter(d => d.days <= 7).length})` : ""}`], ["subs", "Subscriptions"], ["rewards", "Rewards"], ["profile", "Profile"], ["alerts", "Notifications"]].map(([k, t]) => `<button class="tab" type="button" data-tab="${k}">${t}</button>`).join("")}</nav><div data-pane></div></div>`;
     root.addEventListener("click", accountClick);
     showTab((location.hash || "#orders").slice(1));
@@ -234,8 +234,11 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
   const LAST = "ppu-last-email";
   const remember = e => { try { localStorage.setItem(LAST, String(e || "").trim().toLowerCase()); } catch {} };
   const lastEmail = () => { try { return localStorage.getItem(LAST) || ""; } catch { return ""; } };
+  const bizPartner = () => Promise.race([P.client().rpc("bp_me").then(r => r.data?.member?.status === "approved", () => false), new Promise(r => setTimeout(r, 4000, false))]);
   function login() {
     const to = safeRedirect(P.params.get("redirect"), "account.html");
+    // an approved Business Partner logging in here goes to their page, unless they picked Regular site or were headed somewhere specific (checkout, an order)
+    const go = async () => P.params.get("site") !== "shop" && /^(account|catalog|index)\.html$/.test(to) && await bizPartner() ? "business-partners.html" : to;
     const cf = $("[data-form=code]"), vf = $("[data-form=verify]"), cmsg = $("[data-cmsg]"), vmsg = $("[data-vmsg]"), pwalt = $("[data-pwalt]"), pf = $("[data-form=login]");
     if (P.params.get("password") === "reset") { pwalt.open = true; notice($("[data-msg]"), "Password updated. Sign in with your new password.", "ok"); }
     if (P.params.get("app") === "1" || P.isStandalone()) { // first launch of the Home Screen app: sign in once, stay signed in
@@ -247,7 +250,7 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
       card.querySelector("[data-guest]").addEventListener("click", () => { sessionStorage.setItem("pst_app_guest", "1"); location.replace(to === "account.html" ? "catalog.html" : to); });
     }
     $$("a[data-keep-redirect]").forEach(a => { if (P.params.get("redirect")) a.href += (a.href.includes("?") ? "&" : "?") + "redirect=" + encodeURIComponent(P.params.get("redirect")); });
-    P.getUser().then(u => { if (u && !P.params.get("switch")) location.replace(to); });
+    P.getUser().then(async u => { if (u && !P.params.get("switch")) location.replace(await go()); });
     const pre = (P.params.get("email") || lastEmail()).trim();
     if (pre) { cf.email.value = pre; pf.email.value = pre; }
     cf.email.addEventListener("input", () => { if (!pf.email.value || pf.email.dataset.sync) { pf.email.value = cf.email.value; pf.email.dataset.sync = "1"; } });
@@ -285,24 +288,24 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
       const b = vf.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Signing in…"; notice(vmsg, "");
       let { error } = await P.client().auth.verifyOtp({ email, token: code, type: "email" });
       if (error) ({ error } = await P.client().auth.verifyOtp({ email, token: code, type: "magiclink" }));
-      if (!error) { remember(email); wait(null); location.href = to; return; }
+      if (!error) { remember(email); wait(null); location.href = await go(); return; }
       busy = false; b.disabled = false; b.textContent = "Sign in";
       notice(vmsg, /expired|invalid/i.test(error.message) ? "That code didn't work. It may be mistyped or expired. Check the newest email, or send a new code." : error.message, "err");
     };
     let vt = 0; // sign in once the code is typed or pasted (6 or 8 digits, depending on the project)
     vf.code.addEventListener("input", () => { vf.code.value = vf.code.value.replace(/\D/g, "").slice(0, 8); clearTimeout(vt); const n = vf.code.value.length; if (n === 8) verify(); else if (n === 6) vt = setTimeout(verify, 700); });
     vf.addEventListener("submit", e => { e.preventDefault(); verify(); });
-    loginPw(to);
+    loginPw(go);
   }
   /* ---------------- SIGN IN ---------------- */
-  function loginPw(to) {
+  function loginPw(go) {
     const f = $("[data-form=login]"), msg = $("[data-msg]");
     pwToggles(f);
     f.addEventListener("submit", async e => {
       e.preventDefault(); const b = f.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Signing in…"; notice(msg, "");
       const { error } = await P.client().auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
       if (error) { notice(msg, /invalid/i.test(error.message) ? "That email and password don't match. Try again or reset your password." : error.message, "err"); b.disabled = false; b.textContent = "Sign in"; return; }
-      remember(f.email.value); location.href = to;
+      remember(f.email.value); location.href = await go();
     });
   }
   /* ---------------- REGISTER (same sign-up data + welcome email as before) ---------------- */

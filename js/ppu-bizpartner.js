@@ -104,14 +104,26 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}<butt
     const h = cur && !dirty ? "" : !cur && !t.n ? "" : `<div class="vbar"><span><b>${kits(t.n)} · ${money(t.sub)}</b><small>${cur ? `Changes to ${esc(cur.order_number)} not saved yet` : "Before shipping"}</small></span><button class="btn sm" type="button" data-review>${cur ? "Review changes" : "Review order"}</button></div>`;
     if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; } // redrawing it mid-tap (leaving a quantity box) would swallow the tap
   }
+  // his Venmo, Cash App and wallet (owner app > Business Partners > Page + pay). The links open with the amount and order number filled in.
+  function payHtml(o) {
+    const s = data.pay || {}, v = String(s.pay_venmo || "").replace(/^@/, ""), c = String(s.pay_cashapp || "").replace(/^\$/, ""), w = s.pay_crypto, amt = Number(o.due).toFixed(2), copy = x => `<button type="button" class="pccopy" data-copyval="${esc(x)}">Copy</button>`;
+    if (o.status === "cancelled" || !(v || c || w)) return "";
+    if (!(o.due > 0)) return o.paid > 0 ? `<p class="notice ok">Paid${o.shipping_quote == null ? " so far. Shipping is still being quoted." : " in full. Thank you!"}</p>` : "";
+    return `<div class="paycard paycard2" data-pay style="margin:14px 0"><div class="vh"><div><b>Pay ${money(o.due)}</b><span>${o.shipping_quote == null ? "Shipping isn't in this amount yet. You can pay for the kits now and the shipping once it's quoted, or wait and pay it all together." : "Shipping is included."}</span></div></div>
+<p class="pcnote">Put only your order number in the payment note: <code>${esc(o.order_number)}</code></p>
+${v ? `<a class="btn venmo wide" target="_blank" rel="noopener" href="https://venmo.com/${encodeURIComponent(v)}?txn=pay&amp;amount=${amt}&amp;note=${encodeURIComponent(o.order_number)}">Pay with Venmo · @${esc(v)}</a>` : ""}
+${c ? `<a class="btn wide" style="margin-top:8px;background:#00D632;color:#05230d" target="_blank" rel="noopener" href="https://cash.app/$${encodeURIComponent(c)}/${amt}">Pay with Cash App · $${esc(c)}</a>` : ""}
+${w ? `<div style="margin-top:12px"><b>Pay with crypto · ${esc(s.pay_crypto_coin)}</b><br><span class="pcacct" style="overflow-wrap:anywhere">${esc(w)}</span> ${copy(w)}<p class="muted small" style="margin:6px 0 0">Send only ${esc(s.pay_crypto_coin)}, worth ${money(o.due)}. Anything else can't be recovered.</p></div>` : ""}</div>`;
+  }
   function card(o) {
     const [lbl, cls] = PILL[o.status] || [o.status, ""], n = o.items.reduce((s, i) => s + i.qty, 0);
     return `<details class="ocard" data-oid="${esc(o.id)}"${(openId || data.orders[0].id) === o.id ? " open" : ""}><summary class="oh"><div><b>${esc(o.order_number)}</b><span>${esc(P.fmtDate(o.created_at))} · ${kits(n)} · ${money(o.total)}</span></div><span class="opill ${cls}">${esc(lbl)}</span></summary><div class="ob">
 ${o.message ? `<p class="notice" style="white-space:pre-line;margin-top:12px">${esc(o.message)}</p>` : ""}
 <div class="oitems">${o.items.map(i => `<div class="oline"><span>${esc(i.name)} ${esc(i.strength || "")} × ${i.qty}</span><b>${money(i.qty * i.unit_price)}</b></div>`).join("")}
-<div><span class="muted">Shipping</span><span>${o.shipping_quote != null ? money(o.shipping_quote) : "Quote coming"}</span></div><div><b>${o.shipping_quote != null ? "Total" : "Total before shipping"}</b><b>${money(o.total)}</b></div>
+<div><span class="muted">Shipping</span><span>${o.shipping_quote != null ? money(o.shipping_quote) : "Quote coming"}</span></div><div><b>${o.shipping_quote != null ? "Total" : "Total before shipping"}</b><b>${money(o.total)}</b></div>${o.paid > 0 ? `<div><span class="muted">Paid</span><span>${money(o.paid)}</span></div>` : ""}
 ${o.tracking_number ? `<div><span class="muted">Tracking</span><a class="linkish" target="_blank" rel="noopener" style="overflow-wrap:anywhere" href="${esc(P.trackLink(o.tracking_number, o.tracking_carrier))}">${esc([o.tracking_carrier, o.tracking_number].filter(Boolean).join(" "))}</a></div>` : ""}
 <div><span class="muted">Ships to</span><span style="text-align:right">${esc([o.name, o.address1, o.address2, `${o.city}, ${o.state} ${o.zip}`].filter(Boolean).join(", "))}</span></div></div>
+${payHtml(o)}
 <p class="muted small">${o.status === "open" ? "You can add or remove items below until we place this order." : o.status === "placed" ? "Placed with Honey Pot, so it can't be changed." : ""}</p>
 <div class="oacts"><button class="btn ghost sm" type="button" data-print>Print</button><button class="btn ghost sm" type="button" data-pdf>Save as PDF</button>${o.status === "open" ? `${o.confirm_sent_at ? "" : `<button class="btn ghost sm" type="button" data-mail>Email me a copy</button>`}<button class="btn danger sm" type="button" data-cancel>Cancel order</button>` : ""}</div></div></details>`;
   }

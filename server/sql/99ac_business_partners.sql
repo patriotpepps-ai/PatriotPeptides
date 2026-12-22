@@ -62,6 +62,9 @@ create table if not exists bp.settings (
   auto_approve boolean not null default false
 );
 insert into bp.settings (id) values (1) on conflict do nothing;
+-- Dec 22 2026 (migration business_partner_payments): how partners pay. Blank = not offered. Set in the owner app, never in this file.
+alter table bp.settings add column if not exists pay_venmo text, add column if not exists pay_cashapp text, add column if not exists pay_crypto text, add column if not exists pay_crypto_coin text;
+alter table bp.orders add column if not exists paid numeric(10,2) not null default 0 check (paid >= 0); -- what the owner has received so far
 -- Dec 22 2026: partners know the supplier as Honey Pot
 alter table bp.settings alter column page_intro set default 'Order straight from the Honey Pot list. Sign up once, then log in any time to order, make changes and follow your shipment.',
   alter column list_note set default 'Prices are per kit. You can change your order until we place it with Honey Pot.',
@@ -99,7 +102,8 @@ create or replace function bp.order_json(o bp.orders, p_owner boolean) returns j
   select (to_jsonb(o) - case when p_owner then '{}'::text[] else array['owner_note','user_id'] end)
     || jsonb_build_object('items', coalesce((select jsonb_agg(to_jsonb(i) - 'order_id' order by i.sort, i.name, i.strength) from bp.order_items i where i.order_id = o.id), '[]'::jsonb),
        'subtotal', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0),
-       'total', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0) + coalesce(o.shipping_quote, 0)) $$;
+       'total', coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0) + coalesce(o.shipping_quote, 0),
+       'due', greatest(coalesce((select sum(i.qty * i.unit_price) from bp.order_items i where i.order_id = o.id), 0) + coalesce(o.shipping_quote, 0) - o.paid, 0)) $$;
 
 -- a line in the owner app's bell; never blocks the partner
 create or replace function bp.tell_owner(p_title text, p_body text) returns void language plpgsql security definer set search_path = '' as $$
@@ -120,6 +124,7 @@ begin
   return jsonb_build_object(
     'member', case when m.user_id is null then null else to_jsonb(m) - 'owner_note' - 'user_id' end,
     'list_note', (select list_note from bp.settings where id = 1),
+    'pay', case when ok then (select jsonb_build_object('pay_venmo', s.pay_venmo, 'pay_cashapp', s.pay_cashapp, 'pay_crypto', s.pay_crypto, 'pay_crypto_coin', s.pay_crypto_coin) from bp.settings s where s.id = 1) end,
     'products', case when ok then coalesce((select jsonb_agg(jsonb_build_object('id', p.id, 'sku', p.sku, 'name', p.name, 'strength', p.strength, 'kit_size', p.kit_size, 'price', p.price)
         order by lower(p.name), coalesce(substring(p.strength from '\d+\.?\d*')::numeric, 0), p.strength) from bp.products p where p.active), '[]'::jsonb) else '[]'::jsonb end,
     'orders', case when ok then coalesce((select jsonb_agg(bp.order_json(o, false) order by o.created_at desc) from bp.orders o where o.user_id = m.user_id), '[]'::jsonb) else '[]'::jsonb end);
@@ -250,6 +255,7 @@ begin
     address1 = bp.txt(p->>'address1', 'Address', true), address2 = bp.txt(p->>'address2', 'Apt or suite', false), city = bp.txt(p->>'city', 'City', true),
     state = bp.txt(p->>'state', 'State', true, 40), zip = bp.txt(p->>'zip', 'ZIP', true, 20),
     notes = bp.txt(p->>'notes', 'Notes', false, 2000), message = bp.txt(p->>'message', 'Message', false, 2000), owner_note = bp.txt(p->>'owner_note', 'Private note', false, 2000),
+    paid = case when p ? 'paid' then coalesce(round(nullif(p->>'paid', '')::numeric, 2), 0) else paid end,
     shipping_quote = round(nullif(p->>'shipping_quote', '')::numeric, 2), tracking_carrier = bp.txt(p->>'tracking_carrier', 'Carrier', false, 60), tracking_number = bp.txt(p->>'tracking_number', 'Tracking number', false, 120),
     placed_at = case when v_status in ('placed', 'shipped') then coalesce(o.placed_at, now()) when v_status = 'open' then null else o.placed_at end,
     updated_at = clock_timestamp() where id = o.id;
@@ -265,9 +271,14 @@ end $$;
 create or replace function public.bp_admin_settings(p jsonb) returns void language plpgsql security definer set search_path = '' as $$
 begin
   perform bp.need_owner();
+  if nullif(btrim(p->>'pay_crypto'), '') is not null and nullif(btrim(p->>'pay_crypto_coin'), '') is null then raise exception 'Add the coin and network for that wallet, so nobody sends the wrong one.'; end if;
   update bp.settings set page_title = bp.txt(p->>'page_title', 'Page title', true), page_intro = coalesce(bp.txt(p->>'page_intro', 'Page text', false, 2000), ''),
     list_note = coalesce(bp.txt(p->>'list_note', 'List note', false, 2000), ''), email_subject = bp.txt(p->>'email_subject', 'Email subject', true),
     email_headline = bp.txt(p->>'email_headline', 'Email headline', true), email_message = bp.txt(p->>'email_message', 'Email message', true, 4000),
+    pay_venmo = case when p ? 'pay_venmo' then bp.txt(p->>'pay_venmo', 'Venmo', false, 60) else pay_venmo end,
+    pay_cashapp = case when p ? 'pay_cashapp' then bp.txt(p->>'pay_cashapp', 'Cash App', false, 60) else pay_cashapp end,
+    pay_crypto = case when p ? 'pay_crypto' then bp.txt(p->>'pay_crypto', 'Wallet address', false, 200) else pay_crypto end,
+    pay_crypto_coin = case when p ? 'pay_crypto_coin' then bp.txt(p->>'pay_crypto_coin', 'Coin and network', false, 80) else pay_crypto_coin end,
     auto_approve = coalesce((p->>'auto_approve')::boolean, false) where id = 1;
 end $$;
 

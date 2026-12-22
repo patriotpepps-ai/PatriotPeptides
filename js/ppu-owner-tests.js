@@ -4,6 +4,8 @@
    ppu_test_members (owners only; partners go through ppu_tests_mine / ppu_test_join and never see each other).
    Dec 18 2026: each test gets a sample number (PPT-0001, made by the database). Write it on the vial (or print the label) and
    when Gold Standard publishes the certificate, pst-gsa files it on the test, the product page and the test's batch (ppu_lots) by itself.
+   Dec 22 2026: approved Business Partners join the same tests (bp_test_join). They show here tagged "Business Partner"; their page
+   shows only the test and its dates, never the cost, the note or anyone's name.
    The batch is picked here (or the newest one of that product without a certificate) and printed on the label next to the number. */
 (() => {
   const P = window.PST; if (!P) return;
@@ -15,6 +17,7 @@
   const when = t => t ? new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const local = t => { if (!t) return ""; const d = new Date(t), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
   const pname = id => { const p = partners.find(x => x.id === id); return p ? (p.name || p.email) + (p.company ? ` · ${p.company}` : "") : "Partner"; };
+  const isBiz = (tid, pid) => members.some(m => m.bp && m.test_id === tid && m.partner_id === pid);
   const monthKey = t => ymd(t).slice(0, 7);
   const lotOf = t => lots.find(l => l.id === t?.lot_id);
   const lotOpts = (key, sel) => { const ls = lots.filter(l => l.product_key === key); return `<option value="">${ls.length ? "Newest batch without a certificate (automatic)" : "No batches received for this product yet"}</option>${ls.map(l => `<option value="${esc(l.id)}"${l.id === sel ? " selected" : ""}>${esc(l.lot_number)} · received ${esc(day(l.received_on))}${l.vendor_batch ? ` · vendor ${esc(l.vendor_batch)}` : ""}${l.coa_ref ? " · has a COA" : ""}</option>`).join("")}`; };
@@ -22,12 +25,14 @@
   const prodName = k => { const p = prods.find(x => x.product_key === k); return p ? `${p.display_name}${p.strength ? " " + p.strength : ""}` : k || ""; };
 
   async function load() {
-    const [t, m, p] = await Promise.all([
+    const [t, m, p, b] = await Promise.all([
       db().from("ppu_tests").select("*").order("test_week", { ascending: false }).order("created_at", { ascending: false }).limit(200),
       db().from("ppu_test_members").select("*").order("joined_at", { ascending: false }).limit(5000),
-      db().from("ppu_partners").select("id,name,email,company,tier,status").in("tier", [2, 3])]);
-    if (t.error) throw t.error;
-    tests = t.data || []; members = m.data || []; partners = p.data || [];
+      db().from("ppu_partners").select("id,name,email,company,tier,status").in("tier", [2, 3]),
+      db().rpc("bp_admin_test_joins")]);
+    if (t.error || b.error) throw t.error || b.error;
+    const biz = (b.data || []).map(x => ({ ...x, partner_id: x.user_id, bp: true })); // Business Partners who joined
+    tests = t.data || []; members = [...(m.data || []), ...biz]; partners = [...(p.data || []), ...new Map(biz.map(x => [x.user_id, { id: x.user_id, name: x.name, company: "Business Partner", bp: true }])).values()];
     if (!prods.length) prods = await P.products().catch(() => []);
     const lr = await db().from("ppu_lots").select("id,lot_number,product_key,received_on,coa_ref,vendor_batch").order("received_on", { ascending: false }).limit(1000);
     lots = lr.data || [];
@@ -51,14 +56,14 @@ ${t.results_url ? `<p class="small"><a href="${esc(t.results_url)}" target="_bla
     inM.forEach(m => { (by[m.partner_id] ||= []).push(m); });
     const rows = Object.entries(by).sort((a, b) => b[1].length - a[1].length);
     const lbl = k => new Date(`${k}-15T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
-    return `<section class="gbox ttally"><div class="tth"><h3>Tests joined by partner</h3><select data-tmonth aria-label="Month">${months.map(k => `<option value="${k}"${k === month ? " selected" : ""}>${lbl(k)}</option>`).join("")}</select></div>
+    return `<section class="gbox ttally"><div class="tth"><h3>Tests joined by person</h3><select data-tmonth aria-label="Month">${months.map(k => `<option value="${k}"${k === month ? " selected" : ""}>${lbl(k)}</option>`).join("")}</select></div>
 ${rows.length ? rows.map(([pid, ms]) => `<div class="tmrow"><span>${esc(pname(pid))}<small>${ms.map(m => esc(tests.find(t => t.id === m.test_id)?.title || "Test")).join(", ")}</small></span><b>${ms.length}</b></div>`).join("") : `<p class="muted small">No one joined a test in ${lbl(month)}.</p>`}
-<p class="muted small" style="margin:6px 0 0">${inM.length} join${inM.length === 1 ? "" : "s"} across ${rows.length} partner${rows.length === 1 ? "" : "s"} · ${partners.filter(p => p.status === "active").length} active partners and vendors</p></section>`;
+<p class="muted small" style="margin:6px 0 0">${inM.length} join${inM.length === 1 ? "" : "s"} across ${rows.length} ${rows.length === 1 ? "person" : "people"} · ${partners.filter(p => p.status === "active").length} active partners and vendors</p></section>`;
   }
   function draw() {
     const live = tests.filter(t => t.status === "open" || t.status === "closed"), done = tests.filter(t => !live.includes(t));
     host.innerHTML = `<style>.tcode{display:flex;align-items:center;gap:8px;margin:6px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px}.tcode span{font-size:.8rem;color:var(--muted)}.tcode b{font-size:1.25rem;letter-spacing:.04em;flex:1}</style>
-<p class="muted small" style="margin:0 0 8px">Post the week's tests. Partners and vendors join from their partner page until the join-by time, and only see their own tests. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p>
+<p class="muted small" style="margin:0 0 8px">Post the week's tests. Partners and vendors join from their partner page, and Business Partners from theirs, until the join-by time. They only see their own tests. Business Partners never see the cost or your note. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p>
 <button class="btn primary wide" type="button" data-tnew>+ Post a test</button>
 ${live.length ? live.map(testCard).join("") : `<p class="muted small" style="margin:12px 0">No open tests.</p>`}
 ${tally()}
@@ -75,7 +80,7 @@ ${done.length ? `<details class="gbmore"><summary>${done.length} finished or can
 <div class="lot2"><label>Lab<input name="lab" value="${esc(t?.lab || (t ? "" : "GSA"))}" placeholder="e.g. GSA"></label><label>What's tested<input name="tests" value="${esc(t?.tests || "")}" placeholder="Purity, ID, endotoxin"></label></div>
 <div class="lot2"><label>Week of<input name="test_week" type="date" required value="${esc(t?.test_week || ymd(new Date()))}"></label><label>Join by<input name="join_by" type="datetime-local" value="${esc(t ? local(t.join_by) : local(nextFri))}"></label></div>
 <div class="lot2"><label>Cost per person (optional)<input name="cost_each" type="number" min="0" step="0.01" inputmode="decimal" value="${t?.cost_each ?? ""}"></label><label>Spots (blank = no limit)<input name="max_spots" type="number" min="1" step="1" inputmode="numeric" value="${t?.max_spots ?? ""}"></label></div>
-<label>Note for partners<textarea name="note" rows="2">${esc(t?.note || "")}</textarea></label>
+<label>Note for partners (Business Partners don't see it)<textarea name="note" rows="2">${esc(t?.note || "")}</textarea></label>
 <p class="status" data-tst role="status"></p><button class="btn primary wide">${t ? "Save" : "Post it"}</button>${t ? "" : `<p class="muted small">Partners see it on their partner page right away.</p>`}</form>`, t ? "Edit test" : "Post a test");
     w.querySelector("[name=product_key]").addEventListener("change", e => { w.querySelector("[name=lot_id]").innerHTML = lotOpts(e.target.value, ""); });
     w.querySelector("[data-tform]").addEventListener("submit", async e => {
@@ -148,7 +153,7 @@ ${done.length ? `<details class="gbmore"><summary>${done.length} finished or can
         }
         const d = b("[data-tdrop]"); if (d) {
           const [tid, pid] = d.dataset.tdrop.split("|"); if (!confirm(`Take ${pname(pid)} off this test?`)) return;
-          const { error } = await db().from("ppu_test_members").delete().eq("test_id", tid).eq("partner_id", pid);
+          const { error } = isBiz(tid, pid) ? await db().rpc("bp_admin_test_join", { p_test: tid, p_user: pid, p_paid: null }) : await db().from("ppu_test_members").delete().eq("test_id", tid).eq("partner_id", pid);
           if (error) return P.toast(error.message); P.toast("Removed"); return refresh();
         }
       });
@@ -156,7 +161,7 @@ ${done.length ? `<details class="gbmore"><summary>${done.length} finished or can
         if (e.target.matches("[data-tmonth]")) { month = e.target.value; return draw(); }
         const p = e.target.closest("[data-tpaid]"); if (p) {
           const [tid, pid] = p.dataset.tpaid.split("|");
-          const { error } = await db().from("ppu_test_members").update({ paid: p.checked }).eq("test_id", tid).eq("partner_id", pid);
+          const { error } = isBiz(tid, pid) ? await db().rpc("bp_admin_test_join", { p_test: tid, p_user: pid, p_paid: p.checked }) : await db().from("ppu_test_members").update({ paid: p.checked }).eq("test_id", tid).eq("partner_id", pid);
           if (error) { p.checked = !p.checked; return P.toast(error.message); }
           const m = members.find(x => x.test_id === tid && x.partner_id === pid); if (m) m.paid = p.checked; draw();
         }

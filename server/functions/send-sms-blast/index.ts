@@ -5,7 +5,8 @@
 // Rules: only customers who opted in themselves (customer_profiles.sms_opt_in), one text per number, "Reply STOP to opt out"
 // added, no blasts outside 9am–8pm Pacific, at most 4 promo texts per number in 30 days, and no second blast while one is sending.
 // actions: status | save_test_phone {phone} | test {body} | send {body, user_ids?}
-const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+import { serviceKey } from "../_shared/keys.ts";
+const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = serviceKey(), ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const SID = Deno.env.get("TWILIO_ACCOUNT_SID") || "", TOK = Deno.env.get("TWILIO_AUTH_TOKEN") || "";
 const MSID = Deno.env.get("TWILIO_MESSAGING_SERVICE_SID") || "", FROM = Deno.env.get("TWILIO_FROM") || "";
 const PRACTICE = (Deno.env.get("STAGING") ?? "") === "1" || Deno.env.get("SMS_PRACTICE") === "1";

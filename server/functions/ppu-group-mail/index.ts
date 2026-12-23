@@ -7,10 +7,11 @@
 //   tracking {group_id}  owner signed in    -> everyone with an order in the group: shipment tracking (v7, Dec 15 2026)
 // Each partner gets their own email (never a shared To/CC), so nobody sees another partner. Deploy with verify_jwt off.
 // v5 (Dec 3 2026): flat partner shipping (ppu_partner_ship_fee, owner setting) named in the confirm email and shown as its own line in the placed email.
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { brandedShell } from "../_shared/ppu-email.ts";
 
-const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const SB = Deno.env.get("SUPABASE_URL") || "", SR = serviceKey(), ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "", FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>";
 const REPLY = Deno.env.get("REPLY_TO_EMAIL") || "info@patriotpeptides-usa.com", SITE = Deno.env.get("SITE_URL") || "https://www.patriotpeptides-usa.com";
 const ASSET = (Deno.env.get("ASSET_URL") || "https://www.patriotpeptides-usa.com").replace(/\/$/, "");

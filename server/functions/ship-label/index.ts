@@ -13,11 +13,12 @@
 // POST { action: "buy", order_id, rate_id, shipment_id, package, allow_another? } -> { ok, label }
 // POST { action: "void", label_id }                           -> { ok, status }
 // POST { action: "file", label_id }                           -> the label PDF
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const SUPABASE_SERVICE_ROLE_KEY = serviceKey();
 const SHIPPO_API_KEY = Deno.env.get("SHIPPO_API_KEY") || "";
 const SHIPPO = "https://api.goshippo.com";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };

@@ -5,6 +5,7 @@
 // Secrets: OPENAI_API_KEY (required for the default provider). Optional: CHAT_PROVIDER=openai|anthropic,
 // CHAT_MODEL=gpt-6-luna|gpt-4o-mini|claude-haiku-5-5. Defaults: CHAT_PROVIDER=openai, CHAT_MODEL=gpt-6-luna.
 // Talk to Jeff live alerts go to the owner bell, ppu-owner-push, and Resend owner email.
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { brandedShell } from "../_shared/ppu-email.ts";
 import {
@@ -15,7 +16,7 @@ import {
 } from "./core.mjs";
 
 type Rec = Record<string, any>;
-const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const SB = Deno.env.get("SUPABASE_URL") || "", SR = serviceKey(), ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "", FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>";
 const REPLY = Deno.env.get("REPLY_TO_EMAIL") || "", SITE = (Deno.env.get("SITE_URL") || "https://www.patriotpeptides-usa.com").replace(/\/$/, "");
 const PROVIDER = (Deno.env.get("CHAT_PROVIDER") || "openai").toLowerCase();

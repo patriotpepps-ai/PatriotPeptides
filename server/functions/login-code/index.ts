@@ -3,6 +3,7 @@
 // POST { email, next } -> { ok:true } | { ok:false, reason:"no_account"|"too_many"|"bad_email"|"error" }
 // Dec 22 2026: a code asked for on the Business Partners page comes without the button. The button opened a different browser from the
 // email app, and a second tap failed, so people went in circles. They type the code on the page that's already open.
+import { serviceKey } from "../_shared/keys.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
@@ -10,7 +11,7 @@ const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboardi
 const REPLY_TO_EMAIL = Deno.env.get("REPLY_TO_EMAIL") || "info@patriotpeptides-usa.com";
 const SITE_URL = (Deno.env.get("SITE_URL") || "https://www.patriotpeptides-usa.com").replace(/\/$/, "");
 const LOGO = `${SITE_URL}/img/email/emblem-96.png`;
-const sb = createClient(Deno.env.get("SUPABASE_URL") || "", Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", { auth: { persistSession: false } });
+const sb = createClient(Deno.env.get("SUPABASE_URL") || "", serviceKey(), { auth: { persistSession: false } });
 
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const out = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });

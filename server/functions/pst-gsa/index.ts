@@ -15,9 +15,10 @@
 // connect is kept in public.pst_app_secrets (key 'gsa_webhook_secret'), like the existing hook key.
 // Deploy with "Verify JWT" OFF: Gold Standard can't send a Supabase login; owner actions check the
 // caller's login against admin_users here instead.
+import { serviceKey } from "../_shared/keys.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
-const SB_URL = Deno.env.get("SUPABASE_URL")!, SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const SB_URL = Deno.env.get("SUPABASE_URL")!, SRK = serviceKey();
 const ENV_KEY = Deno.env.get("GSA_API_KEY") || ""; // else pst_app_secrets.gsa_api_key, read on every call so a new key works right away
 const apiKey = async () => ENV_KEY || await secret("gsa_api_key");
 const GSA = "https://www.goldstandardanalytics.com", API = `${GSA}/api/v1/agent`;
@@ -188,8 +189,7 @@ async function webhook(req: Request, raw: string) {
 async function ownerOf(req: Request) {
   const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""); if (!t) return null;
   const { data } = await db.auth.getUser(t); const u = data?.user; if (!u) return null;
-  let { data: a } = await db.from("admin_users").select("is_active").eq("user_id", u.id).maybeSingle();
-  if (!a && u.email) ({ data: a } = await db.from("admin_users").select("is_active").eq("email", u.email).maybeSingle());
+  const { data: a } = await db.from("admin_users").select("is_active").eq("user_id", u.id).maybeSingle();
   return a && a.is_active !== false ? u : null;
 }
 

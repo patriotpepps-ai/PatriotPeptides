@@ -3,9 +3,10 @@
 // POST { action: "weekly", dry?: true } -> orders shipped 7-21 days ago that were never asked (pg_cron, Tuesdays)
 // Header x-roundup-token (same secret as ppu-weekly-roundup). Each order asked is kept in ppu_review_asks, so nobody is asked twice.
 // Unsubscribe links are send-email-blast's (same signing key); anyone opted out is skipped.
+import { linkKey, serviceKey } from "../_shared/keys.ts";
 import { buildBrandedEmail, firstName } from "../_shared/ppu-email.ts";
 
-const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const SB = Deno.env.get("SUPABASE_URL") || "", SR = serviceKey();
 const RESEND = Deno.env.get("RESEND_API_KEY") || "", FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>", REPLY = Deno.env.get("REPLY_TO_EMAIL") || "info@patriotpeptides-usa.com";
 const SITE = "https://www.patriotpeptides-usa.com", CODE = "THANKYOU10";
 type Rec = Record<string, any>;
@@ -16,7 +17,7 @@ async function rest(path: string, init: RequestInit = {}) {
   const d = await r.json().catch(() => null); if (!r.ok) throw new Error(d?.message || `Database request failed (${r.status})`); return d;
 }
 async function hmac(t: string) {
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(SR), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(await linkKey()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 const unsub = async (e: string) => `${SB}/functions/v1/send-email-blast?email=${encodeURIComponent(e)}&token=${await hmac(e)}`;

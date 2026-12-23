@@ -123,7 +123,7 @@ ${due.length ? due.map(d => `<div class="dueitem"><div><b>${esc(d.x.product_name
   }
   async function paneRewards(el) {
     el.innerHTML = `<h2 class="serif" style="font-size:2rem">Researcher Rewards</h2>
-<section class="refbox" id="refer" data-ref><h3 class="serif">Refer a friend — Give $10, Get $10</h3><p class="muted small">Loading your code…</p></section>
+<section class="refbox" id="refer" data-ref><h3 class="serif">Give $10, get $10</h3><p class="muted small">Loading your code…</p></section>
 <div class="tiles" style="margin-top:18px"><div class="tile"><small>Store credit</small><b data-credit>…</b></div><div class="tile"><small>Level</small><b data-tier>…</b></div></div><div data-tierinfo class="muted small"></div><p style="margin-top:16px"><a class="lnk" href="rewards.html">How rewards work →</a></p>
 <div style="margin-top:18px">${P.followBlock("Followers see restocks, lab reports and giveaways first.")}</div>`;
     referral(el.querySelector("[data-ref]"));
@@ -141,14 +141,16 @@ ${due.length ? due.map(d => `<div class="dueitem"><div><b>${esc(d.x.product_name
     if (r.error || !r.data) { box.innerHTML = `<h3 class="serif">Refer a friend</h3><p class="muted small">Couldn't load your referral code. Try again in a moment.</p>`; return; }
     const d = r.data, link = `https://www.patriotpeptides-usa.com/?code=${encodeURIComponent(d.code)}`;
     const friends = Number(d.friends || 0), earned = Number(d.earned || 0);
-    box.innerHTML = `<h3 class="serif">Refer a friend — Give $10, Get $10</h3><p>Give a friend <b>$10 off</b> their first order. When their order is paid, you get <b>$10 store credit</b>.</p>
-<div class="refcode"><b>${esc(d.code)}</b><button class="btn ghost sm" type="button" data-refcopy>Copy link</button><button class="btn ghost sm" type="button" data-refcodecopy>Copy code</button>${navigator.share ? `<button class="btn primary sm" type="button" data-refshare>Share</button>` : ""}</div>
-<p class="muted small">Your link applies the code for them: ${esc(link)}</p>
-<p class="small">${friends} friend${friends === 1 ? "" : "s"} · ${money(earned)} earned</p>
-<p class="muted small">Rules: first order only, one use per friend. $10 off works on sale items and kits, and never takes an order below $0. You cannot use your own code. Credit lands after the friend's order is paid.</p>`;
-    box.querySelector("[data-refcopy]").onclick = () => navigator.clipboard?.writeText(link).then(() => P.toast("Link copied"), () => P.toast(link));
-    box.querySelector("[data-refcodecopy]").onclick = () => navigator.clipboard?.writeText(d.code).then(() => P.toast("Code copied"), () => P.toast(d.code));
-    const sh = box.querySelector("[data-refshare]"); if (sh) sh.onclick = () => navigator.share({ title: "Patriot Peptides USA", text: `Here's $10 off your first order at Patriot Peptides USA with my code ${d.code}.`, url: link }).catch(() => {});
+    box.innerHTML = `<h3 class="serif">Give $10, get $10</h3><p>Your friend gets <b>$10 off</b> their first order. You get <b>$10 store credit</b> when it's paid.</p>
+<div class="refcode"><small class="muted">Your code</small><b>${esc(d.code)}</b></div>
+<button class="btn primary wide" type="button" data-refshare>${navigator.share ? "Share with a friend" : "Copy my link"}</button>
+<div class="refmore">${navigator.share ? `<button class="btn ghost sm" type="button" data-refcopy>Copy link</button>` : ""}<button class="btn ghost sm" type="button" data-refcodecopy>Copy code</button></div>
+<div class="refnums"><div><b>${friends}</b><small>friend${friends === 1 ? "" : "s"} ordered</small></div><div><b>${money(earned)}</b><small>earned</small></div></div>
+<details class="small"><summary>How it works</summary><p class="muted small">Your link adds the $10 off for them. It's for a friend's first order, one time each, and works on sale items and kits too. You can't use your own code.</p></details>`;
+    const copy = (t, ok) => navigator.clipboard?.writeText(t).then(() => P.toast(ok), () => P.toast(t));
+    const on = (sel, fn) => { const x = box.querySelector(sel); if (x) x.onclick = fn; };
+    on("[data-refcopy]", () => copy(link, "Link copied")); on("[data-refcodecopy]", () => copy(d.code, "Code copied"));
+    on("[data-refshare]", () => navigator.share ? navigator.share({ title: "Patriot Peptides USA", text: `Here's $10 off your first order at Patriot Peptides USA with my code ${d.code}.`, url: link }).catch(() => {}) : copy(link, "Link copied"));
   }
   function paneProfile(el) {
     const v = k => esc(profile?.[k] || "");

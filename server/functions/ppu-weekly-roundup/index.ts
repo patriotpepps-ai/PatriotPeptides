@@ -146,7 +146,7 @@ async function gatherReferrals(since: Date) {
   const empty = { orders: 0, paid: 0, credits: 0, top: [] as Rec[], flags: 0, flagNotes: [] as string[] };
   try {
     const iso = since.toISOString();
-    const orders = await rest(`orders?select=id,order_number,created_at,payment_status,ppu_code,customer_name,customer_email,customer_phone,shipping_phone,shipping_address,shipping_city,shipping_state,shipping_zip&ppu_code=like.REF*&created_at=gte.${encodeURIComponent(iso)}&order=created_at.desc&limit=500`);
+    const orders = await rest(`orders?select=id,order_number,created_at,payment_status,ppu_code,shipping_name,customer_email,shipping_phone,shipping_address:shipping_address_line1,shipping_city,shipping_state,shipping_zip&ppu_code=like.REF*&created_at=gte.${encodeURIComponent(iso)}&order=created_at.desc&limit=500`);
     const rows = Array.isArray(orders) ? orders : [];
     if (!rows.length) return empty;
     const codes = [...new Set(rows.map((o: Rec) => String(o.ppu_code || "").toUpperCase()).filter(Boolean))];

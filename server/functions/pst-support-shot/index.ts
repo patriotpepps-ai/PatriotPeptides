@@ -1,7 +1,8 @@
 // pst-support-shot v1: returns one screenshot from an in-app problem report as an image, so it can be viewed for diagnosis.
 // GET ?t=<ticket id>&k=<ticket view_key>&i=<0-3>. Both the ticket id and its random view_key must match; nothing is listable.
 // Deploy with verify_jwt = false (the view_key is the check). Read-only.
-const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+import { serviceKey } from "../_shared/keys.ts";
+const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = serviceKey();
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 Deno.serve(async req => {
   const u = new URL(req.url), t = u.searchParams.get("t") || "", k = u.searchParams.get("k") || "", i = Number(u.searchParams.get("i") || 0);

@@ -2,10 +2,11 @@
 // First reminder after the credit has sat unused for 14 days, then at most once every 30 days.
 // Tracking lives in ppu_store_credit_reminders so the same person is not emailed twice in a cooldown.
 // POST { action: "tick", dry?: true } + x-hook-key. Deploy with JWT verification off.
+import { linkKey, serviceKey } from "../_shared/keys.ts";
 import { buildBrandedEmail, firstName } from "../_shared/ppu-email.ts";
 
 const SB = Deno.env.get("SUPABASE_URL") || "";
-const SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const SR = serviceKey();
 const RESEND = Deno.env.get("RESEND_API_KEY") || "";
 const FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>";
 const REPLY = Deno.env.get("REPLY_TO_EMAIL") || "info@patriotpeptides-usa.com";
@@ -28,7 +29,7 @@ async function hookOk(req: Request) {
   return !!rows?.[0]?.value && rows[0].value === k;
 }
 async function hmac(text: string) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SR), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(await linkKey()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 const unsub = async (address: string) => `${SB}/functions/v1/send-email-blast?email=${encodeURIComponent(address)}&token=${await hmac(address)}`;

@@ -3,10 +3,11 @@
 //   update   {id: order}    owner signed in           -> the partner: the order as it stands (shipping quote, tracking, message)
 //   approved {id: user}     owner signed in, or x-hook-key (our own database) -> the partner: your account is ready
 // Same branded template as every other email. Deploy with verify_jwt off (it checks the caller itself).
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { buildMail } from "./mail.ts";
 
-const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const SB = Deno.env.get("SUPABASE_URL") || "", SR = serviceKey(), ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "", FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>";
 const REPLY = Deno.env.get("REPLY_TO_EMAIL") || "info@patriotpeptides-usa.com", SITE = (Deno.env.get("SITE_URL") || "https://www.patriotpeptides-usa.com").replace(/\/$/, "");
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };

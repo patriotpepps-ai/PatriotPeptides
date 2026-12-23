@@ -3,7 +3,8 @@
 // POST {release_id} + user JWT. Only the shop owner (PUBLISHERS below) can publish.
 // Needs secret GITHUB_TOKEN: a fine-grained token for __PPU_GITHUB_REPO__ with Contents + Pull requests read/write.
 // Deploy with verify_jwt = false (it checks the caller itself).
-const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+import { serviceKey } from "../_shared/keys.ts";
+const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = serviceKey(), ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const GH = Deno.env.get("GITHUB_TOKEN") || "", REPO = "patriotpepps-ai/patriotpeptides"; // Dec 23 2026: fixed here (used to default to the old developer's copy)
 const PUBLISHERS = ["patriotpepps@gmail.com"]; // Dec 23 2026: only the shop owner (fixed here, the old PUBLISHERS setting is ignored)
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };

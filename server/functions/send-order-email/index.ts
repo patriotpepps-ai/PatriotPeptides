@@ -13,6 +13,7 @@
 // v52 (owner app 5.8): adds the owner's "Promos in emails" block (pst_email_promos) above the footer of customer emails.
 // Everything else is unchanged from v51. A promo problem never stops an email: on any error the block is left out.
 // On the staging project (STAGING below) it never emails or texts anyone; on the live project STAGING is false.
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
@@ -22,7 +23,7 @@ const SITE_URL = Deno.env.get("SITE_URL") || "https://www.patriotpeptides-usa.co
 const ASSET_URL = (Deno.env.get("ASSET_URL") || "https://www.patriotpeptides-usa.com").replace(/\/$/, ""); // email images live with the site build; this host keeps working before and after the domain switch
 const LOGO_URL = `${ASSET_URL}/img/email/emblem-96.png`;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const SUPABASE_SERVICE_ROLE_KEY = serviceKey();
 const ADMIN_ALERT_EMAILS = Deno.env.get("ADMIN_ALERT_EMAILS") || "";
 const STAGING = (Deno.env.get("STAGING") ?? "") === "1";
 

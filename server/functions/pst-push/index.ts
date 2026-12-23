@@ -1,4 +1,5 @@
 // pst-push · Patriot Peptides USA web push (v8, Oct 26 2026: owners hear when an update is published; v7: problem reports alert Mike by push + email; v6: a "Hand Delivered" shipment means delivered). Deploy with verify_jwt = false (it checks callers itself).
+import { serviceKey } from "../_shared/keys.ts";
 import { brandedShell } from "../_shared/ppu-email.ts";
 //   GET                                   -> { publicKey }   (VAPID keys are created on first use, kept in pst_app_secrets)
 //   POST {subscribe, role, ua} + user JWT -> saves this device (role "owner" only for active admin_users)
@@ -29,7 +30,7 @@ const money = (n: unknown) => Number(n || 0).toLocaleString("en-US", { style: "c
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 type Row = Record<string, any>;
 
-const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false } });
 
 async function secret(key: string) { const { data } = await admin.from("pst_app_secrets").select("value").eq("key", key).maybeSingle(); return data?.value as string | undefined; }
 async function vapid() {

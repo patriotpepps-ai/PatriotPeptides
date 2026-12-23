@@ -1,3 +1,4 @@
+import { linkKey, serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import {
   boolFlag,
@@ -10,7 +11,7 @@ import {
 
 const SUPABASE_URL=Deno.env.get("SUPABASE_URL")||"";
 const SUPABASE_ANON_KEY=Deno.env.get("SUPABASE_ANON_KEY")||Deno.env.get("SUPABASE_PUBLISHABLE_KEY")||"";
-const SUPABASE_SERVICE_ROLE_KEY=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";
+const SUPABASE_SERVICE_ROLE_KEY=serviceKey();
 const RESEND_API_KEY=Deno.env.get("RESEND_API_KEY")||"";
 const FROM_EMAIL=Deno.env.get("FROM_EMAIL")||"Patriot Peptides USA <onboarding@resend.dev>";
 const REPLY_TO_EMAIL=Deno.env.get("REPLY_TO_EMAIL")||"info@patriotpeptides-usa.com";
@@ -21,13 +22,25 @@ const cors={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"au
 function json(body:Rec,status=200){return new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json"}})}
 function email(v:any){const value=String(v??"").trim().toLowerCase();return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)?value:""}
 function hex(bytes:ArrayBuffer){return [...new Uint8Array(bytes)].map(byte=>byte.toString(16).padStart(2,"0")).join("")}
-async function unsubscribeToken(address:string){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(SUPABASE_SERVICE_ROLE_KEY),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return hex(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(address)))}
+async function unsubscribeToken(address:string){const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(await linkKey()),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return hex(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(address)))}
 function equalToken(a:string,b:string){if(a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0}
 function serviceHeaders(){return{apikey:SUPABASE_SERVICE_ROLE_KEY,Authorization:`Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,"Content-Type":"application/json"}}
 async function rest(path:string,options:RequestInit={}){const response=await fetch(`${SUPABASE_URL}/rest/v1/${path}`,{...options,headers:{...serviceHeaders(),...(options.headers||{})}});const data=await response.json().catch(()=>null);if(!response.ok)throw new Error(data?.message||data?.error||`Database request failed (${response.status}).`);return data}
+// Links in emails sent before Dec 23 2026 were signed with the old service key. Their signatures are kept in ppu_old_unsub_links so they still work.
+async function savedLinkOk(address:string,token:string){const rows=await rest(`ppu_old_unsub_links?select=token&email=eq.${encodeURIComponent(address)}`);return !!rows?.[0]?.token&&equalToken(token,String(rows[0].token))}
+async function saveOldLinks(req:Request){
+  const sent=req.headers.get("x-hook-key")||"";const hook=(await rest("pst_app_secrets?select=value&key=eq.hook_key"))?.[0]?.value||"";
+  if(!sent||!hook||!equalToken(sent,hook))return json({ok:false,error:"Not allowed."},401);
+  const old=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")||"";if(!old)return json({ok:false,error:"No old key."},400);
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(old),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+  const people=[...await rest("customer_profiles?select=email&email=not.is.null&limit=5000"),...await rest("manual_customers?select=email&email=not.is.null&limit=5000")];
+  const rows=[];for(const address of new Set(people.map((p:Rec)=>email(p.email)).filter(Boolean)))rows.push({email:address,token:hex(await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(address as string)))});
+  await rest("ppu_old_unsub_links?on_conflict=email",{method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=minimal"},body:JSON.stringify(rows)});
+  return json({ok:true,saved:rows.length});
+}
 async function unsubscribePage(req:Request,url:URL){
   const address=email(url.searchParams.get("email"));const token=String(url.searchParams.get("token")||"");
-  if(!address||!token||!equalToken(token,await unsubscribeToken(address)))return new Response("Invalid unsubscribe link.",{status:400,headers:{...cors,"Content-Type":"text/plain; charset=utf-8"}});
+  if(!address||!token||!(equalToken(token,await unsubscribeToken(address))||await savedLinkOk(address,token)))return new Response("Invalid unsubscribe link.",{status:400,headers:{...cors,"Content-Type":"text/plain; charset=utf-8"}});
   await rest(`customer_profiles?email=ilike.${encodeURIComponent(address)}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({marketing_opt_in:false,marketing_opt_out:true,marketing_opt_out_at:new Date().toISOString(),marketing_source:"email_unsubscribe"})});
   await rest(`manual_customers?email=ilike.${encodeURIComponent(address)}`,{method:"PATCH",headers:{Prefer:"return=minimal"},body:JSON.stringify({marketing_opt_in:false,marketing_opt_out:true,marketing_opt_out_at:new Date().toISOString(),marketing_source:"email_unsubscribe"})});
   const html=`<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Email Preferences</title></head><body style="margin:0;background:#f4f2ed;font-family:Arial,Helvetica,sans-serif;color:#24303b"><main style="max-width:620px;margin:60px auto;background:#fff;border:1px solid #C7CCD4;padding:34px;text-align:center"><img src="${esc(LOGO_URL)}" alt="Patriot Peptides USA" style="max-width:245px;width:70%;height:auto;margin:0 auto 25px"><h1 style="font-family:Georgia,'Times New Roman',serif;color:#12266E;font-weight:500">You have been unsubscribed</h1><p>${esc(address)} will no longer receive Patriot Peptides USA email blasts.</p><p style="margin-top:22px"><a href="${esc(SITE_URL)}/account.html" style="color:#12266E;font-weight:700">Manage account preferences</a></p></main></body></html>`;
@@ -134,6 +147,7 @@ serve(async req=>{
   try{
     if(url.searchParams.has("email")&&url.searchParams.has("token"))return await unsubscribePage(req,url);
     if(req.method!=="POST")return json({ok:false,error:"Method not allowed."},405);
+    if(url.searchParams.get("save_old_links")==="1")return await saveOldLinks(req);
     const admin=await requireAdmin(req);const payload=await req.json().catch(()=>({}));if(payload.action==="upload_image")return await uploadBlastImage(payload);const content=cleanContent(payload);
     if(payload.preview_only===true){const previewAddress=email(admin.email)||"preview@example.com";const token=await unsubscribeToken(previewAddress);const unsubscribeUrl=`${SUPABASE_URL}/functions/v1/send-email-blast?email=${encodeURIComponent(previewAddress)}&token=${token}`;return json({ok:true,preview:{subject:content.subject,...buildEmail(content,{first_name:payload.preview_first_name||"Preview"},unsubscribeUrl)}})}
     if(!RESEND_API_KEY)throw new Error("Email provider is not configured.");

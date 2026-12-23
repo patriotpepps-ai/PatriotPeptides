@@ -1,4 +1,4 @@
-/* Patriot Peptides USA · owner app: partner lab tests (Dec 15 2026). Partners → Tests.
+/* Patriot Peptides USA · owner app: partner lab tests (Dec 15 2026). More → Group testing (its own page since Dec 23 2026).
    Jeff posts the week's tests; partners + vendors join or leave in their portal until the join-by time (ppu_test_join). Here: every
    test with who's in and paid, edit / close / post results / cancel, and each partner's joins by month. Tables ppu_tests,
    ppu_test_members (owners only; partners go through ppu_tests_mine / ppu_test_join and never see each other).
@@ -17,7 +17,7 @@
   const day = d => d ? new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "";
   const when = t => t ? new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const local = t => { if (!t) return ""; const d = new Date(t), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
-  const pname = id => { const p = partners.find(x => x.id === id); return p ? (p.name || p.email) + (p.company ? ` · ${p.company}` : "") : "Partner"; };
+  const pname = id => { const p = partners.find(x => x.id === id); return p ? (p.name || p.email) + (p.company ? ` · ${p.company}` : "") + (p.tier ? ` · ${p.tier === 3 ? "Vendor" : "Partner"}` : "") : "Partner"; };
   const OWN = "owner", ownIn = t => members.some(m => m.partner_id === OWN && m.test_id === t.id);
   const isBiz = (tid, pid) => members.some(m => m.bp && m.test_id === tid && m.partner_id === pid);
   const monthKey = t => ymd(t).slice(0, 7);
@@ -67,7 +67,7 @@ ${rows.length ? rows.map(([pid, ms]) => `<div class="tmrow"><span>${esc(pname(pi
   function draw() {
     const live = tests.filter(t => t.status === "open" || t.status === "closed"), done = tests.filter(t => !live.includes(t));
     host.innerHTML = `<style>.tcode{display:flex;align-items:center;gap:8px;margin:6px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px}.tcode span{font-size:.8rem;color:var(--muted)}.tcode b{font-size:1.25rem;letter-spacing:.04em;flex:1}</style>
-<p class="muted small" style="margin:0 0 8px">Post the week's tests once: the same test shows on the partner page and the Business Partners page, and everyone who joins from either one is counted together, until the join-by time. They only see their own tests. Business Partners never see the cost or your note. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p>
+<details class="muted small" style="margin:0 0 10px"><summary>How group testing works</summary><p style="margin:6px 0 0">Post the week's tests once: the same test shows on the partner page and the Business Partners page, and everyone who joins from either one is counted together, until the join-by time. They only see their own tests. Business Partners never see the cost or your note. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p></details>
 <button class="btn primary wide" type="button" data-tnew>+ Post a test</button>
 ${asks.length ? `<section class="gbox" style="margin:12px 0"><h3 style="margin:0 0 6px">Test requests</h3>${asks.map(r => `<div class="tmrow"><span><b>${esc([r.product, r.strength].filter(Boolean).join(" "))}</b><small>${esc(r.name)} · Business Partner · ${esc(when(r.created_at))}</small>${r.note ? `<small>${esc(r.note)}</small>` : ""}</span><button class="btn primary sm" type="button" data-task="${esc(r.id)}">Schedule</button><button class="gtext" type="button" data-taskno="${esc(r.id)}">Dismiss</button></div>`).join("")}</section>` : ""}
 ${live.length ? live.map(testCard).join("") : `<p class="muted small" style="margin:12px 0">No open tests.</p>`}

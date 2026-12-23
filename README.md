@@ -12,7 +12,7 @@ Fork of the Pep Shop Texas Black Label platform, rebranded to Patriot's **Old Gl
 
 ## Patriot-specific behaviour
 - Shipping only. Flat $20, free over $200 (`CFG.shipRate`, `CFG.freeShip` in `js/pst-core.js`).
-- Kit savings: 3–4 research vials in the bag = 5% off those vials, 5+ = 10%. BAC water and 10-vial wholesale kits don't count. Logic: `kitInfo()` in `js/pst-core.js`; saved to `orders.vial_discount_amount`.
+- Kit savings: 3–4 research vials in the bag = 5% off those vials, 5+ = 10%. PP-BAC-W and 10-vial wholesale kits don't count. Logic: `kitInfo()` in `js/pst-core.js`; saved to `orders.vial_discount_amount`.
 - Payments: Venmo `@Patriot-peptides-USA` (one-tap), Cash App `$inkfreak69`. Read from `site_payment_options` at runtime; the CFG values are fallbacks.
 - AI chat widget: `js/ppu-chat-widget.js` on every public storefront page (also loaded by `pst-core.js`). Edge function `server/functions/ppu-chat`. Migration `supabase/migrations/20261220_ai_chat.sql`. On by default after deploy; Jeff can switch it off in More → AI Chat. Default hours: 6:00 AM–10:00 PM `America/Los_Angeles`, every day. Secrets: `OPENAI_API_KEY`; optional `CHAT_PROVIDER`, `CHAT_MODEL` (default OpenAI `gpt-6-luna`). Talk to Jeff alerts go to the owner bell, push, and email.
 - Age gate 21+.

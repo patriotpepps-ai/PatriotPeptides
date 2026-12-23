@@ -6,7 +6,7 @@
    - delivered / picked up: only when every item has shipped; "Delivered" email automatic
    - cancel: password re-check (his protected-action rule), restore_inventory_for_order when stock was taken; email previewed
    - every change is written to the order's admin notes in his format; every email is logged in order_audit_log
-   Also: Venmo matches, customers + store credit, add customer, new order for a customer (with the BAC water prompt), stock. */
+   Also: Venmo matches, customers + store credit, add customer, new order for a customer (with the PP-BAC-W prompt), stock. */
 (function () {
   "use strict";
   const P = window.PST, { $, $$, esc, money } = P;
@@ -573,11 +573,11 @@ ${c.source === "online" ? `<label class="toggle" style="margin-top:12px"><input 
     });
   }
 
-  /* ================= NEW ORDER (his admin_create_manual_order), with the BAC water nudge ================= */
+  /* ================= NEW ORDER (his admin_create_manual_order), with the PP-BAC-W nudge ================= */
   async function newOrderFlow(key) {
     const c = custs.find(x => x.source + ":" + x.id === key); if (!c) return;
     const prods = (await P.products().catch(() => [])).filter(p => p.product_key);
-    const bac = prods.filter(p => /bacteriostatic|bac water|^pst-misc$/i.test(p.display_name)).sort((a, b) => P.unitPrice(a) - P.unitPrice(b));
+    const bac = prods.filter(p => /bacteriostatic|\bbac[\s-]?w|^pst-misc$/i.test(p.display_name)).sort((a, b) => P.unitPrice(a) - P.unitPrice(b));
     const methods0 = await P.paymentMethods().catch(() => [{ id: "venmo", label: "Venmo" }]);
     const methods = c.other_payment_enabled ? [P.OTHER_PAY, ...methods0] : [...methods0, P.OTHER_PAY];
     const lines = []; let bacAsked = false;
@@ -591,12 +591,12 @@ ${c.source === "online" ? `<label class="toggle" style="margin-top:12px"><input 
 <div class="ntot" data-ntot></div><p class="status" data-nst role="status"></p><button class="btn primary wide" type="button" data-ncreate disabled>Create order</button></div>`, { label: "New order" });
     w.classList.add("full");
     const root = w.querySelector("[data-nof]"), q = root.querySelector("[data-npq]"), res = root.querySelector("[data-npr]");
-    const isPep = p => p && !/supply|vitamin/i.test(p.category || "") && !/bacteriostatic|bac water|^pst-misc$/i.test(p.display_name);
+    const isPep = p => p && !/supply|vitamin/i.test(p.category || "") && !/bacteriostatic|\bbac[\s-]?w|^pst-misc$/i.test(p.display_name);
     const draw = () => {
       root.querySelector("[data-nlines]").innerHTML = lines.map((l, k) => `<div class="nline"><span><b>${esc(l.p.display_name)}</b> <small>${esc(l.p.strength || "")} · ${money(P.unitPrice(l.p))}${P.qty(l.p) < l.q ? ` · <span class="bo">${P.qty(l.p)} in stock</span>` : ""}</small></span><span class="qstep"><button type="button" data-nq="${k}" data-d="-1" aria-label="Less">−</button><b>${l.q}</b><button type="button" data-nq="${k}" data-d="1" aria-label="More">+</button></span></div>`).join("") || `<p class="muted small">Search above to add products.</p>`;
-      // the nice touch: peptides in the order and no BAC water yet → ask once
-      const needs = !bacAsked && bac.length && lines.some(l => isPep(l.p)) && !lines.some(l => /bacteriostatic|bac water|^pst-misc$/i.test(l.p.display_name));
-      root.querySelector("[data-bac]").innerHTML = needs ? `<div class="bacask">${P.icon("flask", 20)}<span><b>Do they need BAC water?</b><small>Easy to forget, and they'll need it to mix.</small></span><div class="chips">${bac.map(p => `<button type="button" class="chip on" data-bacadd="${esc(p.product_key)}">+ BAC water ${esc(p.strength || "")} · ${money(P.unitPrice(p))}</button>`).join("")}<button type="button" class="chip" data-bacno>No thanks</button></div></div>` : "";
+      // the nice touch: peptides in the order and no PP-BAC-W yet → ask once
+      const needs = !bacAsked && bac.length && lines.some(l => isPep(l.p)) && !lines.some(l => /bacteriostatic|\bbac[\s-]?w|^pst-misc$/i.test(l.p.display_name));
+      root.querySelector("[data-bac]").innerHTML = needs ? `<div class="bacask">${P.icon("flask", 20)}<span><b>Do they need PP-BAC-W?</b><small>Easy to forget.</small></span><div class="chips">${bac.map(p => `<button type="button" class="chip on" data-bacadd="${esc(p.product_key)}">+ PP-BAC-W ${esc(p.strength || "")} · ${money(P.unitPrice(p))}</button>`).join("")}<button type="button" class="chip" data-bacno>No thanks</button></div></div>` : "";
       const ship = root.querySelector("[name=dl]:checked").value === "ship" ? Math.max(0, Number(root.querySelector("[name=ship]").value) || 0) : 0;
       const sub = lines.reduce((n, l) => n + P.unitPrice(l.p) * l.q, 0);
       root.querySelector("[data-ntot]").innerHTML = lines.length ? `<div><span>Items</span><b>${money(sub)}</b></div><div><span>${ship ? "Shipping" : "Pickup"}</span><b>${ship ? money(ship) : "Free"}</b></div><div class="big"><span>Total</span><b>${money(sub + ship)}</b></div>` : "";
@@ -607,7 +607,7 @@ ${c.source === "online" ? `<label class="toggle" style="margin-top:12px"><input 
     root.addEventListener("click", async e => {
       const a = e.target.closest("[data-npadd]"); if (a) { add(prods.find(p => p.product_key === a.dataset.npadd)); return; }
       const s = e.target.closest("[data-nq]"); if (s) { const l = lines[+s.dataset.nq]; l.q += +s.dataset.d; if (l.q < 1) lines.splice(+s.dataset.nq, 1); draw(); return; }
-      const bb = e.target.closest("[data-bacadd]"); if (bb) { bacAsked = true; add(prods.find(p => p.product_key === bb.dataset.bacadd)); P.toast("BAC water added"); return; }
+      const bb = e.target.closest("[data-bacadd]"); if (bb) { bacAsked = true; add(prods.find(p => p.product_key === bb.dataset.bacadd)); P.toast("PP-BAC-W added"); return; }
       if (e.target.closest("[data-bacno]")) { bacAsked = true; draw(); return; }
       const cr = e.target.closest("[data-ncreate]"); if (!cr) return;
       const st = root.querySelector("[data-nst]"), pickupOrder = root.querySelector("[name=dl]:checked").value === "pickup", method = root.querySelector("[name=pm]:checked")?.value || "";

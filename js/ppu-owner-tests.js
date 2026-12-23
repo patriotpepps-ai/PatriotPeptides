@@ -1,4 +1,4 @@
-/* Patriot Peptides USA · owner app: partner lab tests (Dec 15 2026). Partners → Tests.
+/* Patriot Peptides USA · owner app: partner lab tests (Dec 15 2026). More → Group testing (its own page since Dec 23 2026).
    Jeff posts the week's tests; partners + vendors join or leave in their portal until the join-by time (ppu_test_join). Here: every
    test with who's in and paid, edit / close / post results / cancel, and each partner's joins by month. Tables ppu_tests,
    ppu_test_members (owners only; partners go through ppu_tests_mine / ppu_test_join and never see each other).
@@ -6,6 +6,7 @@
    when Gold Standard publishes the certificate, pst-gsa files it on the test, the product page and the test's batch (ppu_lots) by itself.
    Dec 22 2026: approved Business Partners join the same tests (bp_test_join). They show here tagged "Business Partner"; their page
    shows only the test and its dates, never the cost, the note or anyone's name.
+   Dec 23 2026: Jeff joins with the "I'm in" button on each test (table ppu_test_owner, no partner login needed). Both partner pages count him and say the owner is in.
    The batch is picked here (or the newest one of that product without a certificate) and printed on the label next to the number. */
 (() => {
   const P = window.PST; if (!P) return;
@@ -16,7 +17,8 @@
   const day = d => d ? new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "";
   const when = t => t ? new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const local = t => { if (!t) return ""; const d = new Date(t), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
-  const pname = id => { const p = partners.find(x => x.id === id); return p ? (p.name || p.email) + (p.company ? ` · ${p.company}` : "") : "Partner"; };
+  const pname = id => { const p = partners.find(x => x.id === id); return p ? (p.name || p.email) + (p.company ? ` · ${p.company}` : "") + (p.tier ? ` · ${p.tier === 3 ? "Vendor" : "Partner"}` : "") : "Partner"; };
+  const OWN = "owner", ownIn = t => members.some(m => m.partner_id === OWN && m.test_id === t.id);
   const isBiz = (tid, pid) => members.some(m => m.bp && m.test_id === tid && m.partner_id === pid);
   const monthKey = t => ymd(t).slice(0, 7);
   const lotOf = t => lots.find(l => l.id === t?.lot_id);
@@ -25,15 +27,15 @@
   const prodName = k => { const p = prods.find(x => x.product_key === k); return p ? `${p.display_name}${p.strength ? " " + p.strength : ""}` : k || ""; };
 
   async function load() {
-    const [t, m, p, b, rq] = await Promise.all([
+    const [t, m, p, b, rq, ow] = await Promise.all([
       db().from("ppu_tests").select("*").order("test_week", { ascending: false }).order("created_at", { ascending: false }).limit(200),
       db().from("ppu_test_members").select("*").order("joined_at", { ascending: false }).limit(5000),
       db().from("ppu_partners").select("id,name,email,company,tier,status").in("tier", [2, 3]),
-      db().rpc("bp_admin_test_joins"), db().rpc("bp_admin_test_requests")]);
-    if (t.error || b.error || rq.error) throw t.error || b.error || rq.error;
+      db().rpc("bp_admin_test_joins"), db().rpc("bp_admin_test_requests"), db().from("ppu_test_owner").select("*")]);
+    if (t.error || b.error || rq.error || ow.error) throw t.error || b.error || rq.error || ow.error;
     asks = rq.data || []; // tests Business Partners asked for (bp_test_request)
     const biz = (b.data || []).map(x => ({ ...x, partner_id: x.user_id, bp: true })); // Business Partners who joined
-    tests = t.data || []; members = [...(m.data || []), ...biz]; partners = [...(p.data || []), ...new Map(biz.map(x => [x.user_id, { id: x.user_id, name: x.name, company: "Business Partner", bp: true }])).values()];
+    tests = t.data || []; members = [...(ow.data || []).map(x => ({ ...x, partner_id: OWN })), ...(m.data || []), ...biz]; partners = [{ id: OWN, name: "You", company: "Owner" }, ...(p.data || []), ...new Map(biz.map(x => [x.user_id, { id: x.user_id, name: x.name, company: "Business Partner", bp: true }])).values()];
     if (!prods.length) prods = await P.products().catch(() => []);
     const lr = await db().from("ppu_lots").select("id,lot_number,product_key,received_on,coa_ref,vendor_batch").order("received_on", { ascending: false }).limit(1000);
     lots = lr.data || [];
@@ -46,6 +48,7 @@
 ${t.sample_code ? `<div class="tcode"><span>Sample #</span><b>${esc(t.sample_code)}</b><button class="btn ghost sm" type="button" data-tlabel="${esc(t.id)}">Label</button><button class="gtext" type="button" data-tcopy="${esc(labelLine(t))}">Copy</button></div>` : ""}
 <small class="muted">${esc([t.compound && `${t.compound}${t.strength ? " " + t.strength : ""}`, t.lab, t.tests].filter(Boolean).join(" · "))}${t.product_key ? ` · goes on ${esc(prodName(t.product_key))}` : ` · <b>pick the product (Edit)</b>`}${lotOf(t) ? ` · batch ${esc(lotOf(t).lot_number)}` : t.product_key ? " · batch: newest when results come" : ""}</small>
 <small class="muted">${[t.cost_each != null ? `${money(t.cost_each)} each` : "", t.join_by ? closedByTime ? `<b>join-by passed ${esc(when(t.join_by))}</b>, tap Edit to reopen` : `join by ${esc(when(t.join_by))}` : "no join-by time", t.max_spots ? `${t.max_spots} spots` : ""].filter(Boolean).join(" · ")}</small>
+${t.status === "open" ? `<button class="btn ${ownIn(t) ? "ghost" : "primary"} wide" style="margin:8px 0" type="button" data-town="${esc(t.id)}">${ownIn(t) ? "✓ You're in (tap to leave)" : "I'm in"}</button>` : ""}
 <details class="tmem"${ms.length && t.status === "open" ? " open" : ""}><summary><b>${ms.length}</b> joined${t.cost_each != null && ms.length ? ` · ${paid} paid · ${money(t.cost_each * ms.length)} total` : ""}</summary>
 ${ms.length ? ms.map(m => `<label class="tmrow"><span>${esc(pname(m.partner_id))}<small>${esc(when(m.joined_at))}</small></span>${t.cost_each != null ? `<span class="tpaid"><input type="checkbox" data-tpaid="${esc(t.id)}|${esc(m.partner_id)}"${m.paid ? " checked" : ""}> Paid</span>` : ""}<button class="gtext" type="button" data-tdrop="${esc(t.id)}|${esc(m.partner_id)}">Remove</button></label>`).join("") : `<p class="muted small">Nobody yet.</p>`}</details>
 ${t.results_url ? `<p class="small"><a href="${esc(t.results_url)}" target="_blank" rel="noopener">Results</a>${t.results_note ? ` · ${esc(t.results_note)}` : ""}${t.accession ? ` · filed by itself (${esc(t.accession)})` : ""}</p>` : ""}
@@ -64,7 +67,7 @@ ${rows.length ? rows.map(([pid, ms]) => `<div class="tmrow"><span>${esc(pname(pi
   function draw() {
     const live = tests.filter(t => t.status === "open" || t.status === "closed"), done = tests.filter(t => !live.includes(t));
     host.innerHTML = `<style>.tcode{display:flex;align-items:center;gap:8px;margin:6px 0;padding:8px 10px;border:1px dashed var(--line);border-radius:6px}.tcode span{font-size:.8rem;color:var(--muted)}.tcode b{font-size:1.25rem;letter-spacing:.04em;flex:1}</style>
-<p class="muted small" style="margin:0 0 8px">Post the week's tests once: the same test shows on the partner page and the Business Partners page, and everyone who joins from either one is counted together, until the join-by time. They only see their own tests. Business Partners never see the cost or your note. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p>
+<details class="muted small" style="margin:0 0 10px"><summary>How group testing works</summary><p style="margin:6px 0 0">Post the week's tests once: the same test shows on the partner page and the Business Partners page, and everyone who joins from either one is counted together, until the join-by time. They only see their own tests. Business Partners never see the cost or your note. Each test gets a sample number: write it on the vial (or tap Label) and the certificate files itself on the test, the product page and the lot when Gold Standard publishes it.</p></details>
 <button class="btn primary wide" type="button" data-tnew>+ Post a test</button>
 ${asks.length ? `<section class="gbox" style="margin:12px 0"><h3 style="margin:0 0 6px">Test requests</h3>${asks.map(r => `<div class="tmrow"><span><b>${esc([r.product, r.strength].filter(Boolean).join(" "))}</b><small>${esc(r.name)} · Business Partner · ${esc(when(r.created_at))}</small>${r.note ? `<small>${esc(r.note)}</small>` : ""}</span><button class="btn primary sm" type="button" data-task="${esc(r.id)}">Schedule</button><button class="gtext" type="button" data-taskno="${esc(r.id)}">Dismiss</button></div>`).join("")}</section>` : ""}
 ${live.length ? live.map(testCard).join("") : `<p class="muted small" style="margin:12px 0">No open tests.</p>`}
@@ -158,6 +161,11 @@ ${done.length ? `<details class="gbmore"><summary>${done.length} finished or can
         if (b("[data-tres]")) return results(tests.find(t => t.id === b("[data-tres]").dataset.tres));
         if (b("[data-tlabel]")) return label(tests.find(t => t.id === b("[data-tlabel]").dataset.tlabel));
         if (b("[data-tcopy]")) { const c = b("[data-tcopy]").dataset.tcopy; return navigator.clipboard?.writeText(c).then(() => P.toast(`Copied ${c}`), () => P.toast(c)); }
+        const o = b("[data-town]"); if (o) { // the owner joins or leaves
+          const t = tests.find(x => x.id === o.dataset.town), was = ownIn(t); if (was && !confirm(`Leave "${t.title}"?`)) return;
+          o.disabled = true; const q = db().from("ppu_test_owner"), { error } = was ? await q.delete().eq("test_id", t.id) : await q.upsert({ test_id: t.id }, { onConflict: "test_id", ignoreDuplicates: true });
+          if (error) { o.disabled = false; return P.toast(error.message); } P.toast(was ? "You're off this test" : "You're in"); return refresh();
+        }
         const s = b("[data-tset]"); if (s) {
           const to = s.dataset.tset, t = tests.find(x => x.id === s.dataset.t);
           if (to === "cancelled" && !confirm(`Cancel "${t.title}"? Partners who joined will see it disappear.`)) return;
@@ -165,8 +173,8 @@ ${done.length ? `<details class="gbmore"><summary>${done.length} finished or can
           if (error) return P.toast(error.message); P.toast({ closed: "Joining closed", open: "Reopened", cancelled: "Test cancelled" }[to]); return refresh();
         }
         const d = b("[data-tdrop]"); if (d) {
-          const [tid, pid] = d.dataset.tdrop.split("|"); if (!confirm(`Take ${pname(pid)} off this test?`)) return;
-          const { error } = isBiz(tid, pid) ? await db().rpc("bp_admin_test_join", { p_test: tid, p_user: pid, p_paid: null }) : await db().from("ppu_test_members").delete().eq("test_id", tid).eq("partner_id", pid);
+          const [tid, pid] = d.dataset.tdrop.split("|"); if (!confirm(pid === OWN ? "Take yourself off this test?" : `Take ${pname(pid)} off this test?`)) return;
+          const { error } = pid === OWN ? await db().from("ppu_test_owner").delete().eq("test_id", tid) : isBiz(tid, pid) ? await db().rpc("bp_admin_test_join", { p_test: tid, p_user: pid, p_paid: null }) : await db().from("ppu_test_members").delete().eq("test_id", tid).eq("partner_id", pid);
           if (error) return P.toast(error.message); P.toast("Removed"); return refresh();
         }
       });
@@ -174,7 +182,7 @@ ${done.length ? `<details class="gbmore"><summary>${done.length} finished or can
         if (e.target.matches("[data-tmonth]")) { month = e.target.value; return draw(); }
         const p = e.target.closest("[data-tpaid]"); if (p) {
           const [tid, pid] = p.dataset.tpaid.split("|");
-          const { error } = isBiz(tid, pid) ? await db().rpc("bp_admin_test_join", { p_test: tid, p_user: pid, p_paid: p.checked }) : await db().from("ppu_test_members").update({ paid: p.checked }).eq("test_id", tid).eq("partner_id", pid);
+          const { error } = pid === OWN ? await db().from("ppu_test_owner").update({ paid: p.checked }).eq("test_id", tid) : isBiz(tid, pid) ? await db().rpc("bp_admin_test_join", { p_test: tid, p_user: pid, p_paid: p.checked }) : await db().from("ppu_test_members").update({ paid: p.checked }).eq("test_id", tid).eq("partner_id", pid);
           if (error) { p.checked = !p.checked; return P.toast(error.message); }
           const m = members.find(x => x.test_id === tid && x.partner_id === pid); if (m) m.paid = p.checked; draw();
         }

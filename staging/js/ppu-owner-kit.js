@@ -1,5 +1,5 @@
 /* Patriot Peptides USA · owner app: Build-A-Kit savings (Nov 10 2026). More → Build-A-Kit savings.
-   Jeff sets the kit tiers (any N research vials in the bag = X% off), the BAC water deal, or switches kit savings off.
+   Jeff sets the kit tiers (any N research vials in the bag = X% off), the PP-BAC-W deal, or switches kit savings off.
    Saved to ppu_store_settings.kit_rules (owners write, anyone reads). The bag, checkout, the Build-A-Kit page and the
    homepage line read it (pst-core kitCfg / kitInfo / kitText), so a change shows on the site right away. */
 (() => {
@@ -36,8 +36,8 @@ ${t.map((x, i) => `<div class="kitrow" data-i="${i}"><label>Vials<input type="nu
 ${t.length < 4 ? `<button type="button" class="btn ghost sm" data-kadd>+ Add a kit size</button>` : ""}
 </div>
 <h3 class="emhd">Example with a $35 vial</h3><div data-kex>${example()}</div>
-<h3 class="emhd">BAC water deal</h3>
-<label class="kitsw"><input type="checkbox" data-bon ${b.on ? "checked" : ""}> <b>BAC water deal on</b></label>
+<h3 class="emhd">PP-BAC-W deal</h3>
+<label class="kitsw"><input type="checkbox" data-bon ${b.on ? "checked" : ""}> <b>PP-BAC-W deal on</b></label>
 <div class="kitrow" data-bac ${b.on ? "" : "hidden"}><label>Bottles (or more)<input type="number" inputmode="numeric" min="1" max="50" value="${esc(b.vials)}" data-bv></label><label>% off<input type="number" inputmode="decimal" min="1" max="50" step="0.5" value="${esc(b.pct)}" data-bp></label></div>
 <p class="notice err" data-kerr hidden></p>
 <div class="kbtns"><button type="button" class="btn primary" data-ksave>Save kit settings</button><button type="button" class="btn ghost" data-kreset>Back to 3 = 5%, 5 = 10%</button></div>
@@ -57,7 +57,7 @@ ${t.length < 4 ? `<button type="button" class="btn ghost sm" data-kadd>+ Add a k
       const v = rules.tiers.map(x => x.vials); if (new Set(v).size !== v.length) return "Two kit sizes have the same number of vials.";
       const s = rules.tiers.slice().sort((a, b) => a.vials - b.vials); if (s.some((x, i) => i && x.pct <= s[i - 1].pct)) return "Bigger kits should save more: each larger kit needs a higher % off.";
     }
-    if (rules.bac.on && !(rules.bac.vials >= 1 && rules.bac.pct > 0 && rules.bac.pct <= 50)) return "The BAC water deal needs a bottle count and a % off between 1 and 50.";
+    if (rules.bac.on && !(rules.bac.vials >= 1 && rules.bac.pct > 0 && rules.bac.pct <= 50)) return "The PP-BAC-W deal needs a bottle count and a % off between 1 and 50.";
     return "";
   }
   function wire() {

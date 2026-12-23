@@ -49,7 +49,7 @@ Deno.serve(async req => {
   const body = await req.json().catch(() => ({}));
   if (body.mode === "test") {
     const p: Payload = { shop: "patriotpeptides", order_number: "PP-OTEST", event: "ordered", email: String(body.email || "").trim().toLowerCase(), ordered_at: new Date().toISOString().slice(0, 10),
-      items: [{ name: "Retatrutide", sku: "PP-3-RT-30MG", strength: "30mg", qty: 1, price: 120 }, { name: "BAC Water", sku: "BAC-W-10ML", strength: "10ml", qty: 1, price: 10 }], claim: "test" };
+      items: [{ name: "Retatrutide", sku: "PP-3-RT-30MG", strength: "30mg", qty: 1, price: 120 }, { name: "PP-BAC-W", sku: "BAC-W-10ML", strength: "10ml", qty: 1, price: 10 }], claim: "test" };
     if (!p.email.includes("@")) return Response.json({ ok: false, error: "email?" });
     const e = await send(p, String(body.to || PK_INBOX)); return Response.json({ ok: !e, error: e });
   }

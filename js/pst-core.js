@@ -190,7 +190,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   // Mike's rules (Oct 2026): what the liquid below the label looks like. Everything else shows the white powder cake.
   const LIQUID = [[/^b-?12\b/i, "#a3122a"], [/ghk(?:-?cu)?|\bglow\b|\bklow\b|\bglw\b|\bklw\b/i, "#3d7fe6"], [/5-?amino/i, "#f0a35e"]]; // Patriot: GHK / GHK-Cu / Glow / GLW / Klow / KLW powders are blue, 5-Amino cream-orange
   const vialLiquid = p => { const s = `${p.display_name || ""} ${p.product_key || ""} ${p.label_line_1 || ""}`; return (LIQUID.find(([re]) => re.test(s)) || [])[1] || ""; };
-  // v112 (Jeff, Nov 19 2026): liquids (BAC water and anything sold by the ml, or a Supply item) show clear water, not the powder cake
+  // v112 (Jeff, Nov 19 2026): liquids (PP-BAC-W and anything sold by the ml, or a Supply item) show as clear liquid, not the powder cake
   const vialWater = p => /\d\s*ml\b/i.test(String(p.strength || "")) || /^supply$/i.test(String(p.category || "")) || /bac[\s-]*w|water/i.test(String(p.display_name || ""));
   const vialSig = p => ["ppu9", p.product_key, vialName(p), vialStrength(p), vialHex(p), vialLiquid(p), vialWater(p) ? "water" : ""].join("|");
   const vialCache = new Map(); let vialAssets = null; const vialByKey = new Map();
@@ -562,7 +562,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
   // Patriot kit savings, matched dollar for dollar to his WooCommerce kit prices (checked Oct 27, 2026):
   //   research vials: 3–4 in the bag = 5% off, 5+ = 10% off, and the kit total rounds DOWN to the whole dollar
   //   (3 × BPC-157 5mg $35 = $105 → $99; 5 × $35 = $175 → $157, exactly his "3 Vial Kit" / "5 Vial Kit" prices).
-  //   BAC water: 5+ in the bag = 20% off, rounded down the same way (his 5 and 10 vial BAC kits). 10-vial wholesale kits never count.
+  //   PP-BAC-W: 5+ in the bag = 20% off, rounded down the same way (his 5 and 10 vial BAC kits). 10-vial wholesale kits never count.
   //   Since Nov 10 2026 Jeff sets these in the owner app (More → Build-A-Kit savings): ppu_store_settings.kit_rules. The values below
   //   are the defaults until his settings load (kitCfg); checkout always waits for them.
   let KIT_TIERS = [[5, 0.10], [3, 0.05]], BAC_TIER = [5, 0.20], KIT_ON = true, BAC_ON = true, kitP = null;
@@ -591,7 +591,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     const tiers = KIT_ON ? KIT_TIERS : [], tier = tiers.find(([n]) => vials >= n);
     const pct = tier ? tier[1] : 0, next = tiers.slice().reverse().find(([n]) => vials < n);
     const pa = kitOff(base, pct), ba = kitOff(bb, bpct);
-    const label = [pa ? `${vials} vials · ${Math.round(pct * 100)}%` : "", ba ? `${bv} BAC water · ${Math.round(bpct * 100)}%` : ""].filter(Boolean).join(" + ");
+    const label = [pa ? `${vials} vials · ${Math.round(pct * 100)}%` : "", ba ? `${bv} PP-BAC-W · ${Math.round(bpct * 100)}%` : ""].filter(Boolean).join(" + ");
     return { vials, pct, amount: round(pa + ba), peptideAmount: pa, bacAmount: ba, bacVials: bv, label, nextAt: next ? next[0] : null, nextPct: next ? next[1] : null };
   }
   // Wholesale shipping (Jeff, Oct 30 2026): any 10-vial wholesale kit in the bag ships at a zone rate, no free-shipping threshold.
@@ -608,7 +608,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     return { ship: sub >= CFG.freeShip ? 0 : CFG.shipRate, wholesale: false, speed: "standard" };
   }
   /* Dec 17 2026 (Jeff): no doubling up. A discount code only works on items that aren't already discounted:
-     not on sale, not in a Build-A-Kit tier that's active in this bag, and not BAC water at its kit tier.
+     not on sale, not in a Build-A-Kit tier that's active in this bag, and not PP-BAC-W at its kit tier.
      items: [{p, q, t}] as kitInfo takes them. Returns the dollar amount a code may come off. */
   const kitEligible = p => !!p && !isMerch(p) && !/^suppl|wholesale/i.test(p.category || "") && !/10-vial/i.test(p.strength || "");
   function codeBase(items, discount) {

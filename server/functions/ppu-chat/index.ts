@@ -64,7 +64,7 @@ async function loadKnowledge() {
   }).join("\n");
   const rules = kits?.[0]?.kit_rules || {};
   const tiers = Array.isArray(rules.tiers) ? rules.tiers.map((t: Rec) => `${t.vials} vials ${t.pct}% off`).join(", ") : "see kit.html";
-  const bac = rules.bac?.on === false ? "BAC water kit deal off" : `BAC water: ${rules.bac?.vials || 5}+ = ${rules.bac?.pct ?? 10}% off`;
+  const bac = rules.bac?.on === false ? "PP-BAC-W kit deal off" : `PP-BAC-W: ${rules.bac?.vials || 5}+ = ${rules.bac?.pct ?? 10}% off`;
   const kitText = `Build-A-Kit savings currently: ${tiers}. ${bac}. Savings apply automatically in the bag. Wholesale 10-vial kits do not count toward research-vial kit tiers.`;
   const methods = Array.isArray(pays?.[0]?.payment_methods) ? pays[0].payment_methods.filter((m: Rec) => m && m.enabled !== false) : [];
   const payLine = methods.length

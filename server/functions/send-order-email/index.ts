@@ -230,11 +230,11 @@ async function sbPost(path:string, body:Rec){
 async function sendReferralCredit(payload:Rec){
   const orderId=first(payload.order_id,payload.orderId,payload.id,payload.order?.id);
   if(!orderId) return {ok:false,error:"Missing order id for referral credit email."};
-  const orders=await sbGet(`orders?select=id,order_number,ppu_code,payment_status,customer_email,customer_name&id=eq.${encodeURIComponent(orderId)}&limit=1`);
+  const orders=await sbGet(`orders?select=id,order_number,ppu_code,payment_status,customer_email,shipping_name&id=eq.${encodeURIComponent(orderId)}&limit=1`);
   const order=orders[0]||{};
   const code=String(order.ppu_code||payload.ppu_code||payload.code||"").trim().toUpperCase();
   if(!/^REF/.test(code)) return {ok:true,skipped:true,reason:"not a referral order"};
-  if(String(order.payment_status||"")!=="paid") return {ok:true,skipped:true,reason:"order not paid"};
+  if(!["paid","completed","confirmed"].includes(String(order.payment_status||"").toLowerCase())) return {ok:true,skipped:true,reason:"order not paid"};
   const already=await sbGet(`ppu_referral_credit_emails?select=order_id&order_id=eq.${encodeURIComponent(orderId)}&limit=1`);
   if(already[0]) return {ok:true,skipped:true,reason:"already sent"};
   let referrerId="", referrerEmail="", referrerName="";
@@ -253,7 +253,7 @@ async function sendReferralCredit(payload:Rec){
   if(!referrerEmail) return {ok:true,skipped:true,reason:"referrer email not found"};
   const rewards=`${SITE_URL}/account.html#refer`;
   const hi=referrerName?`Hi ${esc(referrerName)},`:"Hi,";
-  const friend=first(order.customer_name,"A friend");
+  const friend=first(order.shipping_name,"A friend");
   const orderNo=first(order.order_number,orderId);
   const subject="You earned $10 store credit";
   const html=shell(`<tr><td style="padding:26px 22px 8px;font-family:${BODY_FONT}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${SUCCESS}1a;color:${SUCCESS};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">Referral credit</span><h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">You earned $10 store credit</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.5;color:#3a4356">${hi} ${esc(friend)} paid for their first order with your referral code. $10 store credit is now on your account.</p>${btn(rewards,"See my Rewards",NAVY_DEEP)}<p style="margin:14px 0 0;font-size:14px;color:#6b7385">Order ${esc(orderNo)} · code ${esc(code)}</p><div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`,"Your $10 referral credit is ready.");

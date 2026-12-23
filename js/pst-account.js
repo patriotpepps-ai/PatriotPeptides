@@ -235,7 +235,8 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
   const LAST = "ppu-last-email";
   const remember = e => { try { localStorage.setItem(LAST, String(e || "").trim().toLowerCase()); } catch {} };
   const lastEmail = () => { try { return localStorage.getItem(LAST) || ""; } catch { return ""; } };
-  const bizPartner = () => Promise.race([P.client().rpc("bp_me").then(r => ["approved", "pending"].includes(r.data?.member?.status), () => false), new Promise(r => setTimeout(r, 4000, false))]);
+  // never for the store owner, who looks at their page from the owner app (See what they see, Dec 23 2026)
+  const bizPartner = () => Promise.race([Promise.all([P.client().rpc("bp_me"), P.client().rpc("ppu_is_owner")]).then(([r, o]) => o.data !== true && ["approved", "pending"].includes(r.data?.member?.status), () => false), new Promise(r => setTimeout(r, 4000, false))]);
   function login() {
     const to = safeRedirect(P.params.get("redirect"), "account.html");
     // a Business Partner (approved, or signed up and waiting) logging in here goes to their page, unless they picked Regular site or were headed somewhere specific (checkout, an order)

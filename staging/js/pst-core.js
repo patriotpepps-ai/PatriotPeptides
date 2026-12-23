@@ -74,7 +74,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
       client().from("admin_users").select("*").eq("email", user.email).maybeSingle()
     ]);
     const rows = rs.filter(r => r.status === "fulfilled" && r.value?.data).map(r => r.value.data);
-    return rows.some(r => r && (r.is_active === true || r.active === true || r.is_admin === true || r.email === user.email));
+    return rows.some(r => r && r.is_active === true);
   }
   const customerName = (p = {}, u = {}) => [p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || u.user_metadata?.full_name || u.email || "Customer";
   const firstName = (p = {}, u = {}) => { // a real first name, or a friendly one from the email (mike.weaver2013@ → Mike), never the raw address

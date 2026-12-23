@@ -1,11 +1,11 @@
 // pst-release v2 (Oct 26 2026: tells the owner team the update is live, via pst-push) · the "Publish" button. An owner taps Publish on a release that's waiting; this merges its GitHub
 // pull request into main (GitHub Pages then puts it live) and marks the reports it fixes as fixed.
-// POST {release_id} + user JWT. Only publishers (PUBLISHERS secret, comma list; default Mike) can publish.
+// POST {release_id} + user JWT. Only the shop owner (PUBLISHERS below) can publish.
 // Needs secret GITHUB_TOKEN: a fine-grained token for __PPU_GITHUB_REPO__ with Contents + Pull requests read/write.
 // Deploy with verify_jwt = false (it checks the caller itself).
 const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
-const GH = Deno.env.get("GITHUB_TOKEN") || "", REPO = Deno.env.get("GITHUB_REPO") || "__PPU_GITHUB_REPO__";
-const PUBLISHERS = (Deno.env.get("PUBLISHERS") || "mike.weaver2013@gmail.com").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
+const GH = Deno.env.get("GITHUB_TOKEN") || "", REPO = "patriotpepps-ai/patriotpeptides"; // Dec 23 2026: fixed here (used to default to the old developer's copy)
+const PUBLISHERS = ["patriotpepps@gmail.com"]; // Dec 23 2026: only the shop owner (fixed here, the old PUBLISHERS setting is ignored)
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const svc = { apikey: SRK, Authorization: `Bearer ${SRK}`, "Content-Type": "application/json" };
@@ -18,9 +18,9 @@ Deno.serve(async req => {
     const ur = await fetch(`${URL_BASE}/auth/v1/user`, { headers: { apikey: ANON || SRK, Authorization: auth } }); const u = await ur.json().catch(() => null);
     if (!ur.ok || !u?.id) return json(401, { error: "Your session expired. Sign in again." });
     const email = String(u.email || "").toLowerCase();
-    const adm = await rest(`admin_users?select=user_id&is_active=eq.true&or=(user_id.eq.${u.id},email.ilike.${encodeURIComponent(email)})&limit=1`);
+    const adm = await rest(`admin_users?select=user_id&is_active=eq.true&user_id=eq.${u.id}&limit=1`);
     if (!adm?.length) return json(403, { error: "Owners only." });
-    if (!PUBLISHERS.includes(email)) return json(403, { error: "Only Mike can publish updates." });
+    if (!PUBLISHERS.includes(email)) return json(403, { error: "Only the shop owner can publish updates." });
     const body = await req.json().catch(() => ({})), id = String(body.release_id || "");
     if (!/^[0-9a-f-]{36}$/i.test(id)) return json(400, { error: "Missing release." });
     const rel = (await rest(`pst_releases?select=*&id=eq.${id}`))?.[0]; if (!rel) return json(404, { error: "Release not found." });

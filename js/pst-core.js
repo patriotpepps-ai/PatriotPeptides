@@ -13,7 +13,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     venmo: "Patriot-peptides-USA",              // Venmo handle for the one-tap pay button
     support: "info@patriotpeptides-usa.com",
     cashapp: "inkfreak69",                 // Cash App cashtag (shown as $inkfreak69)
-    adminEmails: ["patriotpepps@gmail.com", "owner@patriotpeptides-usa.com", "mike.weaver2013@gmail.com"], // order alert emails (same as app.js)
+    adminEmails: ["patriotpepps@gmail.com", "owner@patriotpeptides-usa.com"], // order alert emails (same as app.js)
     shipRate: 20.00, freeShip: 200.00,     // Jeff's WooCommerce zone: flat $20, free over $200
     expressRate: 45.00,                    // Jeff, Nov 2026: Express is a flat $45 (USPS Priority Mail Express). Not offered on wholesale kits.
     labelFn: "ship-label",                 // owner app: Shippo rates + label buying (server/functions/ship-label)
@@ -76,7 +76,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
       client().from("admin_users").select("*").eq("email", user.email).maybeSingle()
     ]);
     const rows = rs.filter(r => r.status === "fulfilled" && r.value?.data).map(r => r.value.data);
-    return rows.some(r => r && (r.is_active === true || r.active === true || r.is_admin === true || r.email === user.email));
+    return rows.some(r => r && r.is_active === true); // Dec 23 2026: a switched-off owner login is not an owner (a matching email used to be enough to open the owner app)
   }
   const customerName = (p = {}, u = {}) => [p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || u.user_metadata?.full_name || u.email || "Customer";
   const firstName = (p = {}, u = {}) => { // a real first name, or a friendly one from the email (mike.weaver2013@ → Mike), never the raw address

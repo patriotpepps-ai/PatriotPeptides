@@ -37,7 +37,7 @@ Deno.serve(async req => {
     const ur = await fetch(`${URL_BASE}/auth/v1/user`, { headers: { apikey: ANON || SRK, Authorization: auth } }); const u = await ur.json().catch(() => null);
     if (!ur.ok || !u?.id) return json(401, { error: "Your session expired. Sign in again." });
     const email = String(u.email || "").toLowerCase();
-    const adm = await rest(`admin_users?select=user_id&is_active=eq.true&or=(user_id.eq.${u.id},email.ilike.${encodeURIComponent(email)})&limit=1`);
+    const adm = await rest(`admin_users?select=user_id&is_active=eq.true&user_id=eq.${u.id}&limit=1`);
     if (!adm?.length) return json(403, { error: "Owners only." });
     const b = await req.json().catch(() => ({})), action = String(b.action || "status");
     const settings = (await rest(`pst_sms_settings?select=*&id=eq.1`))?.[0] || {};

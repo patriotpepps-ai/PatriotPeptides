@@ -1,10 +1,10 @@
 /* Patriot Peptides USA · owner app v5.7: updates waiting to go live.
    Claude builds a fix → a card shows "Fix ready to check" with a preview link → Jeff taps Looks good (or Something's off)
-   → Mike sees Publish → one tap merges it (pst-release) and the site + everyone's app updates. */
+   → the owner sees Publish → one tap merges it (pst-release) and the site + everyone's app updates. */
 (function () {
   "use strict";
   const P = window.PST, { esc } = P;
-  const PUBLISHERS = ["mike.weaver2013@gmail.com"];
+  const PUBLISHERS = ["patriotpepps@gmail.com"]; // Dec 23 2026: only the shop owner
   const isPublisher = me => PUBLISHERS.includes(String(me?.email || "").toLowerCase());
   const OPEN = ["review", "approved", "changes", "publishing", "failed"];
   let me = null, rels = [];
@@ -21,18 +21,18 @@
     let actions = "";
     if (["review", "changes"].includes(r.status)) actions = `${r.preview_url ? `<a class="btn ghost sm" href="${esc(r.preview_url)}" target="_blank" rel="noopener">Open the preview</a>` : ""}<button type="button" class="btn primary sm" data-rok="${r.id}">Looks good</button><button type="button" class="btn ghost sm" data-rno="${r.id}">Something's off</button>`;
     if (pub && ["review", "changes", "approved", "failed"].includes(r.status)) actions += `<button type="button" class="btn ${r.status === "approved" ? "primary" : "ghost"} sm" data-rpub="${r.id}">${r.status === "approved" ? "Publish now" : r.status === "failed" ? "Try publishing again" : "Publish anyway"}</button>`;
-    if (!pub && r.status === "approved") actions = `<span class="small muted">Waiting for Mike to publish.</span>`;
+    if (!pub && r.status === "approved") actions = `<span class="small muted">Ready to publish.</span>`;
     return `<article class="relcard ${r.status}" data-rel="${r.id}"><div class="relhd">${P.icon("star", 18)}<div><small>${esc(head)}</small><b>v${esc(r.version)} · ${esc(r.title)}</b></div></div>
 ${r.notes ? `<p class="relnotes">${esc(r.notes)}</p>` : ""}${fixes}${r.tested ? `<details class="omore"><summary>How it was tested</summary><p class="small">${esc(r.tested)}</p></details>` : ""}
 ${r.review_note ? `<p class="hreply">${esc(who(r.review_by))}: ${esc(r.review_note)}</p>` : ""}${r.status === "failed" && r.error ? `<p class="small badc">${esc(r.error)}</p>` : ""}
-${r.status === "review" && !pub ? `<p class="small muted">Open the preview, try what changed, then tap Looks good. Nothing goes live until Mike publishes it.</p>` : ""}
+${r.status === "review" && !pub ? `<p class="small muted">Open the preview, try what changed, then tap Looks good. Nothing goes live until you publish it.</p>` : ""}
 ${r.status === "review" && pub ? `<p class="small muted">Waiting for Jeff to check the preview. You can publish without waiting.</p>` : ""}
 <div class="relbtns">${actions}</div></article>`;
   }
   // v5.10: everything about a published update (Mike asked to tap a published update and see the details)
   function details(r) {
     if (!r) return;
-    const repo = "https://github.com/mikeweaver72/PatriotPeptides", row = (k, v) => v ? `<div class="reldl"><dt>${k}</dt><dd>${v}</dd></div>` : "";
+    const repo = "https://github.com/patriotpepps-ai/patriotpeptides", row = (k, v) => v ? `<div class="reldl"><dt>${k}</dt><dd>${v}</dd></div>` : "";
     const w = P.sheet(`<div class="osheet"><small class="muted">${r.status === "published" ? `Published ${P.fmtDate(r.publish_at)}` : esc(r.status)}</small><h2 class="serif">v${esc(r.version)} · ${esc(r.title)}</h2>
 <dl class="reldls">${row("What changed", r.notes ? `<p class="relnotes">${esc(r.notes)}</p>` : "")}
 ${row("Reports it fixed", (r.tickets || []).length ? r.tickets.map(n => `<a class="linkish" href="owner.html#help">#${n}</a>`).join(", ") : "")}
@@ -55,7 +55,7 @@ ${r.error ? row("Last error", `<span class="badc">${esc(r.error)}</span>`) : ""}
   function bind(el, again) {
     el.onclick = async e => {
       const rv = e.target.closest("[data-relview]"); if (rv) { details(rels.find(x => x.id === rv.dataset.relview)); return; }
-      const ok = e.target.closest("[data-rok]"); if (ok) { ok.disabled = true; const { error } = await P.client().rpc("pst_review_release", { p_id: ok.dataset.rok, p_ok: true, p_note: null }); P.toast(error ? error.message : isPublisher(me) ? "Marked checked" : "Thanks! Mike will publish it."); again(); return; }
+      const ok = e.target.closest("[data-rok]"); if (ok) { ok.disabled = true; const { error } = await P.client().rpc("pst_review_release", { p_id: ok.dataset.rok, p_ok: true, p_note: null }); P.toast(error ? error.message : isPublisher(me) ? "Marked checked" : "Thanks! Marked as good."); again(); return; }
       const no = e.target.closest("[data-rno]"); if (no) { const c = no.closest(".relcard"); c.querySelector(".relbtns").outerHTML = `<div class="hmore"><textarea rows="2" data-rnote placeholder="What's off? Type it, or tap the 🎤 on your keyboard and talk"></textarea><div class="hask"><button type="button" class="btn primary sm" data-rnosend="${no.dataset.rno}">Send</button></div></div>`; c.querySelector("[data-rnote]").focus(); return; }
       const ns = e.target.closest("[data-rnosend]"); if (ns) { const v = ns.closest(".relcard").querySelector("[data-rnote]").value.trim(); if (!v) return; const { error } = await P.client().rpc("pst_review_release", { p_id: ns.dataset.rnosend, p_ok: false, p_note: v }); P.toast(error ? error.message : "Sent. We'll fix it before it goes live."); again(); return; }
       const pb = e.target.closest("[data-rpub]"); if (pb) { const r = rels.find(x => x.id === pb.dataset.rpub);
@@ -67,7 +67,7 @@ ${r.error ? row("Last error", `<span class="badc">${esc(r.error)}</span>`) : ""}
     me = user; el.innerHTML = `<p class="muted small">Loading…</p>`; const list = await load();
     if (!list) { el.innerHTML = `<p class="notice">Updates aren't switched on yet.</p>`; return; }
     const open = list.filter(r => OPEN.includes(r.status)), done = list.filter(r => !OPEN.includes(r.status));
-    el.innerHTML = `<p class="muted small">How fixes go live: we build it → ${isPublisher(me) ? "Jeff" : "you"} check a preview and tap Looks good → Mike taps Publish → your app updates itself.</p>
+    el.innerHTML = `<p class="muted small">How fixes go live: we build it → ${isPublisher(me) ? "Jeff" : "you"} check a preview and tap Looks good → tap Publish → your app updates itself.</p>
 ${open.length ? open.map(card).join("") : `<p class="muted small">Nothing waiting right now.</p>`}
 ${done.length ? `<h2 class="serif osec">Published</h2><p class="muted small">Tap one to see what changed.</p><div class="rtable">${done.map(r => `<button type="button" class="rrow2 relrow" data-relview="${r.id}"><span></span><span><b>v${esc(r.version)} · ${esc(r.title)}</b><small>${r.status === "published" ? `Published ${P.fmtDate(r.publish_at)}${r.publish_by ? ` by ${esc(who(r.publish_by))}` : ""}` : esc(r.status)}${r.review_by ? ` · checked by ${esc(who(r.review_by))}` : ""}${(r.tickets || []).length ? ` · fixed ${r.tickets.map(n => `#${n}`).join(", ")}` : ""}</small></span>${P.icon("next", 16)}</button>`).join("")}</div>` : ""}`;
     bind(el, () => pane(el, me));

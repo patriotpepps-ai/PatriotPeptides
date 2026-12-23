@@ -36,7 +36,7 @@ async function unsubscribePage(req:Request,url:URL){
 async function requireAdmin(req:Request){
   const authorization=req.headers.get("Authorization")||"";if(!authorization.startsWith("Bearer "))throw new Error("Admin sign-in required.");
   const userResponse=await fetch(`${SUPABASE_URL}/auth/v1/user`,{headers:{apikey:SUPABASE_ANON_KEY,Authorization:authorization}});const user=await userResponse.json().catch(()=>null);if(!userResponse.ok||!user?.id)throw new Error("Admin session is invalid or expired.");
-  const query=new URLSearchParams({select:"user_id,email,is_active",is_active:"eq.true",limit:"1",or:`(user_id.eq.${user.id},email.ilike.${user.email||""})`});
+  const query=new URLSearchParams({select:"user_id,email,is_active",is_active:"eq.true",limit:"1",user_id: `eq.${user.id}`});
   const admins=await rest(`admin_users?${query.toString()}`);if(!Array.isArray(admins)||!admins.length)throw new Error("Admin access denied.");return user;
 }
 async function uploadBlastImage(payload:Rec){

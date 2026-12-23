@@ -205,9 +205,9 @@ async function ownerEvent(kind: string, ref: string) {
   return { skipped: "unknown kind" };
 }
 
-// v7: problem reports (owner app → Report a problem). Alerts go to the publishers (PUBLISHERS env, default Mike) by push and
+// v7: problem reports (owner app → Report a problem). Alerts go to the publishers (PUBLISHERS below) by push and
 // email, never to the person who filed it, and not into the shared owner bell. Fired by the pst_ticket_hook database trigger.
-const PUBLISHERS = (Deno.env.get("PUBLISHERS") ?? "mike.weaver2013@gmail.com").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
+const PUBLISHERS = ["patriotpepps@gmail.com"]; // Dec 23 2026: only the shop owner (fixed here, the old PUBLISHERS setting is ignored)
 const STAGING = (Deno.env.get("STAGING") ?? "") === "1";
 const escH = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 async function ticketEvent(kind: string, id: string) {

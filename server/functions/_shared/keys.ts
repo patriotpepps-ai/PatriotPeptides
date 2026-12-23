@@ -24,3 +24,14 @@ export async function linkKey(): Promise<string> {
   if (!v) throw new Error("Email link key is missing.");
   return cached = v;
 }
+
+// True when the request carries the database's own key (pst_app_secrets.hook_key) in x-hook-key.
+export async function hookOk(req: Request): Promise<boolean> {
+  const sent = req.headers.get("x-hook-key") || "";
+  if (!sent) return false;
+  const k = serviceKey();
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL") || ""}/rest/v1/pst_app_secrets?select=value&key=eq.hook_key`, { headers: { apikey: k, Authorization: `Bearer ${k}` } });
+  const rows = await r.json().catch(() => null);
+  const want = r.ok && Array.isArray(rows) ? String(rows[0]?.value || "") : "";
+  return !!want && sent === want;
+}

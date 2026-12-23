@@ -364,7 +364,7 @@ async function requireAdmin(req: Request) {
   const auth = req.headers.get("Authorization") || ""; if (!auth.startsWith("Bearer ")) throw new Error("Owner sign-in required.");
   const ur = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: auth } });
   const user = await ur.json().catch(() => null); if (!ur.ok || !user?.id) throw new Error("Your sign-in expired. Sign in again.");
-  const q = new URLSearchParams({ select: "user_id,email", is_active: "eq.true", limit: "1", or: `(user_id.eq.${user.id},email.ilike.${user.email || ""})` });
+  const q = new URLSearchParams({ select: "user_id,email", is_active: "eq.true", limit: "1", user_id: `eq.${user.id}` });
   const rows = await rest(`admin_users?${q}`); if (!Array.isArray(rows) || !rows.length) throw new Error("Only the shop owner can do that.");
   return user;
 }

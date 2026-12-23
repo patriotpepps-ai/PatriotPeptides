@@ -45,7 +45,7 @@ async function requireAdmin(req: Request) {
   const userResponse = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: authorization } });
   const user = await userResponse.json().catch(() => null);
   if (!userResponse.ok || !user?.id) return null;
-  const query = new URLSearchParams({ select: "user_id,email,is_active", is_active: "eq.true", limit: "1", or: `(user_id.eq.${user.id},email.ilike.${user.email || ""})` });
+  const query = new URLSearchParams({ select: "user_id,email,is_active", is_active: "eq.true", limit: "1", user_id: `eq.${user.id}` });
   const admins = await rest(`admin_users?${query.toString()}`);
   return Array.isArray(admins) && admins.length ? user : null;
 }

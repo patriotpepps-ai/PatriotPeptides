@@ -3959,7 +3959,7 @@ async function checkAdmin() {
   const admin = byUser.data || byEmail.data;
   currentAdminRecord = admin || null;
 
-  if (!admin || !(admin.is_active === true || admin.active === true || admin.is_admin === true || admin.email === currentUser.email)) {
+  if (!admin || !(admin.is_active === true)) {
     setStatus("Access denied. This account is not listed as an active admin.", "bad");
     return false;
   }

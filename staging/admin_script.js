@@ -48,7 +48,7 @@
     ];
     const results = await Promise.allSettled(checks);
     const rows = results.filter(r => r.status === "fulfilled" && r.value?.data).map(r => r.value.data);
-    const admin = rows.find(r => r && (r.is_active === true || r.active === true || r.is_admin === true || r.email === currentUser.email));
+    const admin = rows.find(r => r && (r.is_active === true));
     if(!admin){ setStatus("Access denied. This login is not listed as an active Patriot Peptides USA admin.", "bad"); return false; }
     setStatus(`Admin access confirmed for ${currentUser.email}.`, "good");
     return true;

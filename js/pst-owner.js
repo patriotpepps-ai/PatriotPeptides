@@ -9,11 +9,18 @@
   const pickup = o => /local pickup/i.test(o.customer_notes || "");
   const done = o => ["shipped", "delivered", "complete", "completed"].includes(os(o));
   const TABS = {
-    pay: { t: "Unpaid", f: o => !dead(o) && ps(o) !== "paid" && !done(o) },
+    pay: { t: "Unpaid", f: o => !dead(o) && ps(o) !== "paid" && (!done(o) || !!o.biz) },
     pack: { t: "To pack", f: o => !dead(o) && ps(o) === "paid" && !done(o) && os(o) !== "packed" },
     ready: { t: "Ready / out", s: "Out", f: o => !dead(o) && (os(o) === "packed" || os(o) === "shipped") },
     all: { t: "All", f: () => true }
   };
+  // Dec 24 2026 (Jeff): Business Partner orders sit in the same Orders list. They stay in their own table (ppu-owner-bizpartners.js opens them);
+  // these are read-only stand-ins for the cards, tabs, search and counts.
+  let biz = [], bizErr = false;
+  const bizRow = o => { const paid = Number(o.paid) > 0 && !(Number(o.due) > 0); return { id: o.id, biz: o, order_number: o.order_number, customer_name: o.name, customer_email: o.email, total: o.total, created_at: o.created_at,
+    payment_status: paid ? "paid" : "pending", order_status: o.status === "cancelled" ? "cancelled" : o.status === "shipped" ? "shipped" : "pending" }; };
+  const loadBiz = async () => { if (!window.PPUBizPartnersOwner?.orders) return; try { biz = (await PPUBizPartnersOwner.orders()).map(bizRow); bizErr = false; } catch { bizErr = true; } };
+  const every = () => biz.length ? [...orders, ...biz].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) : orders;
   const phoneOf = o => String(o.customer_phone || o.shipping_phone || "").replace(/[^\d+]/g, "");
   const first = o => String(o.customer_name || "there").split(/\s+/)[0];
   const sms = (o, body) => `sms:${phoneOf(o)}${/iphone|ipad/i.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(body)}`;
@@ -47,7 +54,7 @@
 <div class="oquick"><button class="btn primary" type="button" data-q="neworder">${P.icon("plus", 16)} New order</button><button class="btn ghost" type="button" data-q="addcust">${P.icon("users", 16)} Add customer</button><button class="btn ghost" type="button" data-q="customorder" style="grid-column:1/-1">${P.icon("plus", 16)} Custom order (your prices)</button></div>
 <div data-vmbox></div><h2 class="serif osec">Needs you</h2><div data-attn></div>
 <div data-due style="margin-top:26px"></div><p class="mlinks hlink"><button type="button" class="linkish" data-go-help>Something not right? Report it with a screenshot</button></p></section>
-<section class="opane" data-pane="orders" hidden><div class="pmtop"><input class="psearch" type="search" data-osearch placeholder="Search orders" aria-label="Search orders by name, order number or email"><button class="btn primary sm" type="button" data-q="neworder">+ New</button><button class="btn ghost sm" type="button" data-q="customorder">+ Custom</button></div><div class="oseg three osrc" role="tablist" aria-label="Order source" data-srcs></div><div class="oseg" role="tablist" data-tabs></div><div data-list aria-live="polite"></div></section>
+<section class="opane" data-pane="orders" hidden><div class="pmtop"><input class="psearch" type="search" data-osearch placeholder="Search orders" aria-label="Search orders by name, order number or email"><button class="btn primary sm" type="button" data-q="neworder">+ New</button><button class="btn ghost sm" type="button" data-q="customorder">+ Custom</button></div><div class="oseg four osrc" role="tablist" aria-label="Order source" data-srcs></div><div class="oseg" role="tablist" data-tabs></div><div data-list aria-live="polite"></div></section>
 <section class="opane" data-pane="products" hidden><div class="oseg five" role="tablist"><button class="on" type="button" data-psub="catalog">Catalog</button><button type="button" data-psub="wholesale">Wholesale</button><button type="button" data-psub="merch">Merch</button><button type="button" data-psub="stock">Stock</button><button type="button" data-psub="reorder">Reorder</button></div>
 <div data-pm><p class="muted small">Loading…</p></div><div data-whs hidden></div><div data-merchown hidden></div><div data-reorder hidden></div><div data-stock hidden><div class="pmtop"><p class="muted small" style="margin:0;flex:1">Purchase orders and the shelf</p><a class="btn ghost sm" href="#compare">Compare prices</a><button class="btn primary sm" type="button" data-newpo>+ New PO</button></div><div data-po></div><h2 class="serif osec">On the shelf</h2><p class="muted small" data-ssum></p><div class="schips" role="tablist" data-schips></div><input class="psearch" type="search" data-ssearch placeholder="Search products" aria-label="Search stock"><div data-slist><p class="muted small">Loading…</p></div><p class="muted small">Tap a product to correct its count.</p></div></section>
 <section class="opane" data-pane="customers" hidden><div data-custs></div></section>
@@ -177,10 +184,10 @@
     const ids = orders.map(o => o.id);
     items = {};
     if (ids.length) { const ir = await P.client().from("order_items").select("*").in("order_id", ids); (ir.data || []).forEach(i => (items[i.order_id] ||= []).push(i)); }
-    await loadProtos();
+    await Promise.all([loadProtos(), loadBiz()]);
     vibe(); draw(); due(); window.PSTRelease?.today($("[data-rels]"), me);
     if (window.PSTRelease?.isPublisher?.(me)) window.PSTHelp?.openFor($("[data-tix]")).then(n => { if (n) { const bd = $('[data-badge="more"]'); if (bd) { bd.hidden = false; bd.textContent = n; } } }).catch(() => {});
-    if (navigator.setAppBadge) { const n = orders.filter(TABS.pay.f).length; try { n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch {} }
+    if (navigator.setAppBadge) { const n = every().filter(TABS.pay.f).length; try { n ? navigator.setAppBadge(n) : navigator.clearAppBadge(); } catch {} }
   }
   // v5.2: a little personality (owner app only)
   let vibeAt = 0, clearLine = "";
@@ -193,8 +200,8 @@
   function draw() { drawToday(); drawOrders(); }
   const sum = list => money(list.reduce((s, o) => s + Number(o.total || 0), 0));
   function drawToday() {
-    const today = new Date().toDateString(), tod = orders.filter(o => new Date(o.created_at).toDateString() === today && !dead(o));
-    const pay = orders.filter(TABS.pay.f), pack = orders.filter(TABS.pack.f), ready = orders.filter(TABS.ready.f);
+    const today = new Date().toDateString(), all = every(), tod = all.filter(o => new Date(o.created_at).toDateString() === today && !dead(o));
+    const pay = all.filter(TABS.pay.f), pack = all.filter(TABS.pack.f), ready = all.filter(TABS.ready.f);
     const tile = (k, l, n, s) => `<button type="button" class="tile" data-otab="${k}"><small>${l}</small><b>${n}</b><span class="muted small">${s}</span></button>`;
     $("[data-stats]").innerHTML = tile("all", "Today", tod.length, sum(tod)) + tile("pay", "Waiting on payment", pay.length, sum(pay)) + tile("pack", "To pack", pack.length, pack.length ? "paid, ready to go" : "all caught up") + tile("ready", "Ready / out", ready.length, "packed or shipped");
     const attn = [...pack, ...pay];
@@ -206,18 +213,20 @@
   // Dec 15 2026 (Jeff): website sales and partner orders (vendor portal + group orders, storefront = partner_portal) tracked apart
   const isPartner = o => o.storefront === "partner_portal";
   let src = "all"; try { src = localStorage.getItem("ppu_osrc") || "all"; } catch {}
-  const SRC = { all: ["All", () => true], web: ["Website", o => !isPartner(o)], partner: ["Partners", isPartner] };
+  const SRC = { all: ["All", () => true], web: ["Website", o => !o.biz && !isPartner(o)], partner: ["Partners", isPartner], biz: ["Business", o => !!o.biz] };
   function drawOrders() {
-    const q = oq.trim().toLowerCase(), inSrc = SRC[src]?.[1] || SRC.all[1], pool = orders.filter(inSrc);
-    $("[data-srcs]").innerHTML = Object.entries(SRC).map(([k, [l, f]]) => { const live = orders.filter(o => f(o) && !dead(o)); return `<button class="${k === src ? "on" : ""}" type="button" role="tab" aria-selected="${k === src}" data-src="${k}">${l} <i>${live.length}</i></button>`; }).join("");
+    const q = oq.trim().toLowerCase(), inSrc = SRC[src]?.[1] || SRC.all[1], all = every(), pool = all.filter(inSrc);
+    $("[data-srcs]").innerHTML = Object.entries(SRC).map(([k, [l, f]]) => { const live = all.filter(o => f(o) && !dead(o)); return `<button class="${k === src ? "on" : ""}" type="button" role="tab" aria-selected="${k === src}" data-src="${k}">${l} <i>${live.length}</i></button>`; }).join("");
     $("[data-tabs]").hidden = !!q;
     $("[data-tabs]").innerHTML = Object.entries(TABS).map(([k, v]) => { const n = k !== "all" ? pool.filter(v.f).length : 0; return `<button class="${k === tab ? "on" : ""}" type="button" role="tab" aria-selected="${k === tab}" data-tab="${k}">${v.s || v.t}${n ? ` <i>${n}</i>` : ""}</button>`; }).join("");
     const list = (q ? pool.filter(o => `${o.customer_name || ""} ${o.shipping_name || ""} ${o.order_number || ""} ${o.customer_email || ""}`.toLowerCase().includes(q)) : pool.filter(TABS[tab].f)).slice(0, 80);
     const m0 = new Date(new Date().getFullYear(), new Date().getMonth(), 1), mo = pool.filter(o => !dead(o) && new Date(o.created_at) >= m0);
-    const head = src !== "all" && !q ? `<p class="muted small osrcsum">${SRC[src][0]} this month: <b>${mo.length}</b> order${mo.length === 1 ? "" : "s"} · <b>${sum(mo)}</b></p>` : "";
-    $("[data-list]").innerHTML = head + (list.length ? list.map(card).join("") : `<div class="empty">${P.icon(q ? "search" : "check", 28)}<p>${q ? "No orders match that." : "Nothing here. Nice."}</p></div>`);
+    const head = src !== "all" && !q ? `<p class="muted small osrcsum">${src === "biz" ? "Business Partners" : SRC[src][0]} this month: <b>${mo.length}</b> order${mo.length === 1 ? "" : "s"} · <b>${sum(mo)}</b></p>` : "";
+    $("[data-list]").innerHTML = (bizErr && (src === "all" || src === "biz") ? `<p class="notice err">Couldn't load Business Partner orders. Pull to refresh or try again in a minute.</p>` : "") + head + (list.length ? list.map(card).join("") : `<div class="empty">${P.icon(q ? "search" : "check", 28)}<p>${q ? "No orders match that." : "Nothing here. Nice."}</p></div>`);
   }
   function card(o) {
+    if (o.biz) { const b = o.biz, [l, c] = PPUBizPartnersOwner.stage(b), n = (b.items || []).reduce((s, i) => s + Number(i.qty || 0), 0);
+      return `<article class="ocard"><button class="oh orow2" type="button" data-bizord="${esc(b.id)}"><span class="or1"><b>${esc(b.name)}</b><b class="ot">${money(b.total)}</b></span><span class="or2"><span class="opill sm ${c}">${esc(l)}</span><span class="opill sm ptag">Business Partner</span><span>${esc(b.order_number || "")} · ${ago(b.created_at)} · ${n} kit${n === 1 ? "" : "s"}${b.shipping_quote == null && b.status !== "cancelled" ? " · no shipping quote yet" : ""}</span></span></button></article>`; }
     const st = PSTOps.stage(o), n = (items[o.id] || []).reduce((s, i) => s + Number(i.quantity || 0), 0);
     return `<article class="ocard" data-card="${o.id}"><button class="oh orow2" type="button" data-ord="${o.id}"><span class="or1"><b>${esc(PSTOps.custName(o))}</b><b class="ot">${money(o.total)}</b></span><span class="or2"><span class="opill sm ${st.cls}">${esc(st.t)}</span>${isPartner(o) ? `<span class="opill sm ptag">Partner</span>${/^Order type: FROM JEFF/m.test(o.customer_notes || "") ? ` <span class="opill sm ptag">Your stock</span>` : ""}` : ""}${String(o.ppu_code || o.discount_code || "").trim() ? `<span class="opill sm ptag">${esc(String(o.ppu_code || o.discount_code).trim().toUpperCase())}</span>` : ""}<span>${esc(o.order_number || "")} · ${ago(o.created_at)} · ${pickup(o) ? "Pickup" : "Ship"}${n ? ` · ${n} item${n === 1 ? "" : "s"}` : ""}${o.payment_method ? ` · ${esc(o.payment_method)}` : ""}</span></span></button></article>`;
   }
@@ -571,6 +580,7 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
     const mo = t.closest("[data-more]"); if (mo) { moreSub(mo.dataset.more); return; }
     if (t.closest("[data-moreback]")) { moreHome(); history.replaceState(null, "", "#more"); window.scrollTo(0, 0); return; }
     const qk = t.closest("[data-q]"); if (qk) { if (qk.dataset.q === "lookup") { PSTOps.lookup(); return; } if (qk.dataset.q === "customorder") { PSTOps.customOrder(); return; } if (qk.dataset.q === "neworder") PSTOps.pickCustomer(k => PSTOps.newOrderFlow(k)); else PSTOps.addCustomerFlow(k => PSTOps.openCustomer(k)); return; }
+    const bo = t.closest("[data-bizord]"); if (bo) { try { await PPUBizPartnersOwner.open(bo.dataset.bizord, async () => { await loadBiz(); draw(); }); } catch (err) { P.toast(err.message || "Couldn't open that order."); } return; }
     const od = t.closest("[data-ord]"); if (od) { PSTOps.openOrder(od.dataset.ord); return; }
     const vm = t.closest("[data-vm]"); if (vm) { PSTOps.openOrder(vm.dataset.vm, { pay: true }); return; }
     const vx = t.closest("[data-vmx]"); if (vx) { const { error } = await P.client().from("ppu_payment_matches").update({ confirmed_at: new Date().toISOString() }).eq("id", vx.dataset.vmx); P.toast(error ? "Couldn't dismiss: " + error.message : "Dismissed"); PSTOps.venmoMatches($("[data-vmbox]")); return; }

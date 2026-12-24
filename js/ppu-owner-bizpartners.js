@@ -7,6 +7,7 @@
   const esc = P.esc, money = P.money, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const ST = { open: ["Open", "pend"], placed: ["Placed with Sophia", "ok"], shipped: ["Shipped", "ok"], cancelled: ["Cancelled", ""] };
   const MS = { pending: ["Waiting for you", "warn"], approved: ["Approved", "ok"], paused: ["Paused", ""] };
+  let after = null; // Orders tab: refresh its list once a save goes through
   let host = null, tab = "orders", d = null, q = "", busy = false;
   const rpc = async (fn, args) => { const r = await P.client().rpc(fn, args); if (r.error) throw r.error; return r.data; };
   const load = async () => { d = await rpc("bp_admin"); };
@@ -20,6 +21,7 @@
 
   /* ---------- tabs ---------- */
   function draw() {
+    if (!host || !d) return;
     const waiting = d.members.filter(m => m.status === "pending").length, open = d.orders.filter(o => o.status === "open").length;
     const t = (k, l, n) => `<button type="button" role="tab" aria-selected="${tab === k}" class="${tab === k ? "on" : ""}" data-btab="${k}">${l}${n ? ` <i>${n}</i>` : ""}</button>`;
     host.innerHTML = `<style>[data-bizp] .vrow{padding:10px 12px;grid-template-columns:1fr auto auto}[data-bizp] .vrow b{display:inline}</style><div class="oseg four" role="tablist">${t("orders", "Orders", open)}${t("people", "People", waiting)}${t("prices", "Price list")}${t("page", "Page + pay")}</div><div data-bbody></div>`;
@@ -54,28 +56,65 @@
   // one save path: message in the form on trouble, reload + redraw when it worked
   async function save(f, run, ok) {
     if (busy) return false; busy = true; const st = f && $("[data-bst]", f), bs = f ? $$("button", f) : []; bs.forEach(b => b.disabled = true); if (st) { st.className = "status"; st.textContent = "Saving…"; }
-    try { await run(); await load(); P.closeSheet(); draw(); if (ok) P.toast(ok); return true; }
+    try { await run(); await load(); P.closeSheet(); draw(); after?.(); if (ok) P.toast(ok); return true; }
     catch (e) { const m = /check constraint|invalid input|out of range/i.test(e.message) ? "One of the numbers isn't right. Quantities are 1 to 1000 and prices can't be negative." : e.message || "Couldn't save."; if (st) { st.className = "status bad"; st.textContent = m; } else P.toast(m); return false; }
     finally { busy = false; bs.forEach(b => b.disabled = false); }
   }
 
   /* ---------- one order ---------- */
+  /* ---------- supplier PO for one order (Dec 24 2026, Jeff) ----------
+     Saved with the group buy POs (ppu_group_pos), so these kits never touch shelf stock. The number ties it to the order: BP-1002-PO, then BP-1002-PO2. */
+  const posFor = async o => { const { data, error } = await P.client().from("ppu_group_pos").select("id,po_number,vendor_name,status,lines,shipping").like("po_number", `${o.order_number}-PO%`).order("created_at"); if (error) throw error; return data || []; };
+  // supplier = whoever's list covers the most of the Business Partner price list; costs come from that same list
+  const sz = t => String(t || "").toLowerCase().replace(/\s+/g, "");
+  async function supplier() {
+    const skus = [...new Set(d.products.map(p => p.sku).filter(Boolean))]; if (!skus.length) return { v: null, cost: {} };
+    const [c, v] = await Promise.all([P.client().from("pst_vendor_catalog_items").select("vendor_id,vendor_item_number,strength,kit_cost").in("vendor_item_number", skus), P.client().from("vendors").select("id,company_name,is_active")]);
+    if (c.error || v.error) throw c.error || v.error;
+    const by = {}; (c.data || []).forEach(x => { const m = by[x.vendor_id] ||= {}, k = String(x.vendor_item_number).toUpperCase(), n = x.kit_cost == null ? null : Number(x.kit_cost); m[k] = k in m && m[k] !== n ? null : n; m[`${k}|${sz(x.strength)}`] = n; }); // same item number at two prices: only the size decides
+    const cnt = x => Object.keys(by[x.id]).filter(k => !k.includes("|")).length;
+    const best = (v.data || []).filter(x => x.is_active !== false && by[x.id]).sort((a, b) => cnt(b) - cnt(a))[0];
+    return { v: best || null, cost: best ? by[best.id] : {} };
+  }
+  async function createPO(o) {
+    const have = await posFor(o), { v, cost } = await supplier(), nos = have.map(x => x.po_number); let no = `${o.order_number}-PO`, n = 2; while (nos.includes(no)) no = `${o.order_number}-PO${n++}`;
+    const lines = o.items.map(i => ({ sku: i.sku || "", name: i.name, amount: i.strength || "", pack: Number(i.kit_size || 10), kits: Number(i.qty), kit_cost: cost[`${String(i.sku || "").toUpperCase()}|${sz(i.strength)}`] ?? cost[String(i.sku || "").toUpperCase()] ?? null }));
+    const u = await P.getUser().catch(() => null);
+    const { data, error } = await P.client().from("ppu_group_pos").insert({ po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, ordered_at: new Date().toLocaleDateString("en-CA"), created_by: u?.id || null }).select("id,po_number").single();
+    if (error) throw new Error(/duplicate|unique/i.test(error.message) ? "That PO was just made. Open the order again to see it." : error.message);
+    const miss = lines.filter(l => l.kit_cost == null).length; return { ...data, miss };
+  }
+  const poKey = l => `${String(l.sku || l.name).toUpperCase()}|${l.amount ?? l.strength ?? ""}`;
+  function changed(o, pos) { const m = {}; o.items.forEach(i => { const k = poKey(i); m[k] = (m[k] || 0) + Number(i.qty); }); pos.filter(p => p.status !== "cancelled").forEach(p => (p.lines || []).forEach(l => { const k = poKey(l); m[k] = (m[k] || 0) - Number(l.kits || 0); })); return Object.values(m).some(x => x !== 0); }
+  async function drawPO(box, o) {
+    try {
+      const pos = await posFor(o), live = pos.filter(p => p.status !== "cancelled"), tot = p => (p.lines || []).reduce((s, l) => s + Number(l.kits || 0) * Number(l.kit_cost || 0), 0) + Number(p.shipping || 0);
+      box.innerHTML = `<h3 class="kick" style="margin:10px 0 6px">Supplier PO</h3>${pos.map(p => `<button class="btn ghost wide" type="button" data-bpoopen="${esc(p.id)}" style="margin-bottom:8px">Open ${esc(p.po_number)} · ${esc(p.status === "ordered" ? money(tot(p)) : p.status)}</button>`).join("")}${live.length && changed(o, pos) ? `<p class="muted small" style="margin:0 0 8px">This order's items don't match its PO. Open the PO to fix the quantities.</p>` : ""}${o.status === "cancelled" ? (pos.length ? "" : `<p class="muted small" style="margin:0">This order is cancelled.</p>`) : `<button class="btn ${live.length ? "ghost sm" : "primary wide"}" type="button" data-bponew>${live.length ? "Create another PO" : "Create PO"}</button>`}`;
+    } catch (e) { box.innerHTML = `<p class="muted small">Couldn't load the PO: ${esc(e.message || e)}</p>`; }
+  }
+
   function orderPatch(o) { return { ...o, seen: o.updated_at }; }
   function editOrder(o) {
     let items = o.items.map(i => ({ ...i }));
     const w = P.sheet(`<form class="osheet" data-bof><h2 class="serif">${esc(o.order_number)}</h2><label>Status<select name="status">${opts(ST, o.status)}</select></label><p class="muted small" style="margin:0">Open: the partner can change it. Any other status locks it.</p>
+<div data-bpos></div>
 <div class="lot2">${inp("shipping_quote", "Shipping quote ($)", o.shipping_quote == null ? "" : Number(o.shipping_quote).toFixed(2), 'type="number" inputmode="decimal" min="0" step="0.01" placeholder="Not quoted"')}${inp("tracking_carrier", "Carrier", o.tracking_carrier, 'list="bpcar" placeholder="UPS, USPS, FedEx, DHL"')}</div><datalist id="bpcar"><option>USPS<option>UPS<option>FedEx<option>DHL</datalist>
 ${inp("paid", "Paid so far ($)", o.paid > 0 ? Number(o.paid).toFixed(2) : "", 'type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"')}<p class="muted small" style="margin:0">Their pay buttons ask for whatever is left.</p>
 ${inp("tracking_number", "Tracking number", o.tracking_number)}${area("message", "Message to the partner (they see this)", o.message)}
 <h3 class="kick" style="margin:10px 0 0">Items</h3><div data-bitems></div><label>Add an item<select data-badd><option value="">Pick from the list…</option>${d.products.map(p => `<option value="${esc(p.id)}">${esc(`${p.name} ${p.strength || ""} · ${money(p.price)}`)}</option>`).join("")}</select></label><p style="margin:0" data-bsum></p>
 <details><summary>Name, phone and address</summary><div style="display:grid;gap:10px;margin-top:10px">${contact(o, true)}</div></details>${area("notes", "Partner's notes", o.notes)}${area("owner_note", "Private note (only you see this)", o.owner_note)}
-<button class="btn primary wide" value="save">Save</button><button class="btn ghost wide" value="mail">Save and email the partner</button><p class="status" data-bst role="status"></p></form>`, { label: "Order " + o.order_number });
+<button class="btn primary wide" value="save">Save</button><button class="btn ghost wide" value="mail">Save and email the partner</button><div class="lot2"><button class="btn ghost sm" type="button" data-bdoc="print">Print</button><button class="btn ghost sm" type="button" data-bdoc="pdf">PDF</button></div><p class="status" data-bst role="status"></p></form>`, { label: "Order " + o.order_number });
     const f = $("[data-bof]", w);
     const sum = () => { const sub = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.unit_price) || 0), 0), sh = f.shipping_quote.value; $("[data-bsum]", f).innerHTML = `Items ${money(sub)} · Shipping ${sh === "" ? "not quoted" : money(sh)} · <b>Total ${money(sub + Number(sh || 0))}</b>`; };
     const rows = () => { $("[data-bitems]", f).innerHTML = items.map((i, n) => `<div style="padding:8px 0;border-bottom:1px solid var(--line)" data-n="${n}"><b>${esc(i.name)} ${esc(i.strength || "")}</b><div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;margin-top:4px"><label>Kits<input type="number" inputmode="numeric" min="1" max="1000" step="1" required value="${esc(i.qty)}" data-bi="qty"></label><label>Price each kit<input type="number" inputmode="decimal" min="0" step="0.01" required value="${Number(i.unit_price).toFixed(2)}" data-bi="unit_price"></label><button class="gtext danger" type="button" data-brm>Remove</button></div></div>`).join("") || `<p class="muted small">No items.</p>`; sum(); };
-    rows();
-    f.addEventListener("input", e => { const k = e.target.dataset.bi; if (k) items[e.target.closest("[data-n]").dataset.n][k] = e.target.value; if (k || e.target.name === "shipping_quote") sum(); });
-    f.addEventListener("click", e => { if (e.target.closest("[data-brm]")) { items.splice(Number(e.target.closest("[data-n]").dataset.n), 1); rows(); } });
+    rows(); let dirty = false; const pbox = $("[data-bpos]", f); drawPO(pbox, o);
+    f.addEventListener("change", () => { dirty = true; });
+    f.addEventListener("input", e => { dirty = true; const k = e.target.dataset.bi; if (k) items[e.target.closest("[data-n]").dataset.n][k] = e.target.value; if (k || e.target.name === "shipping_quote") sum(); });
+    f.addEventListener("click", e => { const doc = e.target.closest("[data-bdoc]"); if (doc) return PPUBizDoc[doc.dataset.bdoc](o);
+      const po = e.target.closest("[data-bpoopen]"), mk = e.target.closest("[data-bponew]");
+      if (po || mk) { if (dirty) return P.toast("Save your changes to this order first."); if (po) return PPUGroupOwner.openPO(po.dataset.bpoopen);
+        if (/another/.test(mk.textContent) && !confirm("This order already has a PO. Make a second one with all of its items?")) return;
+        mk.disabled = true; mk.textContent = "Creating…"; createPO(o).then(p => { P.toast(p.miss ? `${p.po_number} created. ${p.miss} item${p.miss === 1 ? " needs" : "s need"} a cost.` : `${p.po_number} created`); PPUGroupOwner.openPO(p.id); }).catch(err => { P.toast(err.message || "Couldn't create the PO."); drawPO(pbox, o); }); return; } if (e.target.closest("[data-brm]")) { dirty = true; items.splice(Number(e.target.closest("[data-n]").dataset.n), 1); rows(); } });
     $("[data-badd]", f).addEventListener("change", e => { const p = d.products.find(x => x.id === e.target.value); e.target.value = ""; if (!p) return; const had = items.find(i => i.product_id === p.id); if (had) had.qty = Number(had.qty) + 1; else items.push({ product_id: p.id, sku: p.sku, name: p.name, strength: p.strength, kit_size: p.kit_size, qty: 1, unit_price: p.price }); rows(); });
     f.addEventListener("submit", async e => {
       e.preventDefault(); const send = e.submitter?.value === "mail";
@@ -122,5 +161,10 @@ ${inp("tracking_number", "Tracking number", o.tracking_number)}${area("message",
     el.innerHTML = `<p class="muted small">Loading…</p>`;
     try { await load(); draw(); } catch (err) { el.innerHTML = `<p class="notice err">${esc(/schema cache|does not exist|Could not find/i.test(err.message) ? "Business Partners isn't switched on yet." : err.message)}</p>`; }
   }
-  window.PPUBizPartnersOwner = { pane };
+  // Dec 24 2026 (Jeff): these orders also show in the owner app's Orders tab (pst-owner.js)
+  const stage = o => o.status === "cancelled" ? ["Cancelled", "bad"] : o.status === "shipped" ? (o.due > 0 ? ["Shipped, not paid", "pend"] : ["Shipped", "ship"]) : o.paid > 0 && !(o.due > 0) ? ["Paid", "ok"] : o.paid > 0 ? ["Part paid", "pend"] : ["Awaiting payment", "pend"];
+  const list = async () => { await load(); return d.orders; };
+  async function open(id, done) { await load(); const o = d.orders.find(x => x.id === id); if (!o) throw new Error("That order isn't there anymore."); after = done || null; editOrder(o); }
+  async function openNo(no) { await load(); const o = d.orders.find(x => x.order_number === no); if (!o) return P.toast("That order isn't there anymore."); editOrder(o); }
+  window.PPUBizPartnersOwner = { openNo, pane, orders: list, open, stage };
 })();

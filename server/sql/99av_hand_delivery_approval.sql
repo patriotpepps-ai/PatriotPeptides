@@ -42,7 +42,4 @@ end $$;
 revoke all on function public.ppu_hand_needs_ok(), public.ppu_hand_decide(uuid, boolean, numeric) from public, anon;
 grant execute on function public.ppu_hand_decide(uuid, boolean, numeric) to authenticated;
 
--- open, unpaid stock orders from before this go on hold too
-update public.orders set customer_notes = regexp_replace(customer_notes, '^(Delivery: HAND DELIVERY by Jeff)$', '\1 · APPROVAL NEEDED', 'n')
- where storefront = 'partner_portal' and customer_notes ~ '(?n)^Order type: FROM JEFF''S STOCK' and customer_notes ~ '(?n)^Delivery: HAND DELIVERY by Jeff$'
-   and lower(coalesce(payment_status, 'pending')) = 'pending' and lower(coalesce(order_status, status, 'pending')) = 'pending';
+-- Orders placed before this are left alone (owner, Dec 24 2026): the rule is for new orders only.

@@ -230,7 +230,7 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
   }
   // Dec 24 2026 (Jeff): a PO made from a Business Partner order also shows who it's for and where it ships
   const partnerBoxes = o => { const e = P.esc, sp = v => v ? `<span>${e(v)}</span>` : "";
-    return `<section class="ppm" style="grid-template-columns:1fr 1fr"><div class="ppc"><small>Business Partner</small><b>${e(o.name)}</b>${sp(o.email)}${sp(o.phone)}</div><div class="ppc"><small>Ship to</small><b>${e(o.name)}</b>${sp(o.address1)}${sp(o.address2)}${sp(`${o.city}, ${o.state} ${o.zip}`)}</div></section>`; };
+    return `<section class="ppm" style="grid-template-columns:1fr 1fr"><div class="ppc"><small>Customer</small><b>${e(o.name)}</b>${sp(o.email)}${sp(o.phone)}</div><div class="ppc"><small>Ship to</small><b>${e(o.name)}</b>${sp(o.address1)}${sp(o.address2)}${sp(`${o.city}, ${o.state} ${o.zip}`)}</div></section>`; };
   function poPrint(po, rows, skus = {}, opts = {}) {
     const f = rows[0] || {}, live = rows.filter(r => !["cancelled", "canceled", "removed"].includes(String(r.status || "").toLowerCase()) && Number(r.ordered_quantity || 0) > 0); // cancelled or removed lines stay off the PO
     const nm = r => String(r.product_name || "Product").replace(/\s*[—-]\s*PSTP\d+\s*$/i, "");

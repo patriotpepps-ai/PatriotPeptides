@@ -82,15 +82,17 @@
   const gName = g => g.title ? `${g.title} · ${day(g.order_date)}` : `Group order · ${day(g.order_date)}`;
   const gSum = g => (g.lines || []).reduce((s, l) => s + Number(l.price) * l.qty, 0), gKits = g => (g.lines || []).reduce((s, l) => s + l.qty, 0), gCount = g => count(g.lines || [], gKits(g));
   async function loadTests() { const r = await P.client().rpc("ppu_tests_mine"); if (!r.error && r.data) tests = r.data; }
+  // Dec 24 2026 (Jeff): the page opens with one block and an "Open tests" button. The list only shows after they tap it
+  let testsOpen = false;
   function testsBanner() {
-    const list = tests.tests || []; if (!list.length && !tests.this_month) return "";
+    const list = tests.tests || [], can = list.filter(t => t.open && !t.joined && t.spots_left !== 0).length, inN = list.filter(t => t.joined).length;
     const by = t => t.join_by ? new Date(t.join_by).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
-    return `<section class="vtests"><div class="vth"><h2 class="serif">Lab tests</h2><span class="vtcount"><b>${Number(tests.this_month || 0)}</b> joined this month${tests.last_month ? ` · ${tests.last_month} last month` : ""}</span></div>
-${list.length ? list.map(t => `<div class="vtest${t.joined ? " in" : ""}"><div><span class="kick">${t.status === "results" ? "Results in" : `Week of ${esc(day(t.test_week))}`}</span><b>${esc(t.title)}</b>
+    return `<section class="vtests"><div class="vtest" style="padding:14px 16px"><div><b style="font-size:17px">Lab tests</b><small>${esc([can ? `${can} open to join` : "None open to join right now", inN ? `you're in ${inN}` : ""].filter(Boolean).join(" · "))}</small></div>${list.length ? `<button class="btn ${testsOpen ? "ghost" : "primary"} sm" type="button" data-testsopen aria-expanded="${testsOpen}">${testsOpen ? "Close tests" : "Open tests"}</button>` : ""}</div>${!testsOpen || !list.length ? "" : `<div class="vth"><span class="vtcount"><b>${Number(tests.this_month || 0)}</b> joined this month${tests.last_month ? ` · ${tests.last_month} last month` : ""}</span></div>
+${list.map(t => `<div class="vtest${t.joined ? " in" : ""}"><div><span class="kick">${t.status === "results" ? "Results in" : `Week of ${esc(day(t.test_week))}`}</span><b>${esc(t.title)}</b>
 <small>${esc([t.compound && `${t.compound}${t.strength ? " " + t.strength : ""}`, t.lab, t.tests].filter(Boolean).join(" · "))}</small>
 ${t.joined && t.sample_code ? `<small>Sample # <b>${esc(t.sample_code)}</b>${t.lot_number ? ` · batch ${esc(t.lot_number)}` : ""}</small>` : ""}${t.note ? `<small>${esc(t.note)}</small>` : ""}<small>${[t.cost_each != null ? `${money(t.cost_each)} each` : "", t.open && t.join_by ? `Join by ${esc(by(t))}` : "", t.spots_left != null && t.open ? `${t.spots_left} spot${t.spots_left === 1 ? "" : "s"} left` : "", t.people ? `${t.people} ${t.people === 1 ? "person" : "people"} in${t.owner_in ? ", including the owner" : ""}` : "", t.joined ? (t.paid ? "Paid" : t.cost_each ? "Not paid yet" : "") : ""].filter(Boolean).join(" · ")}</small>
 ${t.joined && t.results_url ? `${t.results_note ? `<small>${esc(t.results_note)}</small>` : ""}<a class="btn ghost sm" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
-${t.open ? (t.joined ? `<button class="btn ghost sm" type="button" data-tleave="${esc(t.id)}"${t.paid ? " disabled title=\"Paid, so ask Jeff to take you off\"" : ""}>You're in · Leave</button>` : t.spots_left === 0 ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-tjoin="${esc(t.id)}">Join</button>`) : t.joined ? `<span class="gchip ok">You're in</span>` : `<span class="gchip">Joining closed</span>`}</div>`).join("") : `<p class="muted small">No tests open right now.</p>`}</section>`;
+${t.open ? (t.joined ? `<button class="btn ghost sm" type="button" data-tleave="${esc(t.id)}"${t.paid ? " disabled title=\"Paid, so ask Jeff to take you off\"" : ""}>You're in · Leave</button>` : t.spots_left === 0 ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-tjoin="${esc(t.id)}">Join</button>`) : t.joined ? `<span class="gchip ok">You're in</span>` : `<span class="gchip">Joining closed</span>`}</div>`).join("")}`}</section>`;
   }
   async function joinTest(id, on, btn) {
     if (btn) btn.disabled = true;
@@ -196,7 +198,7 @@ ${stats ? `<div class="pstats"><div><small>Earned</small><b>${money(stats.earned
     return t.n ? `<div class="vbar"><span><b>${t.label}</b><small>${money(t.sub)} before shipping</small></span><button class="btn primary" type="button" data-vreview>Review order</button></div>` : ""; }
   function draw() {
     el().innerHTML = `<div class="phead"><span class="ptier t${me.tier}">${me.tier}</span><div><span class="kick">Tier ${me.tier} · ${esc(me.tier_name)}${me.company ? ` · ${esc(me.company)}` : ""}</span><h1 class="serif">Your price sheet</h1></div></div>
-${groupBanner()}${testsBanner()}${progress()}<p class="muted small">Prices are per 10-vial kit (pens and other items marked "each" are per piece) and for your account only. Group orders pay ${money(SHIP)} supplier shipping, plus ${money(HOME)} only if Jeff ships it to you. Orders from Jeff's stock have no shipping charge, but he has to approve them first.</p>
+${testsBanner()}${groupBanner()}${progress()}<p class="muted small">Prices are per 10-vial kit (pens and other items marked "each" are per piece) and for your account only. Group orders pay ${money(SHIP)} supplier shipping, plus ${money(HOME)} only if Jeff ships it to you. Orders from Jeff's stock have no shipping charge, but he has to approve them first.</p>
 <input class="psearch" type="search" data-vsearch placeholder="Search ${sheet.length} products" aria-label="Search your price sheet" value="${esc(q)}">
 <div class="vlist" data-vlist>${sheet.map(rowHtml).join("") || `<p class="muted">Your price sheet is being set up. Check back soon.</p>`}</div>
 <div data-vbar>${barHtml()}</div><div data-vrecent></div>`;
@@ -268,6 +270,7 @@ ${howBox()}<div data-vok></div>
       const go = e.target.closest("[data-gopen]"); if (go) { const g = groups.find(x => x.id === go.dataset.gopen); if (g) enterGroup(g); }
       if (e.target.closest("[data-gback]")) leaveGroup();
       const gp = e.target.closest("[data-gpay]"); if (gp) payGroup(gp.dataset.gpay);
+      if (e.target.closest("[data-testsopen]")) { testsOpen = !testsOpen; el().querySelector(".vtests").outerHTML = testsBanner(); el().querySelector("[data-testsopen]").focus({ preventScroll: true }); }
       const tj = e.target.closest("[data-tjoin]"); if (tj) joinTest(tj.dataset.tjoin, true, tj);
       const tl = e.target.closest("[data-tleave]"); if (tl && confirm("You're in this test. Do you want to leave it?\n\nOK takes you off. Cancel keeps you in.")) joinTest(tl.dataset.tleave, false, tl); };
     el().oninput = e => { if (e.target.matches("[data-vsearch]")) { q = e.target.value.trim().toLowerCase(); filter(); } };

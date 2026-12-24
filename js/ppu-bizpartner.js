@@ -175,11 +175,14 @@ ${payHtml(o)}
   /* ---------- lab tests ---------- */
   const shortDay = d => new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const joinBy = t => new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  // Dec 24 2026 (Jeff): one block with an "Open tests" button. The list only shows after they tap it
+  let testsOpen = false;
   function testsHtml() {
     if (!tests) return "";
-    return `<section class="vtests"><h2 class="serif" style="margin:22px 0 6px">Join a test</h2><p class="muted small">When you join a test, you'll receive a payment link for it once the test is initiated. The payment link is also where you'll submit your information for the COA.</p>${tests.some(t => t.open || t.joined) ? "" : `<p class="muted small">No tests are open to join right now.</p>`}${tests.map(t => `<div class="vtest${t.joined ? " in" : ""}" data-test="${esc(t.id)}"><div><b>${esc(t.title)}</b>${t.tests ? `<small>${esc(t.tests)}</small>` : ""}<small>${esc([`Week of ${shortDay(t.test_week)}`, t.open && t.join_by ? `join by ${joinBy(t.join_by)}` : "", t.people ? `${t.people} ${t.people === 1 ? "person" : "people"} in${t.owner_in ? ", including the owner" : ""}` : ""].filter(Boolean).join(" · "))}</small>${/^https:\/\//i.test(t.results_url || "") ? `<a class="btn ghost sm" style="margin-top:6px" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
+    const can = tests.filter(t => t.open && !t.joined && !t.full).length, inN = tests.filter(t => t.joined).length;
+    return `<section class="vtests"><div class="vtest" style="padding:14px 16px"><div><b style="font-size:17px">Lab tests</b><small>${esc([can ? `${can} open to join` : "None open to join right now", inN ? `you're in ${inN}` : ""].filter(Boolean).join(" · "))}</small></div><button class="btn ${testsOpen ? "ghost" : "primary"} sm" type="button" data-testsopen aria-expanded="${testsOpen}">${testsOpen ? "Close tests" : "Open tests"}</button></div>${!testsOpen ? "" : `<p class="muted small">When you join a test, you'll receive a payment link for it once the test is initiated. The payment link is also where you'll submit your information for the COA.</p>${tests.some(t => t.open || t.joined) ? "" : `<p class="muted small">No tests are open to join right now.</p>`}${tests.map(t => `<div class="vtest${t.joined ? " in" : ""}" data-test="${esc(t.id)}"><div><b>${esc(t.title)}</b>${t.tests ? `<small>${esc(t.tests)}</small>` : ""}<small>${esc([`Week of ${shortDay(t.test_week)}`, t.open && t.join_by ? `join by ${joinBy(t.join_by)}` : "", t.people ? `${t.people} ${t.people === 1 ? "person" : "people"} in${t.owner_in ? ", including the owner" : ""}` : ""].filter(Boolean).join(" · "))}</small>${/^https:\/\//i.test(t.results_url || "") ? `<a class="btn ghost sm" style="margin-top:6px" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
 ${t.open && t.joined && !t.locked ? `<div style="text-align:right;flex:none;white-space:nowrap"><span class="gchip ok">You're in</span><br><button class="linkish" type="button" data-testjoin="0" style="margin-top:8px;padding:8px 0;min-height:40px;font-size:13px">Leave test</button></div>` : t.joined ? `<span class="gchip ok">You're in</span>` : !t.open ? `<span class="gchip">Joining closed</span>` : t.full ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-testjoin="1">Join</button>`}</div>`).join("")}
-<p class="muted small" style="margin:14px 0 8px">Want something tested that isn't listed? Send a request and we'll schedule it.${asked.length ? ` <b>Waiting to be scheduled:</b> ${esc(asked.map(r => [r.product, r.strength].filter(Boolean).join(" ")).join(", "))}` : ""}</p><button class="btn ghost sm" type="button" data-testask>Request a test</button></section>`;
+<p class="muted small" style="margin:14px 0 8px">Want something tested that isn't listed? Send a request and we'll schedule it.${asked.length ? ` <b>Waiting to be scheduled:</b> ${esc(asked.map(r => [r.product, r.strength].filter(Boolean).join(" ")).join(", "))}` : ""}</p><button class="btn ghost sm" type="button" data-testask>Request a test</button>`}</section>`;
   }
   const drawTests = () => { const n = $("[data-tests]"); if (n) n.innerHTML = testsHtml(); };
   async function loadTests() { try { [tests, asked] = (await Promise.all([rpc("bp_tests"), rpc("bp_test_request")])).map(x => x || []); } catch { tests = null; } drawTests(); } // ordering still works if this doesn't load
@@ -195,8 +198,8 @@ ${t.open && t.joined && !t.locked ? `<div style="text-align:right;flex:none;whit
   function draw() {
     const m = data.member;
     el().innerHTML = `${head()}<p class="muted small">Hi ${esc(m.name.split(/\s+/)[0])} · <button type="button" class="linkish" data-details>My details</button> · <button type="button" class="linkish" data-password>Password</button> · <button type="button" class="linkish" data-logout>Log out</button></p>${pwNudge()}
-${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</h2>${data.orders.map(card).join("")}` : ""}
 <div data-tests>${testsHtml()}</div>
+${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</h2>${data.orders.map(card).join("")}` : ""}
 <h2 class="serif" style="margin:26px 0 6px">${cur ? `Change order ${esc(cur.order_number)}` : "New order"}</h2><p class="muted small" style="white-space:pre-line">${esc(data.list_note)}</p>
 <input class="psearch" type="search" data-search value="${esc(q)}" placeholder="Search ${data.products.length} items" aria-label="Search the Honey Pot list"><div class="vlist" data-list></div><div data-vbar></div>`;
     list(); bar();
@@ -270,6 +273,7 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     if (hit("[data-details]")) return details();
     if (hit("[data-review]")) return review();
     if (hit("[data-testask]")) return askTest();
+    if (hit("[data-testsopen]")) { testsOpen = !testsOpen; drawTests(); return $("[data-testsopen]").focus({ preventScroll: true }); }
     const tj = hit("[data-testjoin]"); if (tj) return joinTest(tj);
     const st = hit("[data-step]"); if (st) { const k = st.closest("[data-k]").dataset.k; return setQty(k, (qty[k] || 0) + Number(st.dataset.step)); }
     const o = data?.orders?.find(x => x.id === hit("[data-oid]")?.dataset.oid); if (!o) return;

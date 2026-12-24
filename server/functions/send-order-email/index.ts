@@ -130,9 +130,9 @@ function cfg(type:string, orderNo:string){
     order_placed:["Order placed","Thanks for your order",`Order received${o}`,"We've got it. Send payment below and we'll get it moving.",BLUE,false,true,1,"full","Send payment to get it moving."],
     order_received:["Order received","Thanks for your order",`Order received${o}`,"We've got it. Send payment below and we'll get it moving.",BLUE,false,true,1,"full","Send payment to get it moving."],
     awaiting_payment:["Payment needed","Payment needed",`Payment needed${o}`,"Your order is waiting on payment. It only takes a minute.",WARNING,false,true,1,"full","Your order is waiting on payment."],
-    hand_requested:["Approval needed","We got your order",`Approval needed${o}`,"We've got it. Please don't pay yet. Jeff has to approve hand delivery first, and we'll email you how to pay once he does. If he can't hand deliver it, shipping will be added to your total.",BLUE,false,false,1,"full","Please don't pay yet. Hand delivery needs approval."],
-    hand_approved:["Approved","Hand delivery approved",`Hand delivery approved, ready to pay${o}`,"Jeff approved hand delivery on your order. Send payment below and we'll get it moving.",SUCCESS,false,true,1,"full","Send payment to get it moving."],
-    shipping_added:["Shipping added","Shipping was added to your order",`Shipping added, ready to pay${o}`,"Jeff can't hand deliver this one, so shipping was added. Your new total is below. Send payment and we'll get it moving.",BLUE,false,true,1,"full","Your new total is ready to pay."],
+    hand_requested:["Approval needed","We got your order",`Approval needed${o}`,"We've got it. Please don't pay yet. Jeff has to approve orders from his stock first, and we'll email you how to pay once he does. If it has to be shipped, he'll add shipping to your total.",BLUE,false,false,1,"full","Please don't pay yet. Your order needs approval."],
+    hand_approved:["Approved","Your order is approved",`Order approved, ready to pay${o}`,"Jeff approved your order, with no shipping charge. Send payment below and we'll get it moving.",SUCCESS,false,true,1,"full","Send payment to get it moving."],
+    shipping_added:["Shipping added","Your order is approved, with shipping",`Order approved with shipping, ready to pay${o}`,"Jeff approved your order. It has to be shipped, so shipping was added. Your new total is below. Send payment and we'll get it moving.",BLUE,false,true,1,"full","Your new total is ready to pay."],
     custom_payment:["Payment needed","Here's your order",`Your order${o}`,"Here's your order. Pick how you'd like to pay below.",BLUE,false,true,1,"full","Pick how you'd like to pay."],
     payment_accepted:["Payment received","Payment received",`Payment received${o}`,"Thank you. Your order is in line to be packed.",SUCCESS,false,false,2,"list","Your order is in line to be packed."],
     payment_declined:["Payment declined","We couldn't accept that payment",`Payment declined${o}`,"Reply to this email and we'll help you sort it out.",DANGER,false,false,1,"none","Reply and we'll help sort it out."],
@@ -225,7 +225,7 @@ function customerEmail(args:any){
 }
 function adminHtml(a:any){
   const inquiry=a.inquiry===true;
-  const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${RED}1a;color:${RED};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">${inquiry?"New request":"New order"}</span><h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(a.orderNo||"")}${!inquiry?` · ${money(a.total)}`:""}</h1><p style="margin:8px 0 0;font-size:16px;color:#3a4356">${esc(a.name||"Customer")} · <a href="mailto:${esc(a.email)}" style="color:${BLUE}">${esc(a.email)}</a></p>${!inquiry&&a.payment?.method?`<p style="margin:6px 0 0;font-size:14px;color:#6b7385">${isOtherPay(a.payment.method)?`<b style="color:${INK}">Other method</b> · contact the customer to arrange payment`:`Paying by ${esc(a.payment.method)} · ${esc(a.payment.status||"Pending")}`}</p>`:""}${a.waitOk?card(`<p style="margin:0;font-size:15px;line-height:1.5;color:${INK}"><b>They asked you to hand deliver this.</b><br>They can't pay until you open the order and approve it or add shipping.</p>`,"#fff7f8","#f6d3d9"):""}${itemList(a.items||[],!inquiry)}${!inquiry?totalRows(a):""}${btn(`${SITE_URL}/owner.html#orders`,"Open in the owner app",NAVY_DEEP)}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
+  const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${RED}1a;color:${RED};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">${inquiry?"New request":"New order"}</span><h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(a.orderNo||"")}${!inquiry?` · ${money(a.total)}`:""}</h1><p style="margin:8px 0 0;font-size:16px;color:#3a4356">${esc(a.name||"Customer")} · <a href="mailto:${esc(a.email)}" style="color:${BLUE}">${esc(a.email)}</a></p>${!inquiry&&a.payment?.method?`<p style="margin:6px 0 0;font-size:14px;color:#6b7385">${isOtherPay(a.payment.method)?`<b style="color:${INK}">Other method</b> · contact the customer to arrange payment`:`Paying by ${esc(a.payment.method)} · ${esc(a.payment.status||"Pending")}`}</p>`:""}${a.waitOk?card(`<p style="margin:0;font-size:15px;line-height:1.5;color:${INK}"><b>This is from your stock, with no shipping charged.</b><br>They can't pay until you open the order and approve it or add shipping.</p>`,"#fff7f8","#f6d3d9"):""}${itemList(a.items||[],!inquiry)}${!inquiry?totalRows(a):""}${btn(`${SITE_URL}/owner.html#orders`,"Open in the owner app",NAVY_DEEP)}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
   return shell(inner, inquiry?"New request in your owner app.":`New order ${a.orderNo||""} · ${money(a.total)}`);
 }
 
@@ -324,7 +324,7 @@ serve(async(req)=>{
     const email=first(payload.to,payload.email,payload.customer_email,payload.customerEmail,order.customer_email,order.customerEmail,order.email,order.shipping_email,order.contact_email,order.billing_email);
     if(!email)throw new Error("Missing customer email for order email.");
     const orderNo=first(payload.order_number,payload.orderNumber,payload.order_id,payload.orderId,payload.id,order.order_number,order.orderNumber,order.order_id,order.id);
-    // Dec 24 2026 (Jeff): a partner's hand delivery waits for his OK. Until then no email says how to pay (server/sql/99av_hand_delivery_approval.sql).
+    // Dec 24 2026 (Jeff): a partner's order from his stock waits for his OK. Until then no email says how to pay (server/sql/99av_hand_delivery_approval.sql).
     const asks=["order_received","order_placed","awaiting_payment"].includes(String(type)), placedNow=asks&&type!=="awaiting_payment";
     const waitOk=asks&&/^[\w-]{1,60}$/.test(String(orderNo))&&/^Delivery: HAND DELIVERY.*APPROVAL NEEDED/m.test(String((await sbGet(`orders?select=customer_notes&order_number=eq.${encodeURIComponent(String(orderNo))}&limit=1`))[0]?.customer_notes||""));
     if(waitOk)type="hand_requested";
@@ -358,7 +358,7 @@ serve(async(req)=>{
     const payMethods=type==="custom_payment"?await configuredPaymentMethods():[];
     if(type==="custom_payment"&&!payMethods.some((m:any)=>methodAccount(m)))throw new Error("No payment methods are switched on.");
     const promos=type==="custom_payment"?[]:await loadPromos(String(type),preview&&Array.isArray(payload.promos_override)?payload.promos_override:null);
-    const shippingLabel=waitOk&&!shipping?"Needs approval":first(payload.shippingLabel,payload.shipping_label);
+    const shippingLabel=waitOk&&!shipping?"No charge":first(payload.shippingLabel,payload.shipping_label);
     const rateUrl=payload.rateUrl&&/^https:\/\/www\.patriotpeptides-usa\.com\/(staging\/)?rate\.html$/.test(String(payload.rateUrl))?String(payload.rateUrl):payload.rate===true?`${SITE_URL}/rate.html`:"";
     const built=customerEmail({rateUrl,shippingLabel,payMethods,message:first(payload.customMessage),discountLabel:payload.custom===true?"Discount":"",promoHtml:promoHtml(promos,String(type)),promoText:promoText(promos,String(type)),type,name,email,customerNumber,orderNo,items:its,subtotal,discount,shipping,tax,total,payment:pay,carrier,trackingNumber,trackingUrl:turl,remainingItems:Array.isArray(payload.remainingItems)?payload.remainingItems:[],earlierItems:Array.isArray(payload.earlierItems)?payload.earlierItems:[],rejectionReason:first(payload.rejectionReason,payload.rejection_reason,order.rejection_reason)});
     if(preview)return new Response(JSON.stringify({ok:true,preview_only:true,preview:{type,label:built.label,to:email,subject:built.subject,html:built.html,text:built.text}}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
@@ -373,11 +373,11 @@ serve(async(req)=>{
       if(recipients.length){
         const inquiry=String(type)==="inquiry_received";
         const html=adminHtml({waitOk,shippingLabel,orderNo,name,email,items:its,subtotal,discount,shipping,tax,total,payment:pay,inquiry});
-        const subject=inquiry?`New request${orderNo?` · ${orderNo}`:""}`:`${waitOk?"Approve hand delivery? New order":"New order"}${orderNo?` · ${orderNo}`:""} · ${money(total)} · ${name||email}`;
+        const subject=inquiry?`New request${orderNo?` · ${orderNo}`:""}`:`${waitOk?"Needs your OK: stock order":"New order"}${orderNo?` · ${orderNo}`:""} · ${money(total)} · ${name||email}`;
         const textParts=[subject,`Customer: ${name}`,`Email: ${email}`];
         if(!inquiry)textParts.push(`Total: ${money(total)}`);
         if(!inquiry&&isOtherPay(pay.method))textParts.push("Other method: contact the customer to arrange payment.");
-        if(waitOk)textParts.push("They asked you to hand deliver this. They can't pay until you approve it or add shipping.");
+        if(waitOk)textParts.push("This is from your stock, with no shipping charged. They can't pay until you approve it or add shipping.");
         textParts.push(`Owner app: ${SITE_URL}/owner.html#orders`);
         admin=await sendMail(recipients,subject,html,textParts.join("\n"));
       }

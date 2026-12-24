@@ -25,7 +25,7 @@
   const custEmail = o => o.customer_email || o.email || o.shipping_email || o.contact_email || o.billing_email || "";
   const phoneOf = o => String(o.customer_phone || o.shipping_phone || o.phone || "").replace(/[^\d+]/g, "");
   const dead = o => ["rejected", "cancelled", "canceled", "refunded", "failed", "void"].includes(nm(oStatus(o)));
-  const LABEL = { package_contents: "What's in your package", order_received: "Order received", custom_payment: "Your order and how to pay", awaiting_payment: "Awaiting payment", hand_approved: "Hand delivery approved", shipping_added: "Shipping added", payment_accepted: "Payment accepted", payment_issue: "Payment issue", order_processing: "Processing", order_packed: "Packed / awaiting carrier pickup", order_shipped: "Shipped", order_delivered: "Delivered", shipment_update: "Shipment update", order_cancelled: "Cancelled", order_rejected: "Rejected" };
+  const LABEL = { package_contents: "What's in your package", order_received: "Order received", custom_payment: "Your order and how to pay", awaiting_payment: "Awaiting payment", hand_approved: "Order approved", shipping_added: "Shipping added", payment_accepted: "Payment accepted", payment_issue: "Payment issue", order_processing: "Processing", order_packed: "Packed / awaiting carrier pickup", order_shipped: "Shipped", order_delivered: "Delivered", shipment_update: "Shipment update", order_cancelled: "Cancelled", order_rejected: "Rejected" };
   const PREVIEW = ["custom_payment","order_shipped", "order_cancelled", "order_rejected", "shipment_update"];
   let ctx = null; // { me, orders, items, reload, openTab }
   const me = () => ctx.me;
@@ -177,7 +177,7 @@
     return true;
   }
   const shippedMap = hist => { const m = new Map(); hist.forEach(s => s.lines.forEach(l => m.set(String(l.order_item_id), (m.get(String(l.order_item_id)) || 0) + Number(l.quantity || 0)))); return m; };
-  const needsOk = o => /^Delivery: HAND DELIVERY.*APPROVAL NEEDED/m.test(o.customer_notes || ""); // a partner asked for hand delivery and the owner hasn't decided (99av)
+  const needsOk = o => /^Delivery: HAND DELIVERY.*APPROVAL NEEDED/m.test(o.customer_notes || ""); // a partner ordered from his stock and the owner hasn't decided (99av)
   function stage(o) {
     const s = nm(oStatus(o)), pay = nm(pStatus(o)), pk = isPickup(o);
     if (dead(o)) return { k: "dead", t: s.replace(/_/g, " "), cls: "bad" };
@@ -185,7 +185,7 @@
     if (s === "shipped" && P.handedOff(o)) return { k: "done", t: pk ? "Picked up" : "Hand delivered", cls: "ship" }; // his pickup convention: Hand Delivered shipment = picked up
     if (s === "shipped") return { k: "shipped", t: pk ? "Handed off" : "Shipped", cls: "ship" };
     if (s === "partially_shipped") return { k: "partial", t: "Partly shipped", cls: "ok" };
-    if (pay !== "paid") return { k: "unpaid", t: needsOk(o) ? "Hand delivery: needs your OK" : "Awaiting payment", cls: needsOk(o) ? "bad" : "pend" };
+    if (pay !== "paid") return { k: "unpaid", t: needsOk(o) ? "Your stock: needs your OK" : "Awaiting payment", cls: needsOk(o) ? "bad" : "pend" };
     if (s === "packed") return { k: "packed", t: pk ? "Ready for pickup" : "Packed", cls: "ok" };
     return { k: "paid", t: "Paid · pack it", cls: "ok" };
   }
@@ -324,7 +324,7 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
     const w = P.sheet(`<div class="osheet" data-osheet="${o.id}">
 <div class="oshead"><div><small class="muted">${esc(o.order_number || "")} · ${P.fmtDate(o.created_at)}</small><h2 class="serif">${esc(custName(o))}</h2><b class="ostot">${money(o.total)}</b> <span class="opill ${st.cls}">${esc(st.t)}</span>${!pk && window.PPULabels?.isExpress(o) ? ` <span class="opill exp">EXPRESS</span>` : ""}${o.send_pepkeep ? ` <span class="pkchip" title="The customer asked to send this order to PepKeep">PepKeep ✓</span>` : ""} <span class="muted small">· ${pk ? "Pickup" : "Ship"} · ${esc(o.payment_method || "payment not chosen")}</span></div></div>
 ${o.storefront === "partner_portal" ? /* Dec 24 2026 (Jeff): group order or his stock, how they're getting it, and their notes */ `<div class="small" data-pnotes style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px">${String(o.customer_notes || "").split(/\r?\n/).map(s => s.trim()).filter(s => s && !/^Partner order:/i.test(s)).map(s => /^Order type:/i.test(s) ? `<b>${esc(s.replace(/^Order type:\s*/i, ""))}</b>` : esc(s)).join("<br>") || "Partner order"}</div>` : ""}
-${st.k === "unpaid" && needsOk(o) ? `<div class="notice" style="margin:8px 0"><b>They asked you to hand deliver this.</b><br>They can't pay until you approve it or add shipping.<div style="display:grid;gap:8px;margin-top:10px">${btn("handok", `${P.icon("check", 16)} Approve (no charge)`, "primary")}${btn("handship", "Add shipping instead")}</div></div>` : ""}
+${st.k === "unpaid" && needsOk(o) ? `<div class="notice" style="margin:8px 0"><b>This is from your stock, with no shipping charged.</b><br>They can't pay until you approve it or add shipping.<div style="display:grid;gap:8px;margin-top:10px">${btn("handok", `${P.icon("check", 16)} Approve (no charge)`, "primary")}${btn("handship", "Add shipping instead")}</div></div>` : ""}
 ${match ? `<div class="vmatch ${match.status === "matched" ? "ok" : "warn"}">${P.icon(match.status === "matched" ? "check" : "bell", 18)}<span><b>Venmo ${money(match.amount)} from ${esc(match.payer || "someone")}</b><small>${match.status === "matched" ? "Matches this order." : match.status === "guessed" ? "No order number in the note, same total as this order." : `Order total is ${money(o.total)}.`}</small></span></div>` : ""}
 ${o.payment_deadline_at && st.k === "unpaid" ? (() => { const at = new Date(o.payment_deadline_at), held = at - Date.now() > 300 * 864e5; return `<p class="small hold">${P.icon("clock", 14)} ${held ? "Held until paid · auto-cancel off" : `Auto-cancels in ${Math.max(0, Math.round((at - Date.now()) / 36e5))}h if unpaid`} <button class="btn ghost sm" type="button" data-hold="${o.id}" data-on="${held ? "0" : "1"}">${held ? "Turn timer back on" : "Hold until paid"}</button></p>`; })() : ""}
 <div class="oitems">${its.map(i => { const s = shipped.get(String(i.id)) || 0; return `<div class="oline"><span>${esc(i.product_name)} ${esc(i.product_strength || "")} × ${i.quantity}${i.backorder_quantity ? ` <span class="bo">· ${i.backorder_quantity} on backorder</span>` : ""}${s ? ` <span class="muted small">· ${s} shipped</span>` : ""}</span><b>${money(i.line_total)}</b>${from[i.id] ? `<small class="muted" style="flex-basis:100%">${esc(from[i.id])}</small>` : ""}${ctx.lineExtra ? ctx.lineExtra(o, i) : ""}</div>`; }).join("")}
@@ -375,7 +375,7 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
       if (a === "label") return window.PPULabels ? PPULabels.open(o, labelApi()) : P.toast("Label buying isn't loaded. Refresh the app.");
       if (a === "edit") return editItemsFlow(o);
       if (a === "handok") {
-        if (!(await confirmSheet("Approve hand delivery?", `${esc(o.order_number || "")} stays at ${money(o.total)} with no delivery charge. ${custEmail(o) ? `Emails ${esc(custEmail(o))} that you approved it, with how to pay.` : "There's no email on this order, so let them know yourself."}`, "Approve it"))) return;
+        if (!(await confirmSheet("Approve this order?", `${esc(o.order_number || "")} stays at ${money(o.total)} with no shipping charge. ${custEmail(o) ? `Emails ${esc(custEmail(o))} that you approved it, with how to pay.` : "There's no email on this order, so let them know yourself."}`, "Approve it"))) return;
         return handDecide(o, true);
       }
       if (a === "handship") return handShipFlow(o);
@@ -734,13 +734,13 @@ ${po !== "(no PO number)" ? `<button class="btn primary wide" type="button" data
   async function handDecide(o, ok, fee = null) {
     const { data, error } = await P.client().rpc("ppu_hand_decide", { p_order: o.id, p_approve: ok, p_shipping: fee }); if (error) throw error;
     Object.assign(o, data);
-    await audit(o, ok ? "Hand delivery approved" : `Hand delivery not approved: ${money(fee)} shipping added, new total ${money(o.total)}`);
+    await audit(o, ok ? "Stock order approved, no shipping" : `Stock order approved with ${money(fee)} shipping added, new total ${money(o.total)}`);
     const sent = custEmail(o) ? await sendEmail(o, ok ? "hand_approved" : "shipping_added") : false;
-    return done(o, `${ok ? "Hand delivery approved" : "Shipping added"}${sent ? ", email sent" : ""}`);
+    return done(o, `${ok ? "Order approved" : "Approved with shipping"}${sent ? ", email sent" : ""}`);
   }
   async function handShipFlow(o) {
     const { data } = await P.client().rpc("ppu_partner_home_fee"), addr = [o.shipping_address || o.shipping_address_line1, o.shipping_city, o.shipping_state, o.shipping_zip].filter(Boolean).join(", ");
-    const w = P.sheet(`<form class="osheet" data-hsf><h2 class="serif">Add shipping · ${esc(o.order_number || "")}</h2><p class="muted small">Turns down hand delivery and adds this to their total.${custEmail(o) ? ` Emails ${esc(custEmail(o))} the new total and how to pay.` : ""}</p>${addr ? `<p class="small">Ships to: ${esc(addr)}</p>` : `<p class="small" style="color:var(--bad)">There's no shipping address on this order, so ask them for it.</p>`}
+    const w = P.sheet(`<form class="osheet" data-hsf><h2 class="serif">Add shipping · ${esc(o.order_number || "")}</h2><p class="muted small">Approves the order and adds this to their total.${custEmail(o) ? ` Emails ${esc(custEmail(o))} the new total and how to pay.` : ""}</p>${addr ? `<p class="small">Ships to: ${esc(addr)}</p>` : `<p class="small" style="color:var(--bad)">There's no shipping address on this order, so ask them for it.</p>`}
 <label class="form" style="display:block">Shipping $<input type="number" name="fee" min="0.01" max="1000" step="0.01" inputmode="decimal" required value="${data > 0 ? Number(data).toFixed(2) : ""}" style="width:120px;margin-left:6px"></label>
 <div class="ntot" data-hst></div><p class="status" data-hss role="status"></p><button class="btn primary wide">Add shipping</button></form>`, { label: "Add shipping" });
     const f = w.querySelector("[data-hsf]"), tot = () => { const v = Number(f.fee.value); f.querySelector("[data-hst]").innerHTML = `<div class="big"><span>New total</span><b>${v > 0 ? money(money2(Number(o.total || 0) + v)) : "—"}</b></div>`; };

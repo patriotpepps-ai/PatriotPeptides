@@ -366,7 +366,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   }
   function writeCart(c) { store.set(CFG.cartKey, c); refreshCount(); }
   /* ---------- built-in analytics (no cookies, no third parties; owner-only reports) ---------- */
-  const ANALYTICS_OFF = () => PREVIEW || /^(owner|admin)/.test(document.body?.dataset.page || "") || /admin|owner|inventory|reports|products|customers|discounts|promotions|manual-order|report-writer|vendor|catalog-ads|availability-requests|bulk-requests/.test(location.pathname.split("/").pop() || "");
+  const ANALYTICS_OFF = () => PREVIEW || /^(owner|admin)/.test(document.body?.dataset.page || "") || /admin|owner|inventory|reports|products|customers|discounts|promotions|manual-order|report-writer|vendor(?!\.html)|catalog-ads|availability-requests|bulk-requests/.test(location.pathname.split("/").pop() || "");
   function ids() {
     let v = store.get("pst_vid", ""); if (!v) { v = (crypto.randomUUID?.() || String(Math.random()).slice(2)).replace(/-/g, "").slice(0, 24); store.set("pst_vid", v); }
     let s = null; try { s = JSON.parse(sessionStorage.getItem("pst_sid") || "null"); } catch {}

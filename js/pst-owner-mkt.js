@@ -131,6 +131,7 @@ ${series.map(s => `<polyline fill="none" stroke="${s.color}" stroke-width="2" st
     const vsLabel = days === 1 ? "vs yesterday" : `vs the ${days} days before`;
 
     el.innerHTML = `<div class="ilive" data-ilive><span class="ldot"></span><div><b data-livenum>…</b><small>on the site right now</small></div><span class="muted small" data-livewhere></span></div>
+<section class="mkcard" data-mwho><h3 class="kick">Members signed in</h3><p class="muted small">Loading…</p></section>
 <div class="oseg">${RANGES.map(([n, l]) => `<button type="button" class="${n === days ? "on" : ""}" data-range="${n}">${l}</button>`).join("")}</div>
 <p class="muted small mkvs">${esc(new Date(start).toLocaleDateString("en-US", { month: "short", day: "numeric" }))} – today · arrows compare ${vsLabel}${tracked ? `. Visit tracking started ${esc(new Date(firstEver).toLocaleDateString("en-US", { month: "short", day: "numeric" }))}, so earlier comparisons are partial.` : "."}</p>
 <h2 class="serif osec">Traffic</h2>
@@ -173,7 +174,27 @@ ${kpi("Customers", nf(r.customers), delta(r.customers, rp ? rp.customers : null)
 <section class="mkcard"><h3 class="kick">Running low</h3>${table(["Product", "Left"], (st.low || []).map(x => [esc(`${x.display_name} ${x.strength || ""}`), nf(x.current_inventory)]))}<p class="muted small">${st.out} products out of stock</p></section>
 </div>
 <p class="muted small" style="margin-top:12px">Counted on the shop itself: no cookies, no Google tracking. Your owner app and admin pages aren't counted. A session ends after 30 minutes without activity.</p>`;
-    liveNow(names);
+    liveNow(names); members();
+  }
+  /* ---- Dec 24 2026 (Jeff): which members are signed in now and who was in the last 24 hours, by name (ppu_member_activity, owners only) ---- */
+  let mTimer = null; const mOpen = new Set();
+  async function members() {
+    clearTimeout(mTimer); const box = document.querySelector("[data-mwho]"); if (!box || box.closest("[hidden]")) return;
+    const { data, error } = await P.client().rpc("ppu_member_activity", { p_hours: 24 });
+    mTimer = setTimeout(members, 30000);
+    if (error) { box.innerHTML = `<h3 class="kick">Members signed in</h3><p class="muted small">Couldn't load this: ${esc(error.message)}</p>`; return; }
+    const all = data || [], on = all.filter(m => m.now), key = d => new Date(d).toDateString(), today = key(new Date());
+    const clock = t => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }), at = t => (key(t) === today ? "Today " : "Yesterday ") + clock(t);
+    const where = m => m.product ? NAMES[m.product] || m.product : pageName(m.path);
+    const tags = m => (m.kind && m.kind !== "Customer" ? ` <span class="gchip">${esc(m.kind)}</span>` : "") + (m.ordered ? ` <span class="gchip ok">Ordered</span>` : Number(m.bag) ? ` <span class="gchip ok">Added to bag</span>` : "");
+    const who = m => `<b>${esc(m.name || m.email || "No name on file")}</b>${tags(m)}${m.name && m.email ? `<br><small class="muted">${esc(m.email)}</small>` : ""}`;
+    const row = "padding:9px 0;border-top:1px solid var(--line)";
+    box.innerHTML = `<h3 class="kick">Signed in now (${on.length})</h3>
+${on.map(m => `<div data-mnow style="${row}">${who(m)}<br><small>On ${esc(where(m))}</small></div>`).join("") || `<p class="muted small">No members on the site right now.</p>`}
+<h3 class="kick" style="margin-top:16px">Signed in, last 24 hours (${all.length})</h3>
+${all.map(m => `<details data-mday="${esc(m.user_id)}"${mOpen.has(m.user_id) ? " open" : ""} style="${row}"><summary style="cursor:pointer">${who(m)}<br><small>${m.now ? "On now" : `Last seen ${esc(at(m.last_seen))}`} · ${m.visits.length} visit${m.visits.length === 1 ? "" : "s"} · ${m.pages} page${Number(m.pages) === 1 ? "" : "s"}</small></summary>
+${m.visits.map(v => `<div style="padding:5px 0 0 14px"><small>${esc(at(v.from))}${clock(v.from) === clock(v.to) ? "" : ` to ${esc(clock(v.to))}`} · ${v.pages} page${Number(v.pages) === 1 ? "" : "s"} · ${esc(v.app ? "app" : v.device || "")}</small></div>`).join("")}</details>`).join("") || `<p class="muted small">Nobody signed in during the last 24 hours.</p>`}`;
+    box.querySelectorAll("[data-mday]").forEach(d => d.addEventListener("toggle", () => d.open ? mOpen.add(d.dataset.mday) : mOpen.delete(d.dataset.mday)));
   }
   window.PSTMkt = { pane, channel, digest };
 })();

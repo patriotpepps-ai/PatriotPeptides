@@ -28,9 +28,13 @@ const button = (href: string, label: string) => `<table role="presentation" cell
 // same three ways to pay as the page (owner app > Business Partners > Page + pay)
 function pay(o: Rec, s: Rec) {
   const v = String(s?.pay_venmo || "").replace(/^@/, ""), c = String(s?.pay_cashapp || "").replace(/^\$/, ""), w = s?.pay_crypto, amt = Number(o.due || 0).toFixed(2);
+  if (o.status !== "cancelled" && o.due > 0 && o.shipping_quote == null) { // nothing to pay with until the shipping is in
+    const h = "Can't finalize order until shipping is updated.", t = "You'll be able to pay once we add your shipping cost.";
+    return { html: `<div style="margin:20px 0 0;padding:18px;border-radius:10px;background:#f4f6fa;border:1px solid #e3e7ef;font-size:15px;line-height:1.6;color:#24303b"><b style="color:#12266E">${h}</b><br>${t}</div>`, text: `${h} ${t}` };
+  }
   if (o.status === "cancelled" || !(o.due > 0) || !(v || c || w)) return { html: "", text: "" };
   const vl = `https://venmo.com/${encodeURIComponent(v)}?txn=pay&amount=${amt}&note=${encodeURIComponent(o.order_number)}`, cl = `https://cash.app/$${encodeURIComponent(c)}/${amt}`;
-  const ship = o.shipping_quote == null ? "Shipping isn't in this amount yet. You can pay for the kits now and the shipping once it's quoted, or wait and pay it all together." : "Shipping is included.";
+  const ship = "Shipping is included.";
   const b = (href: string, label: string, bg: string, fg: string) => `<a href="${esc(href)}" style="display:block;margin:10px 0 0;padding:14px 16px;border-radius:10px;background:${bg};color:${fg};font-weight:700;font-size:16px;text-align:center;text-decoration:none">${esc(label)}</a>`;
   return { html: `<div style="margin:20px 0 0;padding:18px;border-radius:10px;background:#f4f6fa;border:1px solid #e3e7ef;font-size:15px;line-height:1.6;color:#24303b"><b style="font-size:18px;color:#12266E">Pay ${money(o.due)}</b><br>${ship}<br>Put only your order number in the payment note: <b>${esc(o.order_number)}</b>
 ${v ? b(vl, `Pay with Venmo · @${v}`, "#0074DE", "#ffffff") : ""}${c ? b(cl, `Pay with Cash App · $${c}`, "#00D632", "#05230d") : ""}${w ? `<p style="margin:14px 0 0"><b>Pay with crypto · ${esc(s.pay_crypto_coin)}</b><br><span style="word-break:break-all">${esc(w)}</span><br><span style="font-size:13px;color:#66717d">Send only ${esc(s.pay_crypto_coin)}, worth ${money(o.due)}. Anything else can't be recovered.</span></p>` : ""}</div>`,

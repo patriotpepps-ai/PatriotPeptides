@@ -128,10 +128,10 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
   }
   async function linkSheet() {
     const g = board.g, since = new Date(Date.now() - 60 * 864e5).toISOString();
-    const [o, ln] = await Promise.all([db().from("orders").select("id,order_number,total,payment_status,order_status,status,shipping_name,customer_email,created_at").eq("storefront", "partner_portal").gte("created_at", since).order("created_at", { ascending: false }).limit(60),
+    const [o, ln] = await Promise.all([db().from("orders").select("id,order_number,total,payment_status,order_status,status,shipping_name,customer_email,created_at,customer_notes").eq("storefront", "partner_portal").gte("created_at", since).order("created_at", { ascending: false }).limit(60),
       db().from("ppu_group_linked").select("order_id")]);
     const taken = new Set([...(ln.data || []).map(x => x.order_id), ...board.members.map(m => m.order_id).filter(Boolean)]);
-    const list = (o.data || []).filter(x => !taken.has(x.id) && !/cancel|reject/i.test(`${x.order_status || x.status || ""}`));
+    const list = (o.data || []).filter(x => !taken.has(x.id) && !/^Order type: FROM JEFF/m.test(x.customer_notes || "") /* bought from his stock, not a group order */ && !/cancel|reject/i.test(`${x.order_status || x.status || ""}`));
     const w = P.sheet(`<div class="gob"><h2 class="serif">Link a partner order</h2><p class="muted small">Pick an order a partner placed on their own. It rides with ${esc(gName(g))}: it shows here and its items go into the combined supplier PO. It stays its own order, so nothing is charged or emailed again.</p>
 <div>${list.map(x => `<button type="button" class="r" data-glinkpick="${esc(x.id)}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;font:inherit;text-align:left;cursor:pointer"><span><b>${esc(x.order_number || "Order")}</b> · ${esc(x.shipping_name || x.customer_email || "")}<small>${esc(P.fmtDate(x.created_at))} · ${String(x.payment_status).toLowerCase() === "paid" ? "paid" : "awaiting payment"}</small></span><b>${money(x.total)}</b></button>`).join("") || `<p class="muted small">No partner orders from the last 60 days are free to link.</p>`}</div></div>`, { label: "Link an order" });
     w.addEventListener("click", async e => { const b = e.target.closest("[data-glinkpick]"); if (!b) return; b.disabled = true; const u = await P.getUser().catch(() => null);
@@ -188,7 +188,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const first = n => String(n || "").split(/\s+/)[0] || "there";
     // Dec 22 2026 (Jeff): each partner keeps their part with the group or has the supplier drop ship it; the supplier's quote goes in here (before or after placing, until they pay)
     const shipBit = r => { if (!r.n || !r.m || g.status === "cancelled") return "";
-      if (r.m.ship_mode !== "drop_ship") return `<small>${r.m.hand_deliver ? "Group shipping · hand delivery" : "Group shipping"}</small>`;
+      if (r.m.ship_mode !== "drop_ship") return `<small>${r.m.hand_deliver ? "You hand deliver" : r.m.hand_deliver === false ? "You ship it to them" : "Hand delivery or shipping not picked"}</small>`;
       const fee = r.m.drop_ship_fee, paid = r.o && String(r.o.payment_status).toLowerCase() !== "pending";
       if (paid) return `<small><b>Drop ship</b> · supplier quote ${fee == null ? "never entered" : money(fee)}</small>`;
       return `<form data-gdrop="${esc(r.p.id)}" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 0"><label for="gd-${esc(r.p.id)}" style="font-size:13px"><b>Drop ship</b>, supplier quote $</label><input id="gd-${esc(r.p.id)}" name="fee" type="number" min="0" max="5000" step="0.01" inputmode="decimal" placeholder="Pending" value="${fee == null ? "" : Number(fee).toFixed(2)}" style="width:100px;min-height:40px;font-size:16px"><button class="btn ${fee == null ? "primary" : "ghost"} sm">Save</button></form>`; };

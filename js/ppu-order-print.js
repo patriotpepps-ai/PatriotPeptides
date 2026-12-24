@@ -29,7 +29,7 @@
     // partner orders since Dec 22 2026 name both charges in their notes; if the owner changed the shipping since, one line is shown
     const two = notes.map(l => l.match(/supplier split \$([\d.]+)(?: \+ \$([\d.]+) to you)?/i)).find(Boolean), a = two ? Number(two[1]) : 0, h = two ? Number(two[2] || 0) : 0;
     const tr = (l, v) => `<tr><td>${l}</td><td>${v > 0.004 ? usd(v) : "Free"}</td></tr>`;
-    const shipRows = two && Math.abs(a + h - ship) < 0.005 ? tr("Supplier shipping split", a) + tr(hand ? "Hand delivery" : "Shipping to you <small>flat rate</small>", h) : tr(hand && ship < 0.005 ? "Hand delivery" : pickup ? "Pickup" : "Shipping", ship);
+    const shipRows = two && Math.abs(a + h - ship) < 0.005 ? tr("Supplier shipping split", a) + (hand || h > 0.004 ? tr(hand ? "Hand delivery" : "Shipping to you <small>flat rate</small>", h) : "") : tr(hand && ship < 0.005 ? "Hand delivery" : pickup ? "Pickup" : "Shipping", ship);
     const d = document.createElement("div"); d.id = "poprint";
     d.innerHTML = `<div class="ppw"><header class="pph"><img class="pplogo" src="img/po-lockup.jpg" alt="Patriot Peptides USA"><div class="ppt"><h1>${partner ? "Partner Order" : "Order"}</h1><div class="ppno"><small>Order number</small><b>${esc(no)}</b></div></div></header>
 <div class="ppstripe"><i></i><i></i><i></i></div>

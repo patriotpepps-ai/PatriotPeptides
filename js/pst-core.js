@@ -388,6 +388,26 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
       client().rpc("pst_track", { p }).then(() => {}, () => {});
     } catch {}
   }
+  // Dec 24 2026 (Jeff): signed-in members check in on load, right after signing in, and every 2 minutes while the page is showing,
+  // so Insights knows who's on now even on pages that sign people in without reloading (ppu_seen).
+  let seenT = 0;
+  function seen() {
+    try {
+      if (document.hidden || Date.now() - seenT < 20e3) return; seenT = Date.now();
+      client().auth.getSession().then(({ data }) => {
+        if (!data?.session) { seenT = 0; return; }
+        const w = innerWidth;
+        client().rpc("ppu_seen", { p: { session: ids().s.id, path: location.pathname.split("/").pop() || "index.html", device: w < 700 ? "mobile" : w < 1100 ? "tablet" : "desktop", app: matchMedia("(display-mode: standalone)").matches } }).then(() => {}, () => {});
+      }, () => {});
+    } catch {}
+  }
+  function watchSeen() {
+    try {
+      if (ANALYTICS_OFF() || window.PST_DEMO || IS_BOT()) return;
+      seen(); setInterval(seen, 120e3); document.addEventListener("visibilitychange", seen);
+      client().auth.onAuthStateChange(ev => { if (ev === "SIGNED_IN") setTimeout(seen, 0); });
+    } catch {}
+  }
   // Dec 15 2026: carrier tracking page for a number (carrier given, or guessed from the number's shape; anything else → 17TRACK, which covers international mail)
   function trackLink(num, carrier) {
     const n = String(num || "").replace(/\s+/g, ""), e = encodeURIComponent(n); let c = String(carrier || "").toLowerCase();
@@ -1416,7 +1436,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     else if (a === "minibag") miniBag();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("[data-bell]:not([hidden])")) refreshBell(); });
-  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
+  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
 
   // v5.8: the exact words a customer agrees to when they turn on promo texts (saved with their opt-in)
   const SMS_CONSENT = "Text me deals and restocks from Patriot Peptides USA at this number. Up to 4 texts a month. Msg & data rates may apply. Reply STOP to cancel, HELP for help. Consent isn't required to buy.";

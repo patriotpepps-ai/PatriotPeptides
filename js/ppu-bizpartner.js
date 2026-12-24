@@ -153,7 +153,8 @@ ${up ? `<form class="form" data-f="signup">${fields(w?.form || { email: w?.email
     const s = data.pay || {}, v = String(s.pay_venmo || "").replace(/^@/, ""), c = String(s.pay_cashapp || "").replace(/^\$/, ""), w = s.pay_crypto, amt = Number(o.due).toFixed(2), copy = x => `<button type="button" class="pccopy" data-copyval="${esc(x)}">Copy</button>`;
     if (o.status === "cancelled" || !(v || c || w)) return "";
     if (!(o.due > 0)) return o.paid > 0 ? `<p class="notice ok">Paid${o.shipping_quote == null ? " so far. Shipping is still being quoted." : " in full. Thank you!"}</p>` : "";
-    return `<div class="paycard paycard2" data-pay style="margin:14px 0"><div class="vh"><div><b>Pay ${money(o.due)}</b><span>${o.shipping_quote == null ? "Shipping isn't in this amount yet. You can pay for the kits now and the shipping once it's quoted, or wait and pay it all together." : "Shipping is included."}</span></div></div>
+    if (o.shipping_quote == null) return `<p class="notice" data-noship><b>Can't finalize order until shipping is updated.</b><br>You'll be able to pay here once we add your shipping cost.</p>`;
+    return `<div class="paycard paycard2" data-pay style="margin:14px 0"><div class="vh"><div><b>Pay ${money(o.due)}</b><span>Shipping is included.</span></div></div>
 <p class="pcnote">Put only your order number in the payment note: <code>${esc(o.order_number)}</code></p>
 ${v ? `<a class="btn venmo wide" target="_blank" rel="noopener" href="https://venmo.com/${encodeURIComponent(v)}?txn=pay&amp;amount=${amt}&amp;note=${encodeURIComponent(o.order_number)}">Pay with Venmo · @${esc(v)}</a>` : ""}
 ${c ? `<a class="btn wide" style="margin-top:8px;background:#00D632;color:#05230d" target="_blank" rel="noopener" href="https://cash.app/$${encodeURIComponent(c)}/${amt}">Pay with Cash App · $${esc(c)}</a>` : ""}

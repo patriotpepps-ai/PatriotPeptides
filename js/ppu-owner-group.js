@@ -255,11 +255,11 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     const { data, error } = await db().from("ppu_group_pos").insert({ group_id: g.id, po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, tracking: inherit.tracking, carrier: inherit.carrier, ordered_at: new Date().toLocaleDateString("en-CA", { timeZone: TZ }), created_by: u?.id || null }).select("*").single();
     if (error) throw new Error(missingMulti(error) ? "This group order can keep more than one PO after server/sql/99aa_group_multi_pos.sql is run in Supabase." : error.message); return data;
   }
-  function printSavedPO(po, pdf) {
+  function printSavedPO(po, pdf, who) {
     if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
     const skus = {}, rows = (po.lines || []).map((l, i) => { const id = `p${i}`, c = Number(l.kit_cost || 0); skus[id] = l.sku || "—";
       return { id, product_name: `${l.name} ${l.amount || ""}`.trim(), ordered_quantity: Number(l.kits) * packOf(l), kit_vial_count: packOf(l), kit_cost: c, shipping_cost: i ? 0 : Number(po.shipping || 0), total_cost: c * Number(l.kits) + (i ? 0 : Number(po.shipping || 0)), status: po.status === "arrived" ? "received" : po.status === "cancelled" ? "cancelled" : "ordered", ordered_at: `${po.ordered_at}T12:00:00Z`, vendor_name: po.vendor_name || "", tracking_number: i ? null : trackLabel(po.tracking, po.carrier) }; });
-    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf });
+    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf, who });
   }
   let poHost = null, pos = [];
   async function poPane(el) {
@@ -275,6 +275,8 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     const { data: po, error } = await db().from("ppu_group_pos").select("*").eq("id", id).single(); if (error) return P.toast(error.message);
     if (!vendors.length) vendors = (await db().from("vendors").select("id,company_name").order("company_name")).data || [];
     let lines = (po.lines || []).map(l => ({ ...l }));
+    const who = bizNo(po) ? await window.PPUBizPartnersOwner?.findNo(bizNo(po)).catch(() => null) : null; // loaded now so Print stays inside the tap
+    if (bizNo(po) && !who) P.toast("Couldn't load the partner's info for this PO. Open it again before you print.");
     const w = P.sheet(`<form class="pmform" data-poform novalidate><div class="ponw"><h2 class="serif">${esc(po.po_number)} ${poChip(po)}</h2>${window.PPUPoName ? PPUPoName.box(po.po_number) : ""}</div><p class="muted small">Purchase order · ordered ${esc(dDay(po.ordered_at))}${po.shipped_at ? ` · shipped ${esc(P.fmtDate(po.shipped_at))}` : ""}${po.arrived_at ? ` · arrived ${esc(P.fmtDate(po.arrived_at))}` : ""}</p>
 <label>Supplier<select name="vendor"><option value="">Not set</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === po.vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>
 <div class="gob" data-polines></div>
@@ -306,8 +308,8 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     w.addEventListener("click", async e => {
       const s2 = e.target.closest("[data-post]"); if (s2) { const to = s2.dataset.post; if (to === "cancelled" && !confirm(`Cancel ${po.po_number}?`)) return; s2.disabled = true;
         try { await save({ status: to, ...(to === "shipped" ? { shipped_at: new Date().toISOString() } : {}), ...(to === "arrived" ? { arrived_at: new Date().toISOString() } : {}), ...(to === "ordered" ? { arrived_at: null } : {}) }); P.toast(`${po.po_number}: ${PO_ST[to][0]}`); P.closeSheet(); refreshPO(); } catch (err) { st.textContent = err.message; st.className = "status bad"; s2.disabled = false; } return; }
-      if (e.target.closest("[data-popdf]")) return printSavedPO({ ...po, ...row() }, true);
-      if (e.target.closest("[data-poprint]")) return printSavedPO({ ...po, ...row() }); // prints what's on screen; Safari needs print() inside the tap
+      if (e.target.closest("[data-popdf]")) return printSavedPO({ ...po, ...row() }, true, who);
+      if (e.target.closest("[data-poprint]")) return printSavedPO({ ...po, ...row() }, false, who); // prints what's on screen; Safari needs print() inside the tap
       if (e.target.closest("[data-pobiz]")) return PPUBizPartnersOwner.openNo(bizNo(po));
       if (e.target.closest("[data-pogroup]")) { P.closeSheet(); if (host && document.body.contains(host)) { await loadList().catch(() => {}); openBoard(po.group_id); } else P.toast("Open Partner program → Group orders to see it."); }
     });

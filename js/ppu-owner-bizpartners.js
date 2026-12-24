@@ -80,7 +80,7 @@
     const have = await posFor(o), { v, cost } = await supplier(), nos = have.map(x => x.po_number); let no = `${o.order_number}-PO`, n = 2; while (nos.includes(no)) no = `${o.order_number}-PO${n++}`;
     const lines = o.items.map(i => ({ sku: i.sku || "", name: i.name, amount: i.strength || "", pack: Number(i.kit_size || 10), kits: Number(i.qty), kit_cost: cost[`${String(i.sku || "").toUpperCase()}|${sz(i.strength)}`] ?? cost[String(i.sku || "").toUpperCase()] ?? null }));
     const u = await P.getUser().catch(() => null);
-    const { data, error } = await P.client().from("ppu_group_pos").insert({ po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, ordered_at: new Date().toLocaleDateString("en-CA"), created_by: u?.id || null }).select("id,po_number").single();
+    const { data, error } = await P.client().from("ppu_group_pos").insert({ po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, shipping: have.some(x => x.status !== "cancelled") ? 0 : Number(o.shipping_quote || 0) /* on the first PO only */, ordered_at: new Date().toLocaleDateString("en-CA"), created_by: u?.id || null }).select("id,po_number").single();
     if (error) throw new Error(/duplicate|unique/i.test(error.message) ? "That PO was just made. Open the order again to see it." : error.message);
     const miss = lines.filter(l => l.kit_cost == null).length; return { ...data, miss };
   }

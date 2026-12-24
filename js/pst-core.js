@@ -388,6 +388,26 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
       client().rpc("pst_track", { p }).then(() => {}, () => {});
     } catch {}
   }
+  // Dec 24 2026 (Jeff): signed-in members check in on load, right after signing in, and every 2 minutes while the page is showing,
+  // so Insights knows who's on now even on pages that sign people in without reloading (ppu_seen).
+  let seenT = 0;
+  function seen() {
+    try {
+      if (document.hidden || Date.now() - seenT < 20e3) return; seenT = Date.now();
+      client().auth.getSession().then(({ data }) => {
+        if (!data?.session) { seenT = 0; return; }
+        const w = innerWidth;
+        client().rpc("ppu_seen", { p: { session: ids().s.id, path: location.pathname.split("/").pop() || "index.html", device: w < 700 ? "mobile" : w < 1100 ? "tablet" : "desktop", app: matchMedia("(display-mode: standalone)").matches } }).then(() => {}, () => {});
+      }, () => {});
+    } catch {}
+  }
+  function watchSeen() {
+    try {
+      if (ANALYTICS_OFF() || window.PST_DEMO || IS_BOT()) return;
+      seen(); setInterval(seen, 120e3); document.addEventListener("visibilitychange", seen);
+      client().auth.onAuthStateChange(ev => { if (ev === "SIGNED_IN") setTimeout(seen, 0); });
+    } catch {}
+  }
   // Dec 15 2026: carrier tracking page for a number (carrier given, or guessed from the number's shape; anything else → 17TRACK, which covers international mail)
   function trackLink(num, carrier) {
     const n = String(num || "").replace(/\s+/g, ""), e = encodeURIComponent(n); let c = String(carrier || "").toLowerCase();
@@ -544,6 +564,8 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     if (isOtherPay(methodLabel)) return `<div class="paycard paycard2 pcother"><div class="vh"><span class="vlogo" style="width:40px;height:40px;border-radius:9px;background:var(--navy,#14213d);display:grid;place-items:center">${icon("chat", 22)}</span><div><b>Paying by other method</b><small class="muted" style="display:block">${money(due)} · order ${esc(orderNo)}</small></div></div>
 <p class="pcins">A Patriot Peptides USA team member will contact you to arrange payment. There's nothing to pay online right now.</p></div>`;
     const all = await paymentMethods().catch(() => []);
+    // Dec 24 2026: an order with no method picked yet (custom orders) shows every way to pay
+    if (!String(methodLabel || "").trim() && all.length) return (await Promise.all(all.map((x, k) => payCard(x.label, due, orderNo, k === all.length - 1 ? orderId : null)))).join("");
     const m = all.find(x => String(x.label).toLowerCase() === String(methodLabel || "").toLowerCase() || String(x.id).toLowerCase() === String(methodLabel || "").toLowerCase()) || { label: methodLabel || "Payment" };
     const isV = /venmo/i.test(m.id || m.label), label = payLabel(m), handle = (m.account || "@" + CFG.venmo).replace(/^@?/, "@");
     const qr = m.qr && /^(https?:|data:image\/|[\w./-]+\.(png|jpe?g|webp|gif)$)/i.test(m.qr) ? m.qr : "";
@@ -1414,7 +1436,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     else if (a === "minibag") miniBag();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("[data-bell]:not([hidden])")) refreshBell(); });
-  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
+  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
 
   // v5.8: the exact words a customer agrees to when they turn on promo texts (saved with their opt-in)
   const SMS_CONSENT = "Text me deals and restocks from Patriot Peptides USA at this number. Up to 4 texts a month. Msg & data rates may apply. Reply STOP to cancel, HELP for help. Consent isn't required to buy.";

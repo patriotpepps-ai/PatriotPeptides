@@ -25,8 +25,8 @@
   const custEmail = o => o.customer_email || o.email || o.shipping_email || o.contact_email || o.billing_email || "";
   const phoneOf = o => String(o.customer_phone || o.shipping_phone || o.phone || "").replace(/[^\d+]/g, "");
   const dead = o => ["rejected", "cancelled", "canceled", "refunded", "failed", "void"].includes(nm(oStatus(o)));
-  const LABEL = { package_contents: "What's in your package", order_received: "Order received", awaiting_payment: "Awaiting payment", payment_accepted: "Payment accepted", payment_issue: "Payment issue", order_processing: "Processing", order_packed: "Packed / awaiting carrier pickup", order_shipped: "Shipped", order_delivered: "Delivered", shipment_update: "Shipment update", order_cancelled: "Cancelled", order_rejected: "Rejected" };
-  const PREVIEW = ["order_shipped", "order_cancelled", "order_rejected", "shipment_update"];
+  const LABEL = { package_contents: "What's in your package", order_received: "Order received", custom_payment: "Your order and how to pay", awaiting_payment: "Awaiting payment", payment_accepted: "Payment accepted", payment_issue: "Payment issue", order_processing: "Processing", order_packed: "Packed / awaiting carrier pickup", order_shipped: "Shipped", order_delivered: "Delivered", shipment_update: "Shipment update", order_cancelled: "Cancelled", order_rejected: "Rejected" };
+  const PREVIEW = ["custom_payment","order_shipped", "order_cancelled", "order_rejected", "shipment_update"];
   let ctx = null; // { me, orders, items, reload, openTab }
   const me = () => ctx.me;
   const adminName = () => /^(owner@patriotpeptides-usa\.com|patriotpepps@gmail\.com)$/i.test(String(me()?.email || "")) ? "Jeff" : (me()?.user_metadata?.full_name || me()?.email || "Admin");
@@ -62,7 +62,7 @@
     let pm = o.payment_method || "", pstat = pStatus(o), pins = o.payment_instructions_snapshot || "", qr = "", acct = "", acctLabel = "Send payment to";
     if (type === "awaiting_payment" || type === "order_received") { const c = await payConfig(pm); if (c) { pm = c.label; pins = c.instructions || pins; qr = c.qr || ""; acct = c.account || ""; acctLabel = c.accountLabel || acctLabel; } if (type === "awaiting_payment") pstat = "pending"; }
     const item = i => ({ name: i.product_name || i.name || i.product_key || "Item", product_id: i.product_id || null, product_key: i.product_key || "", product_name: i.product_name || i.name || "", strength: i.product_strength || i.strength || "", quantity: i.quantity || i.qty || 1, price: i.unit_price ?? i.price ?? 0, total: i.line_total ?? i.total ?? null });
-    return { rate: /delivered/.test(type), /* Delivered emails carry the "How did we do?" rating box (send-order-email v64) */ type, originalType: type, to: custEmail(o), customerName: custName(o), orderNumber: o.order_number || o.id, orderDate: o.created_at, subtotal: Number(o.subtotal || 0), discount: Number(o.discount_amount || 0), shipping: Number(o.shipping || 0), tax: Number(o.tax || 0), total: Number(o.total || 0),
+    return { ...(o.is_custom ? { custom: true, customMessage: type === "custom_payment" ? o.custom_message || "" : "", shippingLabel: isPickup(o) ? "Hand delivered" : "" } : {}), rate: /delivered/.test(type), /* Delivered emails carry the "How did we do?" rating box (send-order-email v64) */ type, originalType: type, to: custEmail(o), customerName: custName(o), orderNumber: o.order_number || o.id, orderDate: o.created_at, subtotal: Number(o.subtotal || 0), discount: Number(o.discount_amount || 0), shipping: Number(o.shipping || 0), tax: Number(o.tax || 0), total: Number(o.total || 0),
       carrier, trackingNumber: tracking, trackingUrl: opt.trackingUrl || o.tracking_url || trackUrl(carrier, tracking), noTrackingRequired: noTr, no_tracking_required: noTr, noTrackingReason: o.no_tracking_reason || "", no_tracking_reason: o.no_tracking_reason || "",
       statusNote: type === "order_packed" ? "Your order has been packed and is awaiting carrier pickup." : type === "order_received" ? (pins || "Your order has been received and is pending payment/processing.") : "",
       paymentMethod: pm, paymentStatus: pstat, paymentInstructions: pins, paymentQrUrl: qr, payment_qr_url: qr, paymentAccount: acct, payment_account: acct, paymentAccountLabel: acctLabel, payment_account_label: acctLabel,
@@ -311,7 +311,10 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
     const btn = (a, label, cls = "ghost") => `<button class="btn ${cls} wide" type="button" data-oa="${a}">${label}</button>`;
     const hd = btn("handoff", `${P.icon("check", 16)} Hand delivered (no shipping)`); // v114 (Mike): delivered in person, no label or tracking
     const lb = window.PPULabels ? (cls = "ghost") => btn("label", `${P.icon("truck", 16)} Buy &amp; print label`, cls) : () => ""; // Shippo labels (ppu-owner-labels.js)
-    const next = st.k === "unpaid" ? btn("paid", `${P.icon("check", 16)} Mark paid`, "primary") + btn("remind", "Email a payment reminder")
+    // Dec 24 2026 (Jeff): custom orders (ppu-owner-custom.js) are sent for payment and stay editable until they ship
+    const canCustom = o.is_custom && window.PPUCustomOrder && ["unpaid", "paid", "packed"].includes(st.k), from = o.is_custom && window.PPUCustomOrder ? await PPUCustomOrder.sources(o.id).catch(() => ({})) : {};
+    const next = st.k === "unpaid" && canCustom ? btn("custsend", mails.some(x => x.action_type === "email_sent" && x.old_value === LABEL.custom_payment) ? "Send for payment again" : "Send for payment", "primary") + btn("custedit", "Edit order") + btn("paid", `${P.icon("check", 16)} Mark paid`)
+      : st.k === "unpaid" ? btn("paid", `${P.icon("check", 16)} Mark paid`, "primary") + btn("remind", "Email a payment reminder")
       : st.k === "paid" ? (pk ? btn("packed", "Ready for pickup", "primary") + btn("pickedup", "Picked up (hand off now)") : btn("packed", "Mark packed", "primary") + lb() + btn("ship", "Ship it (I have tracking)") + hd)
       : st.k === "packed" ? (pk ? btn("pickedup", "Picked up", "primary") : lb("primary") + btn("ship", "Ship it (I have tracking)") + hd)
       : st.k === "partial" ? lb("primary") + btn("ship", "Ship the rest (I have tracking)") + hd
@@ -321,11 +324,11 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
 ${o.storefront === "partner_portal" ? /* Dec 24 2026 (Jeff): group order or his stock, how they're getting it, and their notes */ `<div class="small" data-pnotes style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px">${String(o.customer_notes || "").split(/\r?\n/).map(s => s.trim()).filter(s => s && !/^Partner order:/i.test(s)).map(s => /^Order type:/i.test(s) ? `<b>${esc(s.replace(/^Order type:\s*/i, ""))}</b>` : esc(s)).join("<br>") || "Partner order"}</div>` : ""}
 ${match ? `<div class="vmatch ${match.status === "matched" ? "ok" : "warn"}">${P.icon(match.status === "matched" ? "check" : "bell", 18)}<span><b>Venmo ${money(match.amount)} from ${esc(match.payer || "someone")}</b><small>${match.status === "matched" ? "Matches this order." : match.status === "guessed" ? "No order number in the note, same total as this order." : `Order total is ${money(o.total)}.`}</small></span></div>` : ""}
 ${o.payment_deadline_at && st.k === "unpaid" ? (() => { const at = new Date(o.payment_deadline_at), held = at - Date.now() > 300 * 864e5; return `<p class="small hold">${P.icon("clock", 14)} ${held ? "Held until paid · auto-cancel off" : `Auto-cancels in ${Math.max(0, Math.round((at - Date.now()) / 36e5))}h if unpaid`} <button class="btn ghost sm" type="button" data-hold="${o.id}" data-on="${held ? "0" : "1"}">${held ? "Turn timer back on" : "Hold until paid"}</button></p>`; })() : ""}
-<div class="oitems">${its.map(i => { const s = shipped.get(String(i.id)) || 0; return `<div class="oline"><span>${esc(i.product_name)} ${esc(i.product_strength || "")} × ${i.quantity}${i.backorder_quantity ? ` <span class="bo">· ${i.backorder_quantity} on backorder</span>` : ""}${s ? ` <span class="muted small">· ${s} shipped</span>` : ""}</span><b>${money(i.line_total)}</b>${ctx.lineExtra ? ctx.lineExtra(o, i) : ""}</div>`; }).join("")}
+<div class="oitems">${its.map(i => { const s = shipped.get(String(i.id)) || 0; return `<div class="oline"><span>${esc(i.product_name)} ${esc(i.product_strength || "")} × ${i.quantity}${i.backorder_quantity ? ` <span class="bo">· ${i.backorder_quantity} on backorder</span>` : ""}${s ? ` <span class="muted small">· ${s} shipped</span>` : ""}</span><b>${money(i.line_total)}</b>${from[i.id] ? `<small class="muted" style="flex-basis:100%">${esc(from[i.id])}</small>` : ""}${ctx.lineExtra ? ctx.lineExtra(o, i) : ""}</div>`; }).join("")}
 <div><span class="muted">${pk ? "Local pickup" : "Shipping"}</span><span>${Number(o.shipping) ? money(o.shipping) : "Free"}</span></div>${Number(o.discount_amount) ? (() => { // Dec 20 2026 (Jeff): show the code they typed, not just "Discount"
   const code = String(o.ppu_code || o.discount_code || "").trim().toUpperCase(), ca = Number(o.discount_code_amount || 0), ka = Number(o.vial_discount_amount || 0), pa = Math.max(0, Number(o.discount_amount || 0) - ca - ka);
   const row = (l, a) => `<div><span class="muted">${l}</span><span>−${money(a)}</span></div>`;
-  let h = (code ? row(`Code <b class="ocode">${esc(code)}</b>`, ca) : "") + (ka > 0.004 ? row("Kit savings", ka) : "") + (pa > 0.004 ? row(`${esc(o.payment_method ? String(o.payment_method).replace(/_/g, " ") : "Payment")} discount`, pa) : "");
+  let h = (code ? row(`Code <b class="ocode">${esc(code)}</b>`, ca) : "") + (ka > 0.004 ? row("Kit savings", ka) : "") + (pa > 0.004 ? row(o.is_custom ? "Discount" : `${esc(o.payment_method ? String(o.payment_method).replace(/_/g, " ") : "Payment")} discount`, pa) : "");
   return h || row("Discount", o.discount_amount); })() : (String(o.ppu_code || o.discount_code || "").trim() ? `<div><span class="muted">Code</span><span><b class="ocode">${esc(String(o.ppu_code || o.discount_code).trim().toUpperCase())}</b></span></div>` : "")}<div><b>Total</b><b>${money(o.total)}</b></div></div>
 ${o.tracking_number ? `<p class="small">${P.icon("truck", 14)} ${esc(o.tracking_carrier || "")} ${esc(o.tracking_number)}</p>` : ""}<div data-lbmount></div>${!pk && (o.shipping_address || o.shipping_address_line1) ? `<p class="small muted">${P.icon("pin", 14)} ${esc([o.shipping_address || o.shipping_address_line1, o.shipping_city, o.shipping_state, o.shipping_zip].filter(Boolean).join(", "))}</p>` : ""}
 <p class="small muted">${esc(custEmail(o))}${ph ? ` · ${esc(o.customer_phone || o.shipping_phone)}` : ""}</p>
@@ -337,7 +340,7 @@ ${mails.length ? mails.map(x => { const ok = x.action_type === "email_sent", to 
   return `<div class="omrow ${ok ? "ok" : "bad"}"><span class="omic" aria-hidden="true">${ok ? "✓" : "✕"}</span><span><b>${esc(x.old_value || "Email")}</b><small>${ok ? "Sent" : "Failed"}${to ? ` to ${esc(to)}` : ""} · ${esc(new Date(x.created_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}${!ok && why ? ` · ${esc(why)}` : ""}</small></span></div>`; }).join("") : `<p class="muted small">No emails sent from the owner app for this order yet.</p>`}
 <p class="muted small" style="margin-top:8px">The order-received email goes out by itself when the customer checks out.</p></details>
 ${btn("pkgcheck", o.package_check ? "Package check ✓ (view or send)" : "Package check: what arrived")}<details class="omore"><summary>More actions</summary>
-${st.k !== "dead" && !isLocked(o) ? btn("edit", "Edit items") : ""}${st.k !== "dead" && !isLocked(o) ? btn("shipfee", `Change shipping (${money(Number(o.shipping || 0))})`) : ""}${st.k !== "dead" && isLocked(o) && left > 0 ? btn("reduce", "Remove unshipped items") : ""}${st.k !== "dead" ? btn("comp", "+ Free items ($0)") : ""}
+${canCustom && st.k !== "unpaid" ? btn("custedit", "Edit order") : ""}${st.k !== "dead" && !isLocked(o) && !o.is_custom ? btn("edit", "Edit items") : ""}${st.k !== "dead" && !isLocked(o) && !o.is_custom ? btn("shipfee", `Change shipping (${money(Number(o.shipping || 0))})`) : ""}${st.k !== "dead" && isLocked(o) && left > 0 && !o.is_custom ? btn("reduce", "Remove unshipped items") : ""}${st.k !== "dead" && !o.is_custom ? btn("comp", "+ Free items ($0)") : ""}
 ${st.k !== "dead" && hist.length ? btn("unship", hist.length > 1 ? "Undo the last shipment" : "Undo shipment (not shipped after all)") : ""}${st.k === "unpaid" && o.payment_deadline_at ? btn("extend", "Give 24 more hours to pay") : ""}${btn("emails", "Email the customer…")}
 ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", "danger") : ""}${st.k !== "dead" && st.k !== "done" ? btn("cancel", "Cancel order", "danger") : ""}
 <a class="btn ghost wide" href="admin.html">Open in full admin</a></details>
@@ -356,6 +359,8 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
   async function act(o, a, extra = {}) {
     try {
       if (a === "paid") return payFlow(o, extra.match);
+      if (a === "custsend") { if (!custEmail(o)) { P.toast("Add their email first: tap Edit order."); return; } await previewEmail(o, "custom_payment", {}); return openOrder(o.id); }
+      if (a === "custedit") return customOrder(o);
       if (a === "remind") { if (!(await confirmSheet("Send a payment reminder?", `Emails ${esc(custEmail(o))} the payment details for ${esc(o.order_number || "")} (${money(o.total)}).`, "Send reminder"))) return; const ok = await sendEmail(o, "awaiting_payment"); P.toast(ok ? "Reminder sent" : "Reminder not sent"); return; }
       if (a === "packed") {
         const now = nowIso(), from = oStatus(o);
@@ -637,6 +642,21 @@ ${c.email ? `<button class="btn primary wide" type="button" data-sendinv>Email $
     draw(); setTimeout(() => q.focus(), 80);
   }
 
+  /* ================= CUSTOM ORDER (ppu-owner-custom.js): make or edit, then send for payment ================= */
+  function customOrder(o) {
+    if (!window.PPUCustomOrder) { P.toast("Custom orders didn't load. Refresh the app."); return; }
+    PPUCustomOrder.open(o || null, async ({ id, send, total, created }) => {
+      await ctx.reload();
+      const [r, i] = await Promise.all([P.client().from("orders").select("*").eq("id", id).maybeSingle(), P.client().from("order_items").select("*").eq("order_id", id)]);
+      if (!r.data) { P.toast("Saved. Open it from Orders."); return; }
+      let fresh = ctx.orders.find(x => String(x.id) === String(id)); if (fresh) Object.assign(fresh, r.data); else { fresh = r.data; ctx.orders.push(fresh); }
+      ctx.items[id] = i.data || [];
+      await audit(fresh, `Custom order ${created ? "created" : "edited"} by ${adminName()} · total ${money(total)}`);
+      if (send) await previewEmail(fresh, "custom_payment", {});
+      openOrder(id);
+    });
+  }
+
   /* ================= STOCK: receive a PO, count correction (same as inventory.html) ================= */
   async function stockPane(el) { // v44: one clean card per PO; each line shows the product as it's named in the shop
     const { data, error } = await P.client().from("incoming_inventory").select("*").not("status", "in", "(received,cancelled)").order("ordered_at", { ascending: false }).limit(200);
@@ -876,7 +896,7 @@ ${hist.length ? `<label>Goes with<select name="sh"><option value="">Not shipped 
   function emailToolsFlow(o) {
     if (!custEmail(o)) { P.toast("This order has no customer email."); return; }
     const w = P.sheet(`<div class="osheet"><h2 class="serif">Email ${esc(custName(o).split(/\s+/)[0])}</h2><p class="muted small">To ${esc(custEmail(o))} · ${esc(o.order_number || "")}. Preview any email first, or send it again.</p>
-<div class="etools">${MANUAL.map(t => `<div class="etool"><span>${esc(LABEL[t] || t)}</span><button class="btn ghost sm" type="button" data-ep="${t}">Preview</button><button class="btn ghost sm" type="button" data-esend="${t}">Send</button></div>`).join("")}</div></div>`, { label: "Email tools" });
+<div class="etools">${(o.is_custom ? ["custom_payment", ...MANUAL.filter(t => t !== "order_received" && t !== "awaiting_payment")] : MANUAL).map(t => `<div class="etool"><span>${esc(LABEL[t] || t)}</span><button class="btn ghost sm" type="button" data-ep="${t}">Preview</button><button class="btn ghost sm" type="button" data-esend="${t}">Send</button></div>`).join("")}</div></div>`, { label: "Email tools" });
     w.classList.add("full");
     w.addEventListener("click", async e => {
       const p = e.target.closest("[data-ep]"), s = e.target.closest("[data-esend]"); if (!p && !s) return;
@@ -1066,5 +1086,5 @@ ${(() => { // Reports added another way (Gold Standard, emailed PDFs, older file
     };
   }
 
-  window.PSTOps = { init: c => { ctx = c; }, openOrder, stage, venmoMatches, customersPane, filterCustomers, openCustomer, creditFlow, addCustomerFlow, newOrderFlow, pickCustomer, lookup, requestsPane, coaPane, stockPane, receivePO, countFlow, confirmSheet, LABEL, emailPreview: async (o, type, extra = {}) => { if (!ctx.items[o.id]) { const r = await P.client().from("order_items").select("*").eq("order_id", o.id); ctx.items[o.id] = r.data || []; } const j = await callEmail({ ...(await payload(o, type, {})), preview_only: true, ...extra }); return j.preview || {}; }, custName, isPickup };
+  window.PSTOps = { init: c => { ctx = c; }, openOrder, stage, venmoMatches, customersPane, filterCustomers, openCustomer, creditFlow, addCustomerFlow, newOrderFlow, customOrder, pickCustomer, lookup, requestsPane, coaPane, stockPane, receivePO, countFlow, confirmSheet, LABEL, emailPreview: async (o, type, extra = {}) => { if (!ctx.items[o.id]) { const r = await P.client().from("order_items").select("*").eq("order_id", o.id); ctx.items[o.id] = r.data || []; } const j = await callEmail({ ...(await payload(o, type, {})), preview_only: true, ...extra }); return j.preview || {}; }, custName, isPickup };
 })();

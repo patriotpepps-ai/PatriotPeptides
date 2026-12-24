@@ -544,6 +544,8 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     if (isOtherPay(methodLabel)) return `<div class="paycard paycard2 pcother"><div class="vh"><span class="vlogo" style="width:40px;height:40px;border-radius:9px;background:var(--navy,#14213d);display:grid;place-items:center">${icon("chat", 22)}</span><div><b>Paying by other method</b><small class="muted" style="display:block">${money(due)} · order ${esc(orderNo)}</small></div></div>
 <p class="pcins">A Patriot Peptides USA team member will contact you to arrange payment. There's nothing to pay online right now.</p></div>`;
     const all = await paymentMethods().catch(() => []);
+    // Dec 24 2026: an order with no method picked yet (custom orders) shows every way to pay
+    if (!String(methodLabel || "").trim() && all.length) return (await Promise.all(all.map((x, k) => payCard(x.label, due, orderNo, k === all.length - 1 ? orderId : null)))).join("");
     const m = all.find(x => String(x.label).toLowerCase() === String(methodLabel || "").toLowerCase() || String(x.id).toLowerCase() === String(methodLabel || "").toLowerCase()) || { label: methodLabel || "Payment" };
     const isV = /venmo/i.test(m.id || m.label), label = payLabel(m), handle = (m.account || "@" + CFG.venmo).replace(/^@?/, "@");
     const qr = m.qr && /^(https?:|data:image\/|[\w./-]+\.(png|jpe?g|webp|gif)$)/i.test(m.qr) ? m.qr : "";

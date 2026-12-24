@@ -50,11 +50,11 @@
     document.body.classList.add("oapp");
     P.mountFlip?.("owner");
     root.innerHTML = `<header class="ohd"><div><small>Patriot Peptides USA</small><h1 class="serif" data-otitle>Today</h1></div><div class="ohr"><button class="btn ghost sm othb" type="button" data-othb aria-label="Switch light or dark"></button><button class="btn ghost sm" type="button" data-q="lookup" aria-label="Look up anything">${P.icon("search", 18)}</button><button class="btn ghost sm bell" type="button" data-bell data-act="inbox" aria-label="Notifications">${P.icon("bell", 18)}<i hidden>0</i></button><a class="btn ghost sm shopsw" href="index.html?from=owner" aria-label="Open the shop as a customer">${P.icon("shop", 18)}<span>Shop</span></a></div></header>
-<section class="opane" data-pane="today"><p class="vibe" data-vibe></p><div data-rels></div><div data-tix></div><div data-cheer></div><div data-alerts></div><div class="tiles otiles" data-stats></div>
+${window.PPUQuiet ? PPUQuiet.slot("on") : ""}<section class="opane" data-pane="today"><p class="vibe" data-vibe></p><div data-rels></div><div data-tix></div><div data-cheer></div><div data-alerts></div><div class="tiles otiles" data-stats></div>
 <div class="oquick"><button class="btn primary" type="button" data-q="neworder">${P.icon("plus", 16)} New order</button><button class="btn ghost" type="button" data-q="addcust">${P.icon("users", 16)} Add customer</button><button class="btn ghost" type="button" data-q="customorder" style="grid-column:1/-1">${P.icon("plus", 16)} Custom order (your prices)</button></div>
 <div data-vmbox></div><h2 class="serif osec">Needs you</h2><div data-attn></div>
 <div data-due style="margin-top:26px"></div><p class="mlinks hlink"><button type="button" class="linkish" data-go-help>Something not right? Report it with a screenshot</button></p></section>
-<section class="opane" data-pane="orders" hidden><div class="pmtop"><input class="psearch" type="search" data-osearch placeholder="Search orders" aria-label="Search orders by name, order number or email"><button class="btn primary sm" type="button" data-q="neworder">+ New</button><button class="btn ghost sm" type="button" data-q="customorder">+ Custom</button></div><div class="oseg four osrc" role="tablist" aria-label="Order source" data-srcs></div><div class="oseg" role="tablist" data-tabs></div><div data-list aria-live="polite"></div></section>
+<section class="opane" data-pane="orders" hidden><div class="pmtop"><input class="psearch" type="search" data-osearch placeholder="Search orders" aria-label="Search orders by name, order number or email"><button class="btn primary sm" type="button" data-q="neworder">+ New</button><button class="btn ghost sm" type="button" data-q="customorder">+ Custom</button></div>${window.PPUQuiet ? PPUQuiet.slot("always") : ""}<div class="oseg four osrc" role="tablist" aria-label="Order source" data-srcs></div><div class="oseg" role="tablist" data-tabs></div><div data-list aria-live="polite"></div></section>
 <section class="opane" data-pane="products" hidden><div class="oseg five" role="tablist"><button class="on" type="button" data-psub="catalog">Catalog</button><button type="button" data-psub="wholesale">Wholesale</button><button type="button" data-psub="merch">Merch</button><button type="button" data-psub="stock">Stock</button><button type="button" data-psub="reorder">Reorder</button></div>
 <div data-pm><p class="muted small">Loading…</p></div><div data-whs hidden></div><div data-merchown hidden></div><div data-reorder hidden></div><div data-stock hidden><div class="pmtop"><p class="muted small" style="margin:0;flex:1">Purchase orders and the shelf</p><a class="btn ghost sm" href="#compare">Compare prices</a><button class="btn primary sm" type="button" data-newpo>+ New PO</button></div><div data-po></div><h2 class="serif osec">On the shelf</h2><p class="muted small" data-ssum></p><div class="schips" role="tablist" data-schips></div><input class="psearch" type="search" data-ssearch placeholder="Search products" aria-label="Search stock"><div data-slist><p class="muted small">Loading…</p></div><p class="muted small">Tap a product to correct its count.</p></div></section>
 <section class="opane" data-pane="customers" hidden><div data-custs></div></section>
@@ -66,13 +66,14 @@
 <nav class="otabbar" aria-label="Owner app">${NAV.map(([k, i, l]) => `<button type="button" data-go="${k}" aria-current="${k === "today" ? "page" : "false"}">${P.icon(i, 22)}<span>${l}</span><i data-badge="${k}" hidden></i></button>`).join("")}</nav>`;
     applyTheme(themePref()); // fills the header light/dark switch
     setTimeout(wnDot, 0); setTimeout(updNote, 400); setTimeout(() => window.PSTHelp?.notices(n => { if (n) { const b = $('[data-badge="more"]'); if (b) { b.hidden = false; b.textContent = n; } } }), 2500);
+    window.PPUQuiet?.check(); // the Quiet changes switch, as saved on the server
     PSTOps.init({ me, get orders() { return orders; }, get items() { return items; }, reload: load, lineExtra: (o, i) => lineDays(o, i) });
     document.addEventListener("click", onClick);
     document.addEventListener("input", onInput);
     document.addEventListener("change", onChange);
     window.addEventListener("hashchange", route);
     alertsCard(); P.refreshBell(); await load(); route();
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); P.refreshBell(); } });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); P.refreshBell(); window.PPUQuiet?.check(); } });
     timer = setInterval(() => { if (!document.hidden) load(); }, 45000);
   }
   // owner.html#o=<id>&pay=1 (alerts), #alerts, #stock, #products, #customers, #insights…

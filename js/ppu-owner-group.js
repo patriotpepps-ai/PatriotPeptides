@@ -27,6 +27,7 @@
   const addDays = (date, n) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   const waNum = ph => { let d = String(ph || "").replace(/\D/g, ""); if (d.length === 10) d = "1" + d; return d.length >= 11 ? d : ""; };
   const groupMsg = g => `Patriot Peptides group order for ${day(g.order_date)}${g.title ? ` (${g.title})` : ""}. Add your kits by ${when(g.cutoff_at)} Pacific. Nothing is charged until the order is placed.\n${LINK(g.id)}`;
+  const hush = async () => window.PPUQuiet ? PPUQuiet.check() : false; // Quiet changes: nothing goes out by itself
   const callMail = async (action, group_id, more = {}) => { const { data, error } = await db().functions.invoke("ppu-group-mail", { body: { action, group_id, ...more } }); if (error || data?.ok === false) throw new Error(data?.error || error?.message || "Email failed"); return data.sent || []; };
   const T = window.PPUTracks, tracksOf = g => T ? T.fromGroup(g) : (g?.tracking_number ? [{ c: g.tracking_carrier || "", n: g.tracking_number }] : []);
   const poTracks = po => T ? T.fromPO(po) : (po?.tracking || po?.tracking_number ? [{ c: po.carrier || po.tracking_carrier || "", n: po.tracking || po.tracking_number }] : []);
@@ -87,7 +88,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
         let id = g?.id;
         if (isNew) { const u = await P.getUser(); const { data, error } = await db().from("ppu_group_orders").insert({ ...row, created_by: u?.id || null }).select("id").single(); if (error) throw error; id = data.id; }
         else { if (new Date(cut) > new Date(g.cutoff_at)) row.reminded_at = null; const { error } = await db().from("ppu_group_orders").update(row).eq("id", id); if (error) throw error; }
-        if (isNew && f.announce.checked) { st.textContent = "Emailing partners…"; try { const s = await callMail("announce", id); P.toast(`Opened · emailed ${s.filter(x => x.ok).length} partner${s.length === 1 ? "" : "s"}`); } catch (er) { P.toast(`Opened, but the email didn't go: ${er.message}`); } }
+        if (isNew && f.announce.checked && !(await hush())) { st.textContent = "Emailing partners…"; try { const s = await callMail("announce", id); P.toast(`Opened · emailed ${s.filter(x => x.ok).length} partner${s.length === 1 ? "" : "s"}`); } catch (er) { P.toast(`Opened, but the email didn't go: ${er.message}`); } }
         else P.toast(isNew ? "Group order opened" : "Saved");
         P.closeSheet(); await loadList(); openBoard(id);
       } catch (err) { st.textContent = err.message; st.className = "status bad"; btn.disabled = false; }
@@ -255,11 +256,11 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     const { data, error } = await db().from("ppu_group_pos").insert({ group_id: g.id, po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, tracking: inherit.tracking, carrier: inherit.carrier, ordered_at: new Date().toLocaleDateString("en-CA", { timeZone: TZ }), created_by: u?.id || null }).select("*").single();
     if (error) throw new Error(missingMulti(error) ? "This group order can keep more than one PO after server/sql/99aa_group_multi_pos.sql is run in Supabase." : error.message); return data;
   }
-  function printSavedPO(po, pdf) {
+  function printSavedPO(po, pdf, who) {
     if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
     const skus = {}, rows = (po.lines || []).map((l, i) => { const id = `p${i}`, c = Number(l.kit_cost || 0); skus[id] = l.sku || "—";
       return { id, product_name: `${l.name} ${l.amount || ""}`.trim(), ordered_quantity: Number(l.kits) * packOf(l), kit_vial_count: packOf(l), kit_cost: c, shipping_cost: i ? 0 : Number(po.shipping || 0), total_cost: c * Number(l.kits) + (i ? 0 : Number(po.shipping || 0)), status: po.status === "arrived" ? "received" : po.status === "cancelled" ? "cancelled" : "ordered", ordered_at: `${po.ordered_at}T12:00:00Z`, vendor_name: po.vendor_name || "", tracking_number: i ? null : trackLabel(po.tracking, po.carrier) }; });
-    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf });
+    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf, who });
   }
   let poHost = null, pos = [];
   async function poPane(el) {
@@ -275,6 +276,8 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     const { data: po, error } = await db().from("ppu_group_pos").select("*").eq("id", id).single(); if (error) return P.toast(error.message);
     if (!vendors.length) vendors = (await db().from("vendors").select("id,company_name").order("company_name")).data || [];
     let lines = (po.lines || []).map(l => ({ ...l }));
+    const who = bizNo(po) ? await window.PPUBizPartnersOwner?.findNo(bizNo(po)).catch(() => null) : null; // loaded now so Print stays inside the tap
+    if (bizNo(po) && !who) P.toast("Couldn't load the partner's info for this PO. Open it again before you print.");
     const w = P.sheet(`<form class="pmform" data-poform novalidate><div class="ponw"><h2 class="serif">${esc(po.po_number)} ${poChip(po)}</h2>${window.PPUPoName ? PPUPoName.box(po.po_number) : ""}</div><p class="muted small">Purchase order · ordered ${esc(dDay(po.ordered_at))}${po.shipped_at ? ` · shipped ${esc(P.fmtDate(po.shipped_at))}` : ""}${po.arrived_at ? ` · arrived ${esc(P.fmtDate(po.arrived_at))}` : ""}</p>
 <label>Supplier<select name="vendor"><option value="">Not set</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === po.vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>
 <div class="gob" data-polines></div>
@@ -306,8 +309,8 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     w.addEventListener("click", async e => {
       const s2 = e.target.closest("[data-post]"); if (s2) { const to = s2.dataset.post; if (to === "cancelled" && !confirm(`Cancel ${po.po_number}?`)) return; s2.disabled = true;
         try { await save({ status: to, ...(to === "shipped" ? { shipped_at: new Date().toISOString() } : {}), ...(to === "arrived" ? { arrived_at: new Date().toISOString() } : {}), ...(to === "ordered" ? { arrived_at: null } : {}) }); P.toast(`${po.po_number}: ${PO_ST[to][0]}`); P.closeSheet(); refreshPO(); } catch (err) { st.textContent = err.message; st.className = "status bad"; s2.disabled = false; } return; }
-      if (e.target.closest("[data-popdf]")) return printSavedPO({ ...po, ...row() }, true);
-      if (e.target.closest("[data-poprint]")) return printSavedPO({ ...po, ...row() }); // prints what's on screen; Safari needs print() inside the tap
+      if (e.target.closest("[data-popdf]")) return printSavedPO({ ...po, ...row() }, true, who);
+      if (e.target.closest("[data-poprint]")) return printSavedPO({ ...po, ...row() }, false, who); // prints what's on screen; Safari needs print() inside the tap
       if (e.target.closest("[data-pobiz]")) return PPUBizPartnersOwner.openNo(bizNo(po));
       if (e.target.closest("[data-pogroup]")) { P.closeSheet(); if (host && document.body.contains(host)) { await loadList().catch(() => {}); openBoard(po.group_id); } else P.toast("Open Partner program → Group orders to see it."); }
     });
@@ -371,9 +374,9 @@ ${storeTaken.error ? `<p class="muted small">Store POs can be linked after serve
       const ride = nl ? `\n\n${nl} linked order${nl === 1 ? " rides" : "s ride"} along as ${nl === 1 ? "it is" : "they are"}: nothing new is charged for ${nl === 1 ? "it" : "them"}.` : "";
       const noQuote = byPartner().filter(r => r.n && r.m?.ship_mode === "drop_ship" && r.m.drop_ship_fee == null).map(r => r.p.name || r.p.email);
       const wait = noQuote.length ? `\n\nNo drop-ship quote yet for ${noQuote.join(", ")}. They won't be asked to pay until you enter it.` : "";
-      if (!confirm(`Place the group order now?\n\n${n ? `${n} new partner order${n === 1 ? "" : "s"} will be created, awaiting payment, and each partner gets an email with their total and how to pay.` : "No new partner orders are created."}${ride}${wait}\n\nPartners can't change their kits after this.`)) return;
+      if (!confirm(`Place the group order now?\n\n${n ? `${n} new partner order${n === 1 ? "" : "s"} will be created, awaiting payment, and ${window.PPUQuiet?.on ? "nobody is emailed, because Quiet changes is on" : "each partner gets an email with their total and how to pay"}.` : "No new partner orders are created."}${ride}${wait}\n\nPartners can't change their kits after this.`)) return;
       const { data, error } = await db().rpc("ppu_group_submit", { p_group: g.id }); if (error) throw error;
-      let sent = 0; try { sent = (await callMail("placed", g.id)).filter(x => x.ok).length; } catch (er) { P.toast(`Placed, but the payment emails didn't go: ${er.message}. Use "Resend payment emails".`); }
+      const quiet = await hush(); let sent = 0; if (quiet) P.toast("Placed. Nobody was emailed. Use \"Resend payment emails\" when you're ready."); else try { sent = (await callMail("placed", g.id)).filter(x => x.ok).length; } catch (er) { P.toast(`Placed, but the payment emails didn't go: ${er.message}. Use "Resend payment emails".`); }
       let po = null; try { po = await savePO(g); } catch (er) { P.toast(`Placed, but the group buy PO didn't save: ${er.message}. Use "Save the group buy PO".`); }
       if (sent) P.toast(`Placed: ${(data || []).length} order${(data || []).length === 1 ? "" : "s"} · ${sent} payment email${sent === 1 ? "" : "s"} sent${po ? ` · ${po.po_number} saved` : ""}`);
       await loadList(); openBoard(g.id);
@@ -420,7 +423,7 @@ ${storeTaken.error ? `<p class="muted small">Store POs can be linked after serve
       else po.tracking_number = packed.tracking;
     }
     Object.assign(board.g, patch);
-    if (list.length && f.mail.checked) { try { const r = await callMail("tracking", board.g.id), k = r.filter(x => x.ok).length; board.g.tracking_emailed_at = new Date().toISOString(); P.toast(`Tracking saved and emailed to ${k} partner${k === 1 ? "" : "s"}`); } catch (err) { P.toast(`Saved, but the emails didn't go: ${err.message}`); } }
+    if (list.length && f.mail.checked && !(await hush())) { try { const r = await callMail("tracking", board.g.id), k = r.filter(x => x.ok).length; board.g.tracking_emailed_at = new Date().toISOString(); P.toast(`Tracking saved and emailed to ${k} partner${k === 1 ? "" : "s"}`); } catch (err) { P.toast(`Saved, but the emails didn't go: ${err.message}`); } }
     else P.toast(list.length ? "Tracking saved. Partners see it on their partner page." : "Tracking removed");
     drawBoard();
   }

@@ -80,7 +80,7 @@
     const have = await posFor(o), { v, cost } = await supplier(), nos = have.map(x => x.po_number); let no = `${o.order_number}-PO`, n = 2; while (nos.includes(no)) no = `${o.order_number}-PO${n++}`;
     const lines = o.items.map(i => ({ sku: i.sku || "", name: i.name, amount: i.strength || "", pack: Number(i.kit_size || 10), kits: Number(i.qty), kit_cost: cost[`${String(i.sku || "").toUpperCase()}|${sz(i.strength)}`] ?? cost[String(i.sku || "").toUpperCase()] ?? null }));
     const u = await P.getUser().catch(() => null);
-    const { data, error } = await P.client().from("ppu_group_pos").insert({ po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, ordered_at: new Date().toLocaleDateString("en-CA"), created_by: u?.id || null }).select("id,po_number").single();
+    const { data, error } = await P.client().from("ppu_group_pos").insert({ po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, shipping: have.some(x => x.status !== "cancelled") ? 0 : Number(o.shipping_quote || 0) /* on the first PO only */, ordered_at: new Date().toLocaleDateString("en-CA"), created_by: u?.id || null }).select("id,po_number").single();
     if (error) throw new Error(/duplicate|unique/i.test(error.message) ? "That PO was just made. Open the order again to see it." : error.message);
     const miss = lines.filter(l => l.kit_cost == null).length; return { ...data, miss };
   }
@@ -127,7 +127,7 @@ ${inp("tracking_number", "Tracking number", o.tracking_number)}${area("message",
   }
   const remove = m => { const n = d.orders.filter(o => o.user_id === m.user_id).length; // no email goes out
     if (confirm(`Remove ${m.name} from Business Partners? They lose the page and come off any lab tests they joined there.${n ? ` Their ${n} order${n === 1 ? " stays" : "s stay"} in your Orders list.` : ""} They aren't emailed.`)) save(null, () => rpc("bp_admin_remove", { p_user: m.user_id }), `${m.name} is removed`); };
-  async function approve(m, f = null) { if (await save(f, () => rpc("bp_admin_member", { p: { ...m, status: "approved" } }))) P.toast(await mail("approved", m.user_id) ? `${m.name} is approved. We emailed them.` : `${m.name} is approved, but the email didn't send. Let them know.`); }
+  async function approve(m, f = null) { if (await save(f, () => rpc("bp_admin_member", { p: { ...m, status: "approved" } }))) P.toast(window.PPUQuiet && await PPUQuiet.check() ? `${m.name} is approved. No email was sent.` : await mail("approved", m.user_id) ? `${m.name} is approved. We emailed them.` : `${m.name} is approved, but the email didn't send. Let them know.`); }
   function editProduct(p) {
     const w = P.sheet(`<form class="osheet"><h2 class="serif">${p ? "Edit item" : "Add an item"}</h2>${inp("name", "Name", p?.name, "required")}<div class="lot2">${inp("strength", "Strength", p?.strength)}${inp("sku", "Item number", p?.sku)}</div><div class="lot2">${inp("price", "Price per kit ($)", p ? Number(p.price).toFixed(2) : "", 'type="number" inputmode="decimal" min="0" step="0.01" required')}${inp("kit_size", "Vials in a kit", p?.kit_size ?? 10, 'type="number" inputmode="numeric" min="1" step="1" required')}</div>
 <label class="toggle"><span>Show on the list</span><input type="checkbox" name="active"${!p || p.active ? " checked" : ""}></label><button class="btn primary wide">Save</button>${p ? `<button class="gtext danger" type="button" data-bdel>Delete item</button>` : ""}<p class="status" data-bst role="status"></p></form>`, { label: "Item" });
@@ -166,5 +166,6 @@ ${inp("tracking_number", "Tracking number", o.tracking_number)}${area("message",
   const list = async () => { await load(); return d.orders; };
   async function open(id, done) { await load(); const o = d.orders.find(x => x.id === id); if (!o) throw new Error("That order isn't there anymore."); after = done || null; editOrder(o); }
   async function openNo(no) { await load(); const o = d.orders.find(x => x.order_number === no); if (!o) return P.toast("That order isn't there anymore."); editOrder(o); }
-  window.PPUBizPartnersOwner = { openNo, pane, orders: list, open, stage };
+  const findNo = async no => { await load(); return d.orders.find(x => x.order_number === no) || null; }; // the partner's details for the PO printout
+  window.PPUBizPartnersOwner = { openNo, findNo, pane, orders: list, open, stage };
 })();

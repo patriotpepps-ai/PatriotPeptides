@@ -447,7 +447,7 @@ ${isNew ? `<p class="muted small">New products start with 0 in stock. Add stock 
     // Dec 19 2026: leave out the same crawler bursts the counter ignores (4+ one-page anonymous desktop visits within 90s, no referrer)
     const lone = rows.filter(r => !r.signed_in && !r.known_from_device && !r.came_from && !r.app && Number(r.pages) === 1);
     const bot = new Set(lone.filter(r => lone.filter(x => x.device === r.device && Math.abs(Number(x.seconds_ago) - Number(r.seconds_ago)) <= 90).length >= 4));
-    rows = rows.filter(r => !bot.has(r));
+    rows = rows.filter(r => !bot.has(r) && !r.signed_in); // signed-in members are named in the Members signed in card below (pst-owner-mkt.js)
     if (!rows.length) { list.innerHTML = ""; return; }
     const page = r => r.current_product ? (names[r.current_product] || r.current_product) : (String(r.current_path || "").replace(/^\//, "").replace(/\.html.*$/, "") || "home").replace(/^index$/, "home");
     const ago = s => s < 60 ? "just now" : `${Math.round(s / 60)} min ago`;

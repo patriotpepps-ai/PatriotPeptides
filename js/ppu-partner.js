@@ -30,12 +30,15 @@
   const totals = () => { const ls = lines(), sub = ls.reduce((s, l) => s + Number(l.x.price) * l.n, 0), n = ls.reduce((s, l) => s + l.n, 0), ship = !n ? 0 : dropOn() ? quote(grp) || 0 : shipNow(); return { sub: P.round(sub), ship, total: P.round(sub + ship), n, label: count(ls.map(l => l.x), n) }; };
   const pick = (name, title, opts, cur) => `<fieldset class="ship-choice" style="border:0;padding:0;margin:14px 0 0"><legend class="kick" style="margin:0 0 6px;padding:0">${title}</legend>${opts.map(([v, t, d]) => `<label style="display:flex;gap:10px;align-items:flex-start;margin:0 0 8px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer"><input type="radio" name="${name}" value="${v}"${cur === v ? " checked" : ""} style="width:20px;height:20px;flex:none;margin:1px 0 0"><span><b>${t}</b><br><small class="muted">${d}</small></span></label>`).join("")}</fieldset>`;
   const srcBox = () => pick("vsrc", "What is this order?", [["group", "Part of the group order", `Goes in with the group order. The ${money(SHIP)} supplier shipping split is added.`], ["stock", "From Jeff's stock", `Products Jeff has on hand. Not part of a group order, so no ${money(SHIP)} split.`]], src);
-  const dlvBox = name => pick(name, "How are you getting it from Jeff?", [["hand", "Jeff is hand delivering it", "No charge."], ["ship", "Jeff is shipping it to me", `${money(HOME)} flat rate from Jeff's location to you.`]], dlvOn());
+  const dlvBox = name => pick(name, "How are you getting it from Jeff?", [["hand", "Ask Jeff to hand deliver it", "Approval needed. Jeff has to OK this first."], ["ship", "Jeff is shipping it to me", `${money(HOME)} flat rate from Jeff's location to you.`]], dlvOn());
+  // Dec 24 2026 (Jeff): hand delivery isn't automatic. The order goes to him for approval, and there's no way to pay until he decides (99av)
+  const NEEDS_OK = /^Delivery: HAND DELIVERY.*APPROVAL NEEDED/m;
+  const okNote = () => dlvOn() !== "hand" || dropOn() ? "" : `<div role="alert" style="margin:4px 0 10px;padding:12px 14px;border:2px solid var(--red,#c8102e);border-radius:6px"><b>Approval needed</b><br><span class="small">Jeff has to approve hand delivery before you can pay. If he can't hand deliver it, shipping is added to your total. We'll email you either way.</span></div>`;
   const shipChoice = () => pick("gship", "Shipping", [["group", "Keep it with the group", `The ${money(SHIP)} supplier shipping split is added.`], ["drop_ship", "Drop ship from the supplier", "It ships straight to you. You pay what the supplier charges to ship it. Jeff adds the amount once they quote it."]], gship);
   const shipTo = () => [profile?.shipping_address, [profile?.shipping_city, state(), profile?.shipping_zip].filter(Boolean).join(" ")];
   const shipToLine = () => `<p class="addr small">${shipTo()[0] ? `Ships to: ${esc(shipTo().filter(Boolean).join(", "))} · <a href="account.html#profile">Change</a>` : `<span style="color:var(--bad)">Add your shipping address so the supplier can ship to you.</span> <a href="account.html#profile">Add it</a>`}</p>`;
   const shipRow = () => dropOn() ? `<div class="r"><span>Drop ship from the supplier</span><b>${quote(grp) == null ? "Quote pending" : money(quote(grp))}</b></div>`
-    : `${grp || src === "group" ? `<div class="r"><span>Supplier shipping split</span><b>${money(SHIP)}</b></div>` : ""}<div class="r"><span>${{ hand: "Hand delivery", ship: "Shipping from Jeff to you" }[dlvOn()] || "Delivery from Jeff"}</span><b>${{ hand: "Free", ship: money(HOME) }[dlvOn()] || "Pick below"}</b></div>`;
+    : `${grp || src === "group" ? `<div class="r"><span>Supplier shipping split</span><b>${money(SHIP)}</b></div>` : ""}<div class="r"><span>${{ hand: "Hand delivery", ship: "Shipping from Jeff to you" }[dlvOn()] || "Delivery from Jeff"}</span><b>${{ hand: "Needs approval", ship: money(HOME) }[dlvOn()] || "Pick below"}</b></div>`;
   const kits = n => `${n} kit${n === 1 ? "" : "s"}`;
   // v6 (Nov 19 2026): items can be sold each (pens, cartridges: ppu_partner_prices.pack = 1) instead of kits of 10
   const each = x => Number(x?.pack ?? 10) <= 1, unit = x => each(x) ? "each" : `kit of ${x?.pack || 10}`, per = x => each(x) ? "ea" : "kit";
@@ -91,12 +94,15 @@ ${t.open ? (t.joined ? `<button class="btn ghost sm" type="button" data-tleave="
     if (error) { P.toast(error.message || "Couldn't update that test."); if (btn) btn.disabled = false; return; }
     await loadTests().catch(() => {}); P.toast(on ? "You're in. Jeff will share the results when they're back." : "You're off this test."); draw();
   }
-  async function loadGroups() { const r = await P.client().rpc("ppu_group_mine"); groups = Array.isArray(r.data) ? r.data : []; }
+  async function loadGroups() { const r = await P.client().rpc("ppu_group_mine"); groups = Array.isArray(r.data) ? r.data : [];
+    const ids = groups.map(g => g.order_id).filter(Boolean); if (!ids.length) return;
+    const o = await P.client().from("orders").select("id,customer_notes").in("id", ids); (o.data || []).forEach(x => { if (NEEDS_OK.test(x.customer_notes || "")) groups.find(g => g.order_id === x.id).needs_ok = true; }); }
   function groupBanner() {
     if (!groups.length) return "";
     return `<div class="gbox">${groups.map(g => {
-      const n = gKits(g), sub = gSum(g), placed = g.status === "submitted" && g.order_id, due = Number(g.order_total) || sub + gShipFor(g), hold = placed && waitQuote(g);
-      const line = hold ? `Placed · your order <b>${esc(g.order_number || "")}</b>. Waiting on the supplier's shipping quote. You'll get your total and how to pay once Jeff adds it.`
+      const n = gKits(g), sub = gSum(g), placed = g.status === "submitted" && g.order_id, due = Number(g.order_total) || sub + gShipFor(g), hold = placed && (waitQuote(g) || g.needs_ok);
+      const line = hold && g.needs_ok ? `Placed · your order <b>${esc(g.order_number || "")}</b>. Approval needed: Jeff has to approve hand delivery. We'll email you how to pay once he does.`
+        : hold ? `Placed · your order <b>${esc(g.order_number || "")}</b>. Waiting on the supplier's shipping quote. You'll get your total and how to pay once Jeff adds it.`
         : placed ? `Placed · your order <b>${esc(g.order_number || "")}</b> · ${money(due)}. Check your email for how to pay.`
         : g.open ? (n ? `You're in: ${gCount(g)} · ${money(sub)}. Change until ${esc(when(g.cutoff_at))}.` : `Add your kits by ${esc(when(g.cutoff_at))}. Nothing is charged until Jeff places it.`)
         : (n ? `Changes closed. Your ${gCount(g)} (${money(sub)}) go in when Jeff places it.` : `Changes closed ${esc(when(g.cutoff_at))}.`);
@@ -123,7 +129,7 @@ ${t.open ? (t.joined ? `<button class="btn ghost sm" type="button" data-tleave="
     const g = grp, info = `<div class="ginfo"><div class="r"><span>Order date</span><b>${esc(day(g.order_date))}</b></div><div class="r"><span>${g.open ? "Add or change kits until" : "Changes closed"}</span><b>${esc(when(g.cutoff_at))}</b></div>${g.note ? `<p class="small">${esc(g.note)}</p>` : ""}</div>`;
     const head = `<button class="btn ghost sm" type="button" data-gback>← My price sheet</button><div class="phead" style="margin-top:12px"><span class="ptier t${me.tier}">${me.tier}</span><div><span class="kick">Group order · Tier ${me.tier}</span><h1 class="serif">${esc(g.title || day(g.order_date))}</h1></div></div>${info}`;
     if (!g.open) { el().innerHTML = `${head}<p class="muted">${gKits(g) ? "Your kits on this order:" : "You didn't add anything to this one."}</p><div class="vrl">${(g.lines || []).map(l => `<div class="r"><span>${esc(l.name)} ${esc(l.amount || "")} <small class="muted">× ${cnt(l, l.qty)}</small></span><b>${money(Number(l.price) * l.qty)}</b></div>`).join("")}</div>`; return; }
-    el().innerHTML = `${head}<p class="muted small">Add the kits you want from your price sheet. <b>Nothing is charged now.</b> When Jeff places the order you'll get an email with your total and how to pay. The ${money(SHIP)} supplier shipping split is added to your part. When you review, pick hand delivery from Jeff (no charge) or shipping from Jeff (${money(HOME)}). Or have the supplier drop ship to you and pay their shipping quote.</p>
+    el().innerHTML = `${head}<p class="muted small">Add the kits you want from your price sheet. <b>Nothing is charged now.</b> When Jeff places the order you'll get an email with your total and how to pay. The ${money(SHIP)} supplier shipping split is added to your part. When you review, pick shipping from Jeff (${money(HOME)}), or ask for hand delivery (Jeff has to approve it). Or have the supplier drop ship to you and pay their shipping quote.</p>
 <input class="psearch" type="search" data-vsearch placeholder="Search ${sheet.length} products" aria-label="Search your price sheet">
 <div class="vlist" data-vlist>${sheet.map(rowHtml).join("")}</div><div data-vbar>${barHtml()}</div>`;
   }
@@ -138,10 +144,10 @@ ${out ? `<p>Your kits will be removed from this group order. You can add some ag
 ${out ? "" : `<p class="muted small" style="text-align:center">We'll email you a copy. Nothing is charged until Jeff places the order.</p>`}</div>`, { label: "Group order" });
     const paint = box => { if (out) return; const t = totals();
       $("[data-gsum]", w).innerHTML = `<div class="r"><span>Kits</span><b>${money(t.sub)}</b></div>${shipRow()}<div class="r tot"><span>${dropOn() ? (quote(g) == null ? "Your total before shipping" : "Your total") : dlvOn() ? "Your total" : "Your total so far"}</span><b>${money(t.total)}</b></div><div class="r"><span>Due now</span><b>$0.00</b></div>`;
-      if (box) $("[data-gdlv]", w).innerHTML = dropOn() ? shipToLine() : dlvBox("gdlv");
+      if (box) $("[data-gdlv]", w).innerHTML = dropOn() ? shipToLine() : dlvBox("gdlv") + okNote();
       $("[data-gsave]", w).disabled = !(gpay && (dropOn() || dlvOn())); };
     paint(true);
-    w.addEventListener("change", e => { if (e.target.name === "gpm") gpay = e.target.value; if (e.target.name === "gship") gship = e.target.value; if (e.target.name === "gdlv") ghand = e.target.value === "hand"; paint(e.target.name === "gship"); });
+    w.addEventListener("change", e => { if (e.target.name === "gpm") gpay = e.target.value; if (e.target.name === "gship") gship = e.target.value; if (e.target.name === "gdlv") ghand = e.target.value === "hand"; paint(e.target.name === "gship" || e.target.name === "gdlv"); });
     w.addEventListener("input", e => { if (e.target.matches("[data-gnotes]")) gnotes = e.target.value; });
     w.addEventListener("click", e => { if (e.target.closest("[data-gsave]") && !busy) saveGroup(w); });
   }
@@ -159,7 +165,7 @@ ${out ? "" : `<p class="muted small" style="text-align:center">We'll email you a
     busy = false;
   }
   async function payGroup(id) {
-    const g = groups.find(x => x.id === id); if (!g?.order_id || waitQuote(g)) return;
+    const g = groups.find(x => x.id === id); if (!g?.order_id || waitQuote(g) || g.needs_ok) return;
     const amt = Number(g.order_total) || gSum(g) + gShipFor(g);
     const card = await P.payCard(g.payment_method || pay, amt, g.order_number, g.order_id).catch(() => "");
     P.sheet(`<div class="vrev"><h2 class="serif">Pay for ${esc(g.order_number || "your order")}</h2><p class="muted small">${esc(gName(g))} · ${money(amt)} for ${gCount(g)}${amt > gSum(g) ? `, including ${money(amt - gSum(g))} shipping` : ""}.</p>${card || `<p>Check your email for payment instructions, or <a href="account.html#orders">open your orders</a>.</p>`}</div>`, { label: "Pay" });
@@ -189,7 +195,7 @@ ${stats ? `<div class="pstats"><div><small>Earned</small><b>${money(stats.earned
     return t.n ? `<div class="vbar"><span><b>${t.label}</b><small>${money(t.sub)} before shipping</small></span><button class="btn primary" type="button" data-vreview>Review order</button></div>` : ""; }
   function draw() {
     el().innerHTML = `<div class="phead"><span class="ptier t${me.tier}">${me.tier}</span><div><span class="kick">Tier ${me.tier} · ${esc(me.tier_name)}${me.company ? ` · ${esc(me.company)}` : ""}</span><h1 class="serif">Your price sheet</h1></div></div>
-${groupBanner()}${testsBanner()}${progress()}<p class="muted small">Prices are per 10-vial kit (pens and other items marked "each" are per piece) and for your account only. When you review, pick if it's part of the group order (${money(SHIP)} supplier shipping split) or from Jeff's stock, and if Jeff hand delivers it (no charge) or ships it to you (${money(HOME)}).</p>
+${groupBanner()}${testsBanner()}${progress()}<p class="muted small">Prices are per 10-vial kit (pens and other items marked "each" are per piece) and for your account only. When you review, pick if it's part of the group order (${money(SHIP)} supplier shipping split) or from Jeff's stock, and if Jeff ships it to you (${money(HOME)}) or you'd like him to hand deliver it (he has to approve it).</p>
 <input class="psearch" type="search" data-vsearch placeholder="Search ${sheet.length} products" aria-label="Search your price sheet" value="${esc(q)}">
 <div class="vlist" data-vlist>${sheet.map(rowHtml).join("") || `<p class="muted">Your price sheet is being set up. Check back soon.</p>`}</div>
 <div data-vbar>${barHtml()}</div><div data-vrecent></div>`;
@@ -213,7 +219,7 @@ ${groupBanner()}${testsBanner()}${progress()}<p class="muted small">Prices are p
     const st = state(), addr = [profile?.shipping_address, [profile?.shipping_city, st, profile?.shipping_zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
     const w = P.sheet(`<div class="vrev"><h2 class="serif">Review your order</h2>
 <div class="vrl">${lines().map(l => `<div class="r"><span>${esc(l.x.name)} ${esc(l.x.amount || "")} <small class="muted">× ${cnt(l.x, l.n)}</small></span><b>${money(Number(l.x.price) * l.n)}</b></div>`).join("")}</div>
-${srcBox()}${dlvBox("vdlv")}
+${srcBox()}${dlvBox("vdlv")}<div data-vok></div>
 <p class="addr small" data-vaddr>${addr ? `Ships to: ${esc(addr)} · <a href="account.html#profile">Change</a>` : `<span style="color:var(--bad)">Add your shipping address first.</span> <a href="account.html#profile">Add it</a>`}</p>
 <h3 class="kick" style="margin:14px 0 6px">Pay with</h3><div class="pm">${methods.map(m => `<label><input type="radio" name="vpm" value="${esc(m.label)}"${m.label === pay ? " checked" : ""}><span>${esc(P.payLabel ? P.payLabel(m) : m.label)}</span></label>`).join("") || `<p class="muted small">Payment options are loading. Close and try again.</p>`}</div>
 <label class="form" style="display:block;margin-top:10px"><span class="sr">Order notes</span><textarea data-vnotes placeholder="Notes for Jeff (optional)" style="width:100%;min-height:56px">${esc(notes)}</textarea></label>
@@ -221,10 +227,10 @@ ${srcBox()}${dlvBox("vdlv")}
 <button class="btn primary wide" type="button" data-vplace style="margin-top:12px">Place order</button><p class="status" data-vst role="status"></p>
 <p class="muted small" style="text-align:center">Nothing ships until payment is confirmed. Final pricing is checked on our end.</p></div>`, { label: "Review order" });
     const paint = () => { const t = totals(), ready = src && dlv, b = $("[data-vplace]", w);
-      $("[data-vsum]", w).innerHTML = `<div class="r"><span>Kits</span><b>${money(t.sub)}</b></div>${src ? shipRow().replace("Pick below", "Pick above") : `<div class="r"><span>Shipping</span><b>Pick above</b></div>`}<div class="r tot"><span>${ready ? "Due now" : "Total so far"}</span><b>${money(t.total)}</b></div>`;
-      $("[data-vaddr]", w).hidden = dlv === "hand";
+      $("[data-vsum]", w).innerHTML = `<div class="r"><span>Kits</span><b>${money(t.sub)}</b></div>${src ? shipRow().replace("Pick below", "Pick above") : `<div class="r"><span>Shipping</span><b>Pick above</b></div>`}<div class="r tot"><span>${!ready ? "Total so far" : dlv === "hand" ? "Total if approved" : "Due now"}</span><b>${money(t.total)}</b></div>`;
+      $("[data-vaddr]", w).hidden = dlv === "hand"; $("[data-vok]", w).innerHTML = okNote();
       b.disabled = !(ready && pay && (addr || dlv === "hand"));
-      b.textContent = !src ? "Pick group order or Jeff's stock" : !dlv ? "Pick hand delivery or shipping" : `Place order · ${money(t.total)}`; };
+      b.textContent = !src ? "Pick group order or Jeff's stock" : !dlv ? "Pick hand delivery or shipping" : dlv === "hand" ? "Send to Jeff for approval" : `Place order · ${money(t.total)}`; };
     paint();
     w.addEventListener("change", e => { if (e.target.name === "vpm") pay = e.target.value; if (e.target.name === "vsrc") src = e.target.value; if (e.target.name === "vdlv") dlv = e.target.value; paint(); });
     w.addEventListener("input", e => { if (e.target.matches("[data-vnotes]")) notes = e.target.value; });
@@ -240,9 +246,9 @@ ${srcBox()}${dlvBox("vdlv")}
       // order email (same branded email as the shop; never blocks the order)
       try { await P.postEmail(P.emailPayload({ id: data.id, order_number: data.order_number, created_at: data.created_at }, { customerName: data.name || me.name || "", customerEmail: data.email, items: ls.map(l => ({ product_key: null, product_name: l.x.name, product_strength: [l.x.amount, unit(l.x)].filter(Boolean).join(" · "), quantity: l.n, unit_price: Number(l.x.price), line_total: P.round(Number(l.x.price) * l.n) })), subtotal: data.subtotal, discount: 0, shipping: Number(data.shipping) || 0, total: data.total, paymentMethod: pay, deliveryMethod: data.hand_deliver ? "Hand delivery by Jeff" : "Shipping" })); } catch {}
       bag = {}; saveBag(); notes = ""; const stock = src === "stock"; src = dlv = ""; P.closeSheet(); loadStats().catch(() => {});
-      const card = await P.payCard(pay, data.total, orderNo, data.id).catch(() => "");
-      el().innerHTML = `<div class="vdone"><span class="kick">Order placed</span><h1 class="serif">Thanks${me.name ? `, ${esc(String(me.name).split(/\s+/)[0])}` : ""}</h1><p class="muted">Order <b>${esc(orderNo)}</b> · ${money(data.total)} for ${count(ls.map(l => l.x), ls.reduce((s, l) => s + l.n, 0))}. We emailed you a copy. Send payment below and ${stock ? "Jeff will get it ready from his stock" : "we'll add it to the group order"}.</p>${card}
-<div class="pinvb" style="margin-top:14px"><button class="btn ghost" type="button" data-gback>Back to my price sheet</button><a class="btn ghost" href="account.html#orders">My orders</a></div></div>`;
+      const wait = data.hand_deliver === true, card = wait ? "" : await P.payCard(pay, data.total, orderNo, data.id).catch(() => "");
+      el().innerHTML = `<div class="vdone"><span class="kick">${wait ? "Approval needed" : "Order placed"}</span><h1 class="serif">Thanks${me.name ? `, ${esc(String(me.name).split(/\s+/)[0])}` : ""}</h1><p class="muted">Order <b>${esc(orderNo)}</b> · ${money(data.total)} for ${count(ls.map(l => l.x), ls.reduce((s, l) => s + l.n, 0))}. ${wait ? "<b>Please don't pay yet.</b> Jeff has to approve hand delivery first. We'll email you how to pay once he does. If he can't hand deliver it, shipping will be added to your total." : `We emailed you a copy. Send payment below and ${stock ? "Jeff will get it ready from his stock" : "we'll add it to the group order"}.`}</p>${card}
+<div class="pinvb" style="margin-top:14px"><button class="btn ghost" type="button" data-gback>Back to my price sheet</button><a class="btn ghost" href="account.html#orders">My orders</a></div></div>`; window.scrollTo(0, 0);
     } catch (err) { st.textContent = err.message || "Couldn't place the order. Try again."; st.className = "status bad"; btn.disabled = false; }
     busy = false;
   }
@@ -251,7 +257,7 @@ ${srcBox()}${dlvBox("vdlv")}
     const box = $("[data-vrecent]"); if (!box) return;
     const { data } = await P.client().from("orders").select("id,order_number,total,payment_status,order_status,status,created_at,customer_notes").eq("customer_id", user.id).eq("storefront", "partner_portal").order("created_at", { ascending: false }).limit(5);
     if (!data?.length) return;
-    const s = o => { const os = String(o.order_status || o.status || "").toLowerCase(), ps = String(o.payment_status || "").toLowerCase(); return ["cancelled", "canceled", "rejected"].includes(os) ? "Cancelled" : ["shipped", "delivered", "complete", "completed"].includes(os) ? "Shipped" : ps === "paid" ? (/^Order type: FROM JEFF/m.test(o.customer_notes || "") ? "Paid · from Jeff's stock" : "Paid · in the group order") : "Waiting on payment"; };
+    const s = o => { const os = String(o.order_status || o.status || "").toLowerCase(), ps = String(o.payment_status || "").toLowerCase(); return ["cancelled", "canceled", "rejected"].includes(os) ? "Cancelled" : ["shipped", "delivered", "complete", "completed"].includes(os) ? "Shipped" : ps === "paid" ? (/^Order type: FROM JEFF/m.test(o.customer_notes || "") ? "Paid · from Jeff's stock" : "Paid · in the group order") : NEEDS_OK.test(o.customer_notes || "") ? "Hand delivery: approval needed" : "Waiting on payment"; };
     box.innerHTML = `<h2 class="serif osec" style="margin-top:24px">Recent partner orders</h2><div class="vord">${data.map(o => `<a href="account.html#orders" class="r"><span><b>${esc(o.order_number || "Order")}</b><small>${P.fmtDate(o.created_at)} · ${s(o)}</small></span><b>${money(o.total)}</b></a>`).join("")}</div>`;
   }
 

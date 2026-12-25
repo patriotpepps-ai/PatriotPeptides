@@ -303,12 +303,15 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
       }
     });
   }
+  // Dec 25 2026 (Jeff): they rated an earlier order, so this one gets a surprise gift. Stays up until he taps Gift added.
+  const giftBox = g => g.packed_at ? `<p class="small" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px"><span>${P.icon("check", 14)} Free gift added</span><button type="button" class="btn ghost sm" data-gift="0">Undo</button></p>`
+    : `<div class="notice" style="margin:0 0 12px;border-color:#C8102E"><b>Free gift owed</b><br>They rated an earlier order. Put a surprise gift in this one.<button type="button" class="btn ghost wide" data-gift="1" style="margin-top:10px">Gift added</button></div>`;
   async function openOrder(id, opt = {}) {
     let o = ctx.orders.find(x => String(x.id) === String(id));
     if (!o) { const r = await P.client().from("orders").select("*").eq("id", id).maybeSingle(); o = r.data; if (!o) { P.toast("Order not found."); return; } ctx.orders.push(o); }
     if (!ctx.items[o.id]) { const r = await P.client().from("order_items").select("*").eq("order_id", o.id); ctx.items[o.id] = r.data || []; }
     const its = ctx.items[o.id] || [], st = stage(o), pk = isPickup(o), ph = phoneOf(o);
-    const [hist, match] = await Promise.all([shipHistory(o).catch(() => []), P.client().from("ppu_payment_matches").select("*").eq("order_id", o.id).is("confirmed_at", null).in("status", ["matched", "amount_mismatch", "guessed"]).order("id", { ascending: false }).limit(1).then(r => r.data?.[0], () => null)]);
+    const [gift, hist, match] = await Promise.all([P.client().from("ppu_review_gifts").select("order_id,packed_at").eq("given_order_id", o.id).eq("status", "given").limit(1).then(r => r.data?.[0], () => null), shipHistory(o).catch(() => []), P.client().from("ppu_payment_matches").select("*").eq("order_id", o.id).is("confirmed_at", null).in("status", ["matched", "amount_mismatch", "guessed"]).order("id", { ascending: false }).limit(1).then(r => r.data?.[0], () => null)]);
     // every email the app sent (or failed to send) for this order, newest first, so the owner can confirm it went out
     const mails = await P.client().from("order_audit_log").select("action_type,old_value,new_value,created_at").eq("order_id", o.id).in("action_type", ["email_sent", "email_failed"]).order("created_at", { ascending: false }).limit(30).then(r => r.data || [], () => []);
     const shipped = shippedMap(hist), left = its.reduce((n, i) => n + Math.max(0, Number(i.quantity || 1) - (shipped.get(String(i.id)) || 0)), 0);
@@ -339,7 +342,7 @@ ${o.payment_deadline_at && st.k === "unpaid" ? (() => { const at = new Date(o.pa
 ${o.tracking_number ? `<p class="small">${P.icon("truck", 14)} ${esc(o.tracking_carrier || "")} ${esc(o.tracking_number)}</p>` : ""}<div data-lbmount></div>${!pk && (o.shipping_address || o.shipping_address_line1) ? `<p class="small muted">${P.icon("pin", 14)} ${esc([o.shipping_address || o.shipping_address_line1, o.shipping_city, o.shipping_state, o.shipping_zip].filter(Boolean).join(", "))}</p>` : ""}
 <p class="small muted">${esc(custEmail(o))}${ph ? ` · ${esc(o.customer_phone || o.shipping_phone)}` : ""}</p>
 ${shipTo(o)}<div class="ocontact">${ph ? `<button class="btn ghost sm" type="button" data-texts="${o.id}">${P.icon("chat", 15)} Text</button><a class="btn ghost sm" href="tel:${ph}">Call</a>` : ""}${custEmail(o) ? `<a class="btn ghost sm" href="mailto:${esc(custEmail(o))}?subject=${encodeURIComponent("Your Patriot Peptides USA order " + (o.order_number || ""))}">Email</a>` : ""}<button class="btn ghost sm" type="button" data-copy="${esc(o.order_number || o.id)}">Copy #</button>${window.PPUOrderPrint ? `<button class="btn ghost sm" type="button" data-oprint>${P.icon("doc", 15)} Print</button><button class="btn ghost sm" type="button" data-opdf>PDF</button>` : ""}</div>
-${window.PPUQuiet ? PPUQuiet.slot("always") : ""}<div class="obar">${next}</div>
+${gift && st.k !== "dead" ? `<div data-ogift>${giftBox(gift)}</div>` : ""}${window.PPUQuiet ? PPUQuiet.slot("always") : ""}<div class="obar">${next}</div>
 ${/^(shipped|partially_shipped|delivered|complete|completed)$/.test(nm(o.order_status || o.status || "")) && custEmail(o) && !/^hand delivered$/i.test(String(o.tracking_number || "")) ? `<div class="resendrow">${P.icon("truck", 16)}<span>${o.shipping_email_sent_at ? `Shipped email sent ${esc(P.fmtDate(o.shipping_email_sent_at))}` : "Shipped email not sent yet"}</span><button class="btn ${o.shipping_email_sent_at ? "ghost" : "primary"} sm" type="button" data-oa="resendship">${o.shipping_email_sent_at ? "Resend" : "Send shipped email"}</button></div>` : ""}
 <details class="omore omail"${mails.some(x => x.action_type === "email_failed") ? " open" : ""}><summary>Emails to the customer${mails.length ? ` (${mails.filter(x => x.action_type === "email_sent").length} sent${mails.some(x => x.action_type === "email_failed") ? `, ${mails.filter(x => x.action_type === "email_failed").length} failed` : ""})` : ""}</summary>
 ${mails.length ? mails.map(x => { const ok = x.action_type === "email_sent", to = String(x.new_value || "").split("|")[1]?.trim() || "", why = String(x.new_value || "").split("|").slice(2).join("|").trim();
@@ -352,6 +355,9 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
 <a class="btn ghost wide" href="admin.html">Open in full admin</a></details>
 </div>`, { label: `Order ${o.order_number || ""}` });
     w.classList.add("full");
+    w.querySelector("[data-ogift]")?.addEventListener("click", async e => { const b = e.target.closest("[data-gift]"); if (!b) return; b.disabled = true; const yes = b.dataset.gift === "1";
+      const { error } = await P.client().rpc("ppu_review_gift_packed", { p_order: o.id, p_done: yes }); if (error) { b.disabled = false; return P.toast("Couldn't save that. Try again."); }
+      gift.packed_at = yes ? nowIso() : null; w.querySelector("[data-ogift]").innerHTML = giftBox(gift); P.toast(yes ? "Gift added" : "Gift marked as not added"); });
     w.addEventListener("click", e => { const b = e.target.closest("[data-oa]"); if (b) act(o, b.dataset.oa, { match, hist, left });
       if (e.target.closest("[data-oprint]")) PPUOrderPrint.print(o, ctx.items[o.id] || []); // Dec 17 2026: print this order (ppu-order-print.js)
       if (e.target.closest("[data-opdf]")) PPUOrderPrint.pdf(o, ctx.items[o.id] || []); });

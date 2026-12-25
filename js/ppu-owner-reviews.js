@@ -22,7 +22,7 @@
   // Dec 25 2026 (Jeff): who is owed a free gift for rating. "On" a paid order until Gift added is tapped there; otherwise saved for their next order.
   async function loadGifts() {
     if (DEMO) return [];
-    const { data, error } = await P.client().from("ppu_review_gifts").select("order_id,status,given_order_id,packed_at,created_at").is("packed_at", null).order("created_at"); if (error) throw error;
+    const { data, error } = await P.client().from("ppu_review_gifts").select("order_id,status,given_order_id,packed_at,created_at").is("packed_at", null).neq("status", "excluded").order("created_at"); if (error) throw error;
     const ids = [...new Set((data || []).flatMap(g => [g.order_id, g.given_order_id]).filter(Boolean))]; if (!ids.length) return [];
     const { data: os, error: e2 } = await P.client().from("orders").select("id,order_number,shipping_name,status").in("id", ids); if (e2) throw e2;
     const by = Object.fromEntries((os || []).map(o => [o.id, o]));

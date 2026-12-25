@@ -204,7 +204,8 @@ ${r.backorder?.length ? `<p class="holdnote">${P.icon("box", 15)} ${r.backorder.
 <div data-alertcta></div>
 <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap"><a class="btn ghost" href="account.html">Track this order</a><a class="btn ghost" href="catalog.html">Keep browsing</a></div>
 <div data-placedref></div>
-${P.followBlock("Follow for restocks, lab reports and giveaways. Rate this order when it lands and we'll pack a surprise gift in your next one.")}</div>`;
+${P.followBlock("Follow for restocks, lab reports and giveaways.")}<p class="muted small" data-ratenote style="text-align:center"></p></div>`;
+    P.client().rpc("ppu_gift_ok").then(g => { const n = $("[data-ratenote]"); if (n && g.data === true) n.textContent = "Rate this order when it lands and we'll pack a surprise gift in your next one."; }, () => {}); // regular customers only
     fillPlacedReferral();
     if (r.due > 0) P.payCard(r.method, r.due, r.no, r.id).then(h => { const el = $("[data-paycard]"); if (!el) return; el.innerHTML = h;
       const b = el.querySelector("[data-sent]"); if (b && P.store.get("pst_paid_sent", {})[r.id]) { b.disabled = true; b.textContent = "✓ Payment sent"; el.querySelector(".btn.venmo")?.remove(); /* never invite a second payment */ const m = $(".placed > p.muted"); if (again && m) m.textContent = "Your order is saved and you told us you paid. We'll confirm it soon."; } }).catch(() => {});

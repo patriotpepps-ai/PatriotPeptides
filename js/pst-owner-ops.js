@@ -553,8 +553,9 @@ ${shipTo({ shipping_name: c.name, shipping_address_line1: c.shipping_address_lin
 <div class="tiles"><div class="tile"><small>Orders</small><b>${os.filter(o => !dead(o)).length}</b><span class="muted small">${money(os.filter(o => !dead(o)).reduce((n, o) => n + Number(o.total || 0), 0))}</span></div>${credit !== null ? `<div class="tile"><small>Store credit</small><b>${money(credit)}</b><button class="btn ghost sm" type="button" data-credit="${esc(key)}">Adjust</button></div>` : ""}</div>
 ${c.source === "online" ? `<label class="toggle" style="margin-top:12px"><input type="checkbox" data-otherpay ${c.other_payment_enabled ? "checked" : ""}><span>Other payment method<small>Checkout picks "Other method" for ${esc(c.first_name || "them")}, and their emails say a Patriot team member will contact them for payment. No 24-hour hold.</small></span></label>` : ""}
 <div class="obar"><button class="btn primary wide" type="button" data-neworder="${esc(key)}">${P.icon("plus", 16)} New order for ${esc(c.first_name || c.name)}</button></div>
-<h3 class="kick" style="margin-top:18px">Orders</h3>${os.length ? os.map(o => `<button type="button" class="crow" data-ord="${o.id}"><span class="cav">${P.icon("box", 16)}</span><span><b>${esc(o.order_number || "")} · ${money(o.total)}</b><small>${P.fmtDate(o.created_at)} · ${esc(stage(o).t)}</small></span></button>`).join("") : `<p class="muted small">No orders yet.</p>`}</div>`, { label: c.name });
+<h3 class="kick" style="margin-top:18px">Orders</h3>${os.length ? os.map(o => `<button type="button" class="crow" data-ord="${o.id}"><span class="cav">${P.icon("box", 16)}</span><span><b>${esc(o.order_number || "")} · ${money(o.total)}</b><small>${P.fmtDate(o.created_at)} · ${esc(stage(o).t)}</small></span></button>`).join("") : `<p class="muted small">No orders yet.</p>`}<p style="margin:22px 0 0;text-align:center"><button class="gtext danger" type="button" data-cdel>Delete customer</button></p></div>`, { label: c.name });
     w.classList.add("full");
+    w.querySelector("[data-cdel]").addEventListener("click", () => deleteCustomer(c, os, credit));
     w.querySelector("[data-otherpay]")?.addEventListener("change", async e => {
       const on = e.target.checked; e.target.disabled = true;
       const { error } = await P.client().from("customer_profiles").update({ other_payment_enabled: on }).eq("user_id", c.id);
@@ -562,6 +563,19 @@ ${c.source === "online" ? `<label class="toggle" style="margin-top:12px"><input 
       if (error) { e.target.checked = !on; P.toast("Couldn't save: " + error.message); return; }
       c.other_payment_enabled = on; P.toast(on ? "Other method is on for " + (c.first_name || c.name) : "Other method is off");
     });
+  }
+  // Dec 25 2026 (Jeff): delete a customer. The database keeps their orders and refuses owners, partners and Business Partners (server/sql/99ba_delete_customer.sql)
+  async function deleteCustomer(c, os, credit) {
+    const live = os.filter(o => !dead(o) && !["delivered", "completed"].includes(nm(o.order_status || o.status))).length;
+    const lines = [c.source === "online" ? "Their login, saved addresses and profile are deleted. This can't be undone." : "They come off your customer list. This can't be undone.",
+      os.length ? `Their ${os.length} order${os.length === 1 ? " stays" : "s stay"} in your Orders list and sales numbers.` : "", live ? `<b>${live} order${live === 1 ? " isn't" : "s aren't"} finished yet.</b>` : "", credit > 0 ? `<b>They lose ${money(credit)} in store credit.</b>` : "", "They aren't emailed."];
+    if (!(await confirmSheet(`Delete ${c.name}?`, lines.filter(Boolean).join("<br><br>"), "Delete customer", true))) return openCustomer(c.source + ":" + c.id);
+    const { data, error } = await P.client().rpc("ppu_delete_customer", { p_source: c.source, p_id: c.id });
+    if (error) { P.toast(error.message || "Couldn't delete them."); return; }
+    if (data?.orders_kept) ctx.orders.forEach(o => { if (o.customer_id === c.id || o.user_id === c.id) o.customer_id = o.user_id = null; });
+    P.toast(`${c.name} is deleted`);
+    await loadCustomers().catch(() => { custs = custs.filter(x => x !== c); });
+    const el = $("[data-clist]"); if (el) { el.innerHTML = custs.map(crow).join(""); filterCustomers($("[data-csearch]")?.value || ""); }
   }
   function creditFlow(key) {
     const c = custs.find(x => x.source + ":" + x.id === key); if (!c) return;

@@ -5,9 +5,17 @@ type Rec = Record<string, any>;
 const money = (n: unknown) => Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const td = "padding:9px 0;border-bottom:1px solid #e8e3da;font-size:15px;color:#24303b";
 export function trackUrl(carrier: unknown, num: unknown) {
-  const c = String(carrier || "").toLowerCase(), n = encodeURIComponent(String(num || ""));
+  const raw = String(num || "").replace(/\s+/g, ""), n = encodeURIComponent(raw); let c = String(carrier || "").toLowerCase();
+  if (!c || c === "other") c = /^1Z/i.test(raw) ? "ups" : /^(\d{12}|\d{15})$/.test(raw) ? "fedex" : /^(9[2-5]\d{18,24}|\d{20,22}|[A-Z]{2}\d{9}US)$/i.test(raw) ? "usps" : /^\d{10}$/.test(raw) ? "dhl" : "";
   return c.includes("usps") ? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}` : c.includes("ups") ? `https://www.ups.com/track?tracknum=${n}`
-    : c.includes("fedex") ? `https://www.fedex.com/fedextrack/?trknbr=${n}` : `https://t.17track.net/en#nums=${n}`;
+    : c.includes("fedex") ? `https://www.fedex.com/fedextrack/?trknbr=${n}` : c.includes("dhl") ? `https://www.dhl.com/us-en/home/tracking/tracking-express.html?submit=1&tracking-id=${n}`
+    : `https://t.17track.net/en#nums=${n}`;
+}
+
+// One number is stored plain with its carrier beside it; two or more are CARRIER:NUMBER lines (js/ppu-tracks.js).
+function tracks(o: Rec): { c: string; n: string }[] {
+  const lines = String(o.tracking_number || "").split("\n").map(s => s.trim()).filter(Boolean);
+  return lines.map(l => { const m = l.match(/^(USPS|UPS|FedEx|DHL|Other):(.+)$/i), c = m ? m[1] : lines.length === 1 ? String(o.tracking_carrier || "") : ""; return { c: c === "Other" ? "" : c, n: m ? m[2] : l }; });
 }
 
 function orderHtml(o: Rec) {
@@ -17,12 +25,12 @@ function orderHtml(o: Rec) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;border-top:2px solid #12266E">${o.items.map((i: Rec) =>
     `<tr><td style="${td}"><b>${esc(i.name)}</b> ${esc(i.strength || "")}<br><span style="font-size:13px;color:#6b7385">${i.qty} × ${money(i.unit_price)} · kit of ${Number(i.kit_size)}</span></td><td align="right" valign="top" style="${td};font-weight:600">${money(i.qty * i.unit_price)}</td></tr>`).join("")}
 ${row("Items", money(o.subtotal))}${row("Shipping", quoted ? money(o.shipping_quote) : "Quote coming")}${row(quoted ? "Total" : "Total before shipping", money(o.total), true)}${o.paid > 0 ? row("Paid", money(o.paid)) + row("Balance due", money(o.due)) : ""}</table>
-${o.tracking_number ? `<div style="margin:20px 0 0;padding:16px;border-radius:10px;background:#f4f6fa;border:1px solid #e3e7ef;font-size:15px;color:#24303b"><b>Tracking:</b> ${esc(o.tracking_carrier || "")} <a href="${esc(trackUrl(o.tracking_carrier, o.tracking_number))}" style="color:#12266E;font-weight:700">${esc(o.tracking_number)}</a></div>` : ""}
+${o.tracking_number ? `<div style="margin:20px 0 0;padding:16px;border-radius:10px;background:#f4f6fa;border:1px solid #e3e7ef;font-size:15px;color:#24303b">${tracks(o).map((t, i, a) => `<b>${a.length > 1 ? `Box ${i + 1}` : "Tracking"}:</b> ${esc(t.c)} <a href="${esc(trackUrl(t.c, t.n))}" style="color:#12266E;font-weight:700">${esc(t.n)}</a>`).join("<br>")}</div>` : ""}
 <div style="margin:20px 0 0;padding:16px;border-radius:10px;background:#faf9f6;border:1px solid #e8e3da;font-size:15px;line-height:1.6;color:#24303b"><b>Ships to</b><br>${addr}<br>${esc(o.phone)}</div>
 ${o.notes ? `<p style="margin:14px 0 0;font-size:14px;color:#66717d;white-space:pre-line"><b>Your notes:</b> ${esc(o.notes)}</p>` : ""}`;
 }
 const orderText = (o: Rec) => [`Order ${o.order_number}`, ...o.items.map((i: Rec) => `${i.qty} x ${i.name} ${i.strength || ""}: ${money(i.qty * i.unit_price)}`), `Shipping: ${o.shipping_quote != null ? money(o.shipping_quote) : "quote coming"}`, `Total: ${money(o.total)}`,
-  o.tracking_number ? `Tracking: ${o.tracking_carrier || ""} ${o.tracking_number}` : ""].filter(Boolean).join("\n");
+  ...tracks(o).map((t, i, a) => `${a.length > 1 ? `Box ${i + 1}` : "Tracking"}: ${t.c} ${t.n}\n${trackUrl(t.c, t.n)}`)].filter(Boolean).join("\n");
 const button = (href: string, label: string) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:24px auto 4px"><tr><td style="border-radius:10px;background:#C8102E" bgcolor="#C8102E"><a href="${esc(href)}" style="display:inline-block;padding:15px 34px;color:#ffffff;font-family:Arial,Helvetica,sans-serif;font-weight:700;font-size:16px;text-decoration:none;border-radius:10px">${esc(label)}</a></td></tr></table>`;
 
 // same three ways to pay as the page (owner app > Business Partners > Page + pay)

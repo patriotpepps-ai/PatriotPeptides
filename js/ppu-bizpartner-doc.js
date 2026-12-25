@@ -7,7 +7,7 @@
   function build(o) {
     const d = document.createElement("div"); d.id = "poprint";
     const quoted = o.shipping_quote != null, kits = o.items.reduce((s, i) => s + i.qty, 0);
-    const trk = o.tracking_number ? [o.tracking_carrier, o.tracking_number].filter(Boolean).join(" ") : "";
+    const trk = PPUTracks.display(o.tracking_number, o.tracking_carrier);
     d.innerHTML = `<div class="ppw"><header class="pph"><img class="pplogo" src="img/po-lockup.jpg" alt="Patriot Peptides USA"><div class="ppt"><h1>Purchase Order</h1><div class="ppno"><small>PO number</small><b>${esc(o.order_number)}</b></div></div></header>
 <div class="ppstripe"><i></i><i></i><i></i></div>
 <section class="ppm"><div class="ppc"><small>Customer</small><b>${esc(o.name)}</b><span>${esc(o.email)}</span><span>${esc(o.phone)}</span></div>

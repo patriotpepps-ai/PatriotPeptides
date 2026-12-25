@@ -29,7 +29,7 @@
   }
   function orders(b) {
     b.innerHTML = d.orders.map(o => { const [l, c] = ST[o.status]; return `<article class="tcard" data-bo="${esc(o.id)}"><header><div><span class="kick">${esc(o.order_number)} · ${esc(P.fmtDate(o.created_at))}</span><b>${esc(o.name)}</b></div><span class="gchip ${c}">${l}</span></header>
-<small class="muted">${kits(o)} · ${money(o.total)}${o.shipping_quote == null ? " before shipping · <b>no shipping quote yet</b>" : ` with ${money(o.shipping_quote)} shipping`}${o.status === "cancelled" ? "" : o.paid > 0 ? (o.due > 0 ? ` · <b>${money(o.due)} still due</b>` : " · paid") : " · <b>not paid</b>"}</small>${o.tracking_number ? `<small class="muted">Tracking: <a href="${esc(P.trackLink(o.tracking_number, o.tracking_carrier))}" target="_blank" rel="noopener">${esc([o.tracking_carrier, o.tracking_number].filter(Boolean).join(" "))}</a></small>` : ""}
+<small class="muted">${kits(o)} · ${money(o.total)}${o.shipping_quote == null ? " before shipping · <b>no shipping quote yet</b>" : ` with ${money(o.shipping_quote)} shipping`}${o.status === "cancelled" ? "" : o.paid > 0 ? (o.due > 0 ? ` · <b>${money(o.due)} still due</b>` : " · paid") : " · <b>not paid</b>"}</small>${PPUTracks.fromGroup(o).map(t => `<small class="muted">Tracking: <a href="${esc(PPUTracks.trackLink(t.n, t.c))}" target="_blank" rel="noopener">${esc(PPUTracks.label([t]))}</a></small>`).join("")}
 <div class="tact"><button class="btn primary sm" type="button" data-bedit>Open</button>${o.status === "open" ? `<button class="btn ghost sm" type="button" data-block>Placed with Sophia (lock)</button>` : ""}<button class="btn ghost sm" type="button" data-bprint>Print</button><button class="btn ghost sm" type="button" data-bpdf>PDF</button></div></article>`; }).join("") || `<p class="muted small">No Business Partner orders yet.</p>`;
   }
   function people(b) {
@@ -98,27 +98,30 @@
     let items = o.items.map(i => ({ ...i }));
     const w = P.sheet(`<form class="osheet" data-bof><h2 class="serif">${esc(o.order_number)}</h2><label>Status<select name="status">${opts(ST, o.status)}</select></label><p class="muted small" style="margin:0">Open: the partner can change it. Any other status locks it.</p>
 <div data-bpos></div>
-<div class="lot2">${inp("shipping_quote", "Shipping quote ($)", o.shipping_quote == null ? "" : Number(o.shipping_quote).toFixed(2), 'type="number" inputmode="decimal" min="0" step="0.01" placeholder="Not quoted"')}${inp("tracking_carrier", "Carrier", o.tracking_carrier, 'list="bpcar" placeholder="UPS, USPS, FedEx, DHL"')}</div><datalist id="bpcar"><option>USPS<option>UPS<option>FedEx<option>DHL</datalist>
+${inp("shipping_quote", "Shipping quote ($)", o.shipping_quote == null ? "" : Number(o.shipping_quote).toFixed(2), 'type="number" inputmode="decimal" min="0" step="0.01" placeholder="Not quoted"')}
 ${inp("paid", "Paid so far ($)", o.paid > 0 ? Number(o.paid).toFixed(2) : "", 'type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"')}<p class="muted small" style="margin:0">They can't pay until you enter the shipping (0 is fine). After that, their pay buttons ask for whatever is left.</p>
-${inp("tracking_number", "Tracking number", o.tracking_number)}${area("message", "Message to the partner (they see this)", o.message)}
+<div class="gbtrack" data-btrk><h3>Tracking <span>opens the carrier's site</span></h3>${PPUTracks.editorHtml(PPUTracks.fromGroup(o))}${PPUTracks.linksHtml(PPUTracks.fromGroup(o), { box: true })}</div>
+${area("message", "Message to the partner (they see this)", o.message)}
 <h3 class="kick" style="margin:10px 0 0">Items</h3><div data-bitems></div><label>Add an item<select data-badd><option value="">Pick from the list…</option>${d.products.map(p => `<option value="${esc(p.id)}">${esc(`${p.name} ${p.strength || ""} · ${money(p.price)}`)}</option>`).join("")}</select></label><p style="margin:0" data-bsum></p>
 <details><summary>Name, phone and address</summary><div style="display:grid;gap:10px;margin-top:10px">${contact(o, true)}</div></details>${area("notes", "Partner's notes", o.notes)}${area("owner_note", "Private note (only you see this)", o.owner_note)}
 <button class="btn primary wide" value="save">Save</button><button class="btn ghost wide" value="mail">Save and email the partner</button><div class="lot2"><button class="btn ghost sm" type="button" data-bdoc="print">Print</button><button class="btn ghost sm" type="button" data-bdoc="pdf">PDF</button></div><p class="status" data-bst role="status"></p></form>`, { label: "Order " + o.order_number });
     const f = $("[data-bof]", w);
     const sum = () => { const sub = items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.unit_price) || 0), 0), sh = f.shipping_quote.value; $("[data-bsum]", f).innerHTML = `Items ${money(sub)} · Shipping ${sh === "" ? "not quoted" : money(sh)} · <b>Total ${money(sub + Number(sh || 0))}</b>`; };
     const rows = () => { $("[data-bitems]", f).innerHTML = items.map((i, n) => `<div style="padding:8px 0;border-bottom:1px solid var(--line)" data-n="${n}"><b>${esc(i.name)} ${esc(i.strength || "")}</b><div style="display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:end;margin-top:4px"><label>Kits<input type="number" inputmode="numeric" min="1" max="1000" step="1" required value="${esc(i.qty)}" data-bi="qty"></label><label>Price each kit<input type="number" inputmode="decimal" min="0" step="0.01" required value="${Number(i.unit_price).toFixed(2)}" data-bi="unit_price"></label><button class="gtext danger" type="button" data-brm>Remove</button></div></div>`).join("") || `<p class="muted small">No items.</p>`; sum(); };
-    rows(); let dirty = false; const pbox = $("[data-bpos]", f); drawPO(pbox, o);
+    rows(); PPUTracks.bind(f); let dirty = false; const pbox = $("[data-bpos]", f); drawPO(pbox, o);
     f.addEventListener("change", () => { dirty = true; });
     f.addEventListener("input", e => { dirty = true; const k = e.target.dataset.bi; if (k) items[e.target.closest("[data-n]").dataset.n][k] = e.target.value; if (k || e.target.name === "shipping_quote") sum(); });
     f.addEventListener("click", e => { const doc = e.target.closest("[data-bdoc]"); if (doc) return PPUBizDoc[doc.dataset.bdoc](o);
       const po = e.target.closest("[data-bpoopen]"), mk = e.target.closest("[data-bponew]");
       if (po || mk) { if (dirty) return P.toast("Save your changes to this order first."); if (po) return PPUGroupOwner.openPO(po.dataset.bpoopen);
         if (/another/.test(mk.textContent) && !confirm("This order already has a PO. Make a second one with all of its items?")) return;
-        mk.disabled = true; mk.textContent = "Creating…"; createPO(o).then(p => { P.toast(p.miss ? `${p.po_number} created. ${p.miss} item${p.miss === 1 ? " needs" : "s need"} a cost.` : `${p.po_number} created`); PPUGroupOwner.openPO(p.id); }).catch(err => { P.toast(err.message || "Couldn't create the PO."); drawPO(pbox, o); }); return; } if (e.target.closest("[data-brm]")) { dirty = true; items.splice(Number(e.target.closest("[data-n]").dataset.n), 1); rows(); } });
+        mk.disabled = true; mk.textContent = "Creating…"; createPO(o).then(p => { P.toast(p.miss ? `${p.po_number} created. ${p.miss} item${p.miss === 1 ? " needs" : "s need"} a cost.` : `${p.po_number} created`); PPUGroupOwner.openPO(p.id); }).catch(err => { P.toast(err.message || "Couldn't create the PO."); drawPO(pbox, o); }); return; } if (e.target.closest("[data-trkrm]")) dirty = true; if (e.target.closest("[data-brm]")) { dirty = true; items.splice(Number(e.target.closest("[data-n]").dataset.n), 1); rows(); } });
     $("[data-badd]", f).addEventListener("change", e => { const p = d.products.find(x => x.id === e.target.value); e.target.value = ""; if (!p) return; const had = items.find(i => i.product_id === p.id); if (had) had.qty = Number(had.qty) + 1; else items.push({ product_id: p.id, sku: p.sku, name: p.name, strength: p.strength, kit_size: p.kit_size, qty: 1, unit_price: p.price }); rows(); });
     f.addEventListener("submit", async e => {
-      e.preventDefault(); const send = e.submitter?.value === "mail";
-      if (await save(f, () => rpc("bp_admin_order", { p: { ...orderPatch(o), ...vals(f), items } }), send ? "" : "Order saved") && send) P.toast(await mail("update", o.id) ? `Saved and emailed ${o.name}` : "Saved, but the email didn't send. Open the order to try again.");
+      e.preventDefault(); const send = e.submitter?.value === "mail", trk = PPUTracks.read(f);
+      if (trk.some(t => !PPUTracks.valid(t.n))) return P.toast("That tracking number doesn't look right.");
+      const { number: tracking_number, carrier: tracking_carrier } = PPUTracks.pack(trk);
+      if (await save(f, () => rpc("bp_admin_order", { p: { ...orderPatch(o), ...vals(f), tracking_number, tracking_carrier, items } }), send ? "" : "Order saved") && send) P.toast(await mail("update", o.id) ? `Saved and emailed ${o.name}` : "Saved, but the email didn't send. Open the order to try again.");
     });
   }
   function editMember(m) {

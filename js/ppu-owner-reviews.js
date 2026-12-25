@@ -11,7 +11,7 @@
     { id: "d3", status: "pending", display_name: "Kevin D.", accuracy: 3, shipping: 2, packaging: 3, service: 4, created_at: "2026-11-14T18:05:00Z", order_number: "PP-O100035" },
     { id: "d4", status: "approved", display_name: "Derek M.", accuracy: 4, shipping: 4, packaging: 4, service: 4, created_at: "2026-11-12T12:00:00Z", order_number: "PP-O100031" },
     { id: "d5", status: "hidden", display_name: "Verified buyer", accuracy: 4, shipping: 4, packaging: 4, service: 4, created_at: "2026-11-10T12:00:00Z", order_number: "PP-O100029" }];
-  let rows = [], tab = "pending", host = null;
+  let rows = [], tab = "pending", host = null, gifts = null;
 
   async function load() {
     if (DEMO) return SAMPLE.map(r => ({ ...r }));
@@ -19,9 +19,21 @@
     if (error) throw error;
     return (data || []).map(r => ({ ...r, order_number: r.orders?.order_number || "" }));
   }
+  // Dec 25 2026 (Jeff): who is owed a free gift for rating. "On" a paid order until Gift added is tapped there; otherwise saved for their next order.
+  async function loadGifts() {
+    if (DEMO) return [];
+    const { data, error } = await P.client().from("ppu_review_gifts").select("order_id,status,given_order_id,packed_at,created_at").is("packed_at", null).order("created_at"); if (error) throw error;
+    const ids = [...new Set((data || []).flatMap(g => [g.order_id, g.given_order_id]).filter(Boolean))]; if (!ids.length) return [];
+    const { data: os, error: e2 } = await P.client().from("orders").select("id,order_number,shipping_name,status").in("id", ids); if (e2) throw e2;
+    const by = Object.fromEntries((os || []).map(o => [o.id, o]));
+    return (data || []).map(g => ({ on: g.status === "given" ? by[g.given_order_id] : null, rated: by[g.order_id] })).sort((a, b) => !!b.on - !!a.on);
+  }
+  const giftsHtml = () => DEMO ? "" : `<section style="margin-bottom:18px"><h3 class="kick" style="margin:0 0 6px">Free gifts owed${gifts?.length ? ` (${gifts.length})` : ""}</h3>${!gifts ? `<p class="muted small">Couldn't load the gift list. Refresh to try again.</p>` : gifts.map(g => { const n = `<b>${esc(g.on?.shipping_name || g.rated?.shipping_name || "Customer")}</b>`, row = "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)";
+    return g.on ? `<div style="${row}"><span>${n}<small class="muted" style="display:block">Add to ${esc(g.on.order_number)}${/shipped|delivered/i.test(g.on.status || "") ? " · already sent, was it in there?" : ""}</small></span><button type="button" class="btn ghost sm" data-gopen="${esc(g.on.id)}">Open</button></div>`
+      : `<div style="${row}"><span>${n}<small class="muted" style="display:block">Saved for their next order · rated ${esc(g.rated?.order_number || "an order")}</small></span></div>`; }).join("") || `<p class="muted small">Nobody is owed a gift right now.</p>`}</section>`;
   async function pane(el) {
     host = el; el.innerHTML = `<p class="muted">Loading…</p>`;
-    try { rows = await load(); } catch (e) { el.innerHTML = `<p class="notice err">Couldn't load ratings: ${esc(e.message)}</p>`; return; }
+    try { [rows, gifts] = await Promise.all([load(), loadGifts().catch(() => null)]); } catch (e) { el.innerHTML = `<p class="notice err">Couldn't load ratings: ${esc(e.message)}</p>`; return; }
     if (!rows.some(r => r.status === tab)) tab = rows.some(r => r.status === "pending") ? "pending" : "approved";
     draw();
   }
@@ -40,10 +52,11 @@
   }
   function draw() {
     const n = s => rows.filter(r => r.status === s).length, list = rows.filter(r => r.status === tab);
-    host.innerHTML = `${DEMO ? `<p class="notice">Sample ratings (preview). Nothing here is saved.</p>` : ""}${summary()}
+    host.innerHTML = `${DEMO ? `<p class="notice">Sample ratings (preview). Nothing here is saved.</p>` : ""}${giftsHtml()}${summary()}
 <div class="chips orvtabs" role="tablist">${[["pending", "Waiting"], ["approved", "Approved"], ["hidden", "Not posted"]].map(([k, t]) => `<button type="button" role="tab" class="chip${tab === k ? " on" : ""}" aria-selected="${tab === k}" data-tab="${k}">${t} (${n(k)})</button>`).join("")}</div>
 <p class="muted small">${tab === "pending" ? "Approved ratings count toward your homepage scores. The homepage shows the customer's first name and last initial with their stars." : tab === "approved" ? "These count on your homepage. Take one down any time." : "These never show on your site. You can still approve one later."}</p>
 <div class="orvlist">${list.map(card).join("") || `<p class="muted">${tab === "pending" ? "Nothing waiting. New ratings show up here and in your bell." : "None."}</p>`}</div>`;
+    host.querySelectorAll("[data-gopen]").forEach(b => b.onclick = () => window.PSTOps?.openOrder(b.dataset.gopen));
     host.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { tab = b.dataset.tab; draw(); });
     host.querySelectorAll("[data-rv]").forEach(b => b.onclick = async () => {
       const id = b.closest("[data-rid]").dataset.rid, to = b.dataset.rv, r = rows.find(x => String(x.id) === id);

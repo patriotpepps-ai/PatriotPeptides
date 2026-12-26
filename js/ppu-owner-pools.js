@@ -2,17 +2,28 @@
    Reads through the pst-gsa server function (owners only). Joining and paying always happen on Gold Standard's own page. */
 (() => {
   const P = window.PST, esc = P.esc, GROUP = "https://www.goldstandardanalytics.com/group-testing";
-  const usd = c => (Number(c || 0) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" }), one = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const usd = c => (Number(c || 0) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
   const clean = s => String(s || "").replace(/\b(?:(?:bacteriostatic|bac|sterile)\s+)?water\b/gi, "PP-BAC-W"); // Jeff never uses that word
-  const TEST = { "net-content": "Net content (mg)", impurity: "Impurity breakdown", endotoxin: "Endotoxin", "heavy-metals": "Heavy metals", sterility: "Sterility" };
+  // test names, panel names, titles and closing times are written the way Gold Standard's own pool cards write them (checked Dec 26 2026)
+  const TEST = { "net-content": "Net content", "impurity-breakdown": "Impurity breakdown", fentanyl: "Fentanyl-analog screen", endotoxin: "Endotoxin, USP <85>", heavy: "Heavy metals", "heavy-extreme": "Heavy Metals Extreme", sterility: "Sterility, USP <71>", "vial-vacuum": "Container closure integrity", ph: "pH", solubility: "Solubility / stability", pesticide: "Pesticide residues", mycotoxin: "Mycotoxins" };
   const label = t => clean(TEST[t] || String(t).replace(/-/g, " ").replace(/^./, c => c.toUpperCase()));
+  const BRONZE = ["net-content", "impurity-breakdown"], SILVER = [...BRONZE, "fentanyl", "endotoxin", "heavy"], GOLD = [...SILVER, "sterility", "vial-vacuum", "ph", "solubility"];
+  function panel(p) {
+    const t = p.tests || [], has = x => t.includes(x) || (x === "heavy" && t.includes("heavy-extreme")), pep = p.category === "peptides" && !/water/i.test((p.compounds || []).join(" "));
+    const hit = pep && [["Gold", GOLD], ["Silver", SILVER], ["Bronze", BRONZE]].find(x => x[1].every(has)), rest = t.filter(x => x !== "identity-purity-content" && !(hit && hit[1].includes(x))).map(label);
+    return pep ? `${hit ? hit[0] : "Purity and identity"} panel${rest.length ? ` with ${rest.join("; ")}` : ""}` : rest.join("; ");
+  }
+  const title = p => { const c = (p.compounds || []).join(", "), t = String(p.title || ""); return clean(!t || t === `${c} — ${p.category}` ? c || t || p.code : t); };
+  const sum = p => { const n = Number(p.targetContributors), fee = Number(p.feeCents); if (!(n > 0) || !(p.panelTotalCents > 0) || !(fee >= 0)) return "";
+    return `${p.shippingCents ? `(${usd(p.panelTotalCents)} + ${usd(p.shippingCents)} shipping label)` : usd(p.panelTotalCents)} ÷ ${n} = ${usd(p.shareCents - fee)}, plus ${usd(fee)} collection fee`; };
   let el = null, api = null, d = null, showHidden = false;
 
   const left = p => {
-    if (p.status === "filled") return "Full. The lab is placing the order"; if (p.status === "ordered") return `Ordered${p.orderNumber ? ` · ${esc(p.orderNumber)}` : ""}`;
-    if (p.status === "cancelled") return "Cancelled"; const at = new Date(p.deadlineAt), ms = at - Date.now(); if (p.status === "expired" || !(ms > 0)) return "Deadline passed";
-    const h = Math.floor(ms / 36e5), when = at.toLocaleString("en-US", { timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    return `Closes in ${h >= 24 ? `${Math.floor(h / 24)}d ${h % 24}h` : h ? `${h}h` : "under an hour"} · ${esc(when)} Central`;
+    const md = x => new Date(x).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }), at = new Date(p.deadlineAt), ms = at - Date.now();
+    if (p.status === "ordered") return `Ordered${p.orderNumber ? ` · ${esc(p.orderNumber)}` : ""}`; if (p.status === "filled") return `Filled${p.filledAt ? ` ${md(p.filledAt)}` : ""}`;
+    if (p.status === "cancelled") return "Cancelled"; if (p.status === "expired") return `Expired ${md(at)}`; if (!(ms > 0)) return "Deadline passed";
+    const D = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4), when = at.toLocaleString("en-US", { timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    return `Closes in ${D ? `${D}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`} · ${esc(when)} Central`;
   };
   const link = p => /^https:\/\/www\.goldstandardanalytics\.com\//.test(p.joinUrl || "") ? p.joinUrl : `${GROUP}#pool/${encodeURIComponent(p.code)}`;
   // one list: pools Gold Standard says he's in, plus the ones he marked himself
@@ -26,9 +37,10 @@
     const p = r.pool, inn = isIn(r), sh = r.share, live = p.status === "open" && new Date(p.deadlineAt) > Date.now();
     const pill = r.role === "organizer" ? ["Yours", "ok"] : sh?.status === "pending" && !r.payments.length ? ["Not paid yet", "bad"] : inn ? ["Joined", "ok"] : null;
     return `<article class="osheet" data-pool="${esc(p.code)}" style="border:1px solid var(--line);border-radius:10px;padding:14px${inn ? ";border-left:3px solid #C8102E" : ""}"><div class="emhd" style="margin:0">${pill ? `<span class="opill ${pill[1]}">${pill[0]}</span>` : `<small class="muted">${esc(p.code)}</small>`}<button class="btn ghost sm" type="button" data-phide="${r.hidden ? 0 : 1}">${r.hidden ? "Show" : "Hide"}</button></div>
-<h3 class="serif" style="margin:0;overflow-wrap:anywhere">${esc(clean(p.title || (p.compounds || []).join(", ") || p.code))}</h3>
-<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><small class="muted">Each share</small><br><b>${usd(p.shareCents)}</b></div><div><small class="muted">Spots</small><br><b>${Number(p.paidShares || 0)} of ${Number(p.targetContributors || 0)} paid</b></div></div>
-<p class="small" style="margin:0">${(p.tests || []).length ? `${p.tests.map(t => esc(label(t))).join(", ")} · ` : ""}${left(p)}</p>
+<h3 class="serif" style="margin:0;overflow-wrap:anywhere">${esc(title(p))}</h3>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><small class="muted">Each share</small><br><b>${usd(p.shareCents)}</b><br><small class="muted">${p.shippingCents ? "label and fee included" : "fee included"}</small></div><div><small class="muted">Spots</small><br><b>${Number(p.paidShares || 0)} of ${Number(p.targetContributors || 0)} paid</b>${p.pendingShares ? `<br><small class="muted">${Number(p.pendingShares)} pending</small>` : ""}</div></div>
+<p class="small" style="margin:0">${panel(p) ? `${esc(panel(p))}<br>` : ""}${left(p)}</p>
+${sum(p) || p.organizerLabel ? `<details class="small muted"><summary>Details</summary><p style="margin:6px 0 0">${[sum(p), p.organizerLabel ? `Organizer: ${esc(p.organizerLabel)}` : "", esc(p.code)].filter(Boolean).join("<br>")}</p></details>` : ""}
 ${sh?.status === "paid" ? `<p class="small okc" style="margin:0">Gold Standard shows your ${usd(sh.amountCents)} share as paid.</p>` : ""}${r.payments.map(x => `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:6px"><span style="min-width:0;overflow-wrap:anywhere">${esc(x.who)} paid ${usd(x.cents)}${x.method ? ` · ${esc(x.method)}` : ""}</span><button class="btn ghost sm" type="button" data-punpay="${esc(x.id)}" aria-label="Remove ${esc(x.who)}'s payment">Remove</button></div>`).join("")}
 <a class="btn ${live && !inn ? "primary" : "ghost"} wide" href="${esc(link(p))}" target="_blank" rel="noopener">Open on Gold Standard</a>
 <button class="btn ghost wide" type="button" data-ppay>${r.payments.length ? "Log another payment" : inn ? "Log a payment" : "We joined this one"}</button>${r.joined && !r.payments.length && !sh && r.role !== "organizer" ? `<button class="linkish" type="button" data-pleave>We're not in this one</button>` : ""}</article>`;
@@ -36,10 +48,10 @@ ${sh?.status === "paid" ? `<p class="small okc" style="margin:0">Gold Standard s
   function draw() {
     const all = rows(), seen = all.filter(r => !r.hidden), hid = all.filter(r => r.hidden), mine = seen.filter(isIn), openNow = seen.filter(r => !isIn(r) && r.pool.status === "open" && new Date(r.pool.deadlineAt) > Date.now());
     const grid = l => `<div class="rtable">${l.map(card).join("")}</div>`;
-    el.innerHTML = `<p class="muted small">Split the cost of one lab test with other people. You join and pay on Gold Standard's site. <b>Shares are final:</b> they don't refund a share, even if the pool doesn't fill.</p>
+    el.innerHTML = `<p class="muted small">Split the cost of one lab test. You join and pay on Gold Standard's site. You pay your share now, and <b>shares are final</b>: no refund, even if the pool doesn't fill by its deadline.</p>
 ${!d.access ? `<div class="notice" style="border-color:#C8102E"><b>One more step to turn this on</b><br>Your Gold Standard key isn't allowed to read pools yet. A new key with pools turned on fixes it.<button type="button" class="btn primary wide" data-pkey style="margin-top:10px">Add the new key</button></div>` : d.error ? `<p class="notice err">Gold Standard: ${esc(d.error)}</p>` : ""}
 <h2 class="serif osec">Pools we're in <span class="muted small">(${mine.length})</span></h2>${mine.length ? grid(mine) : `<p class="muted small">None yet. Pools you join show up here.</p>`}
-<h2 class="serif osec">Open pools <span class="muted small">(${openNow.length})</span></h2>${openNow.length ? grid(openNow) : `<p class="muted small">${d.access && !d.error ? "Gold Standard has no open public pools right now." : "Open pools show here once Gold Standard is connected for pools."}</p>`}
+<h2 class="serif osec">Open pools <span class="muted small">(${openNow.length})</span></h2>${openNow.length ? grid(openNow) : `<p class="muted small">${d.access && !d.error ? "No public pools are open right now." : "Open pools show here once Gold Standard is connected for pools."}</p>`}
 <div class="pmtop" style="margin-top:14px"><button class="btn ghost" type="button" data-padd>Add a pool by code</button>${hid.length ? `<button class="btn ghost" type="button" data-phid>${showHidden ? "Close hidden" : `Hidden pools (${hid.length})`}</button>` : ""}</div>${showHidden && hid.length ? grid(hid) : ""}`;
   }
   async function pane(root, call) {
@@ -50,7 +62,7 @@ ${!d.access ? `<div class="notice" style="border-color:#C8102E"><b>One more step
   const again = async () => { d = await api("pools"); if (el.isConnected) draw(); };
 
   function paySheet(r) {
-    const w = P.sheet(`<form class="osheet"><h2 class="serif">Log a payment</h2><p class="muted small">${esc(clean(r.pool.title))}. This is only your own record. It doesn't pay Gold Standard.</p>
+    const w = P.sheet(`<form class="osheet"><h2 class="serif">Log a payment</h2><p class="muted small">${esc(title(r.pool))}. This is only your own record. It doesn't pay Gold Standard.</p>
 <label>Who paid<input name="who" required maxlength="60" autocomplete="off"></label><label>Amount<input name="amt" required inputmode="decimal" value="${(Number(r.pool.shareCents || 0) / 100).toFixed(2)}"></label>
 <label>How<select name="how"><option>Card</option><option>Venmo</option><option>Bank transfer</option><option>Cash</option><option>Other</option></select></label>
 <button class="btn primary wide" type="submit">Save</button>${isIn(r) ? "" : `<button class="btn ghost wide" type="button" data-pjoin>Joined, no payment yet</button>`}<p class="status" role="status"></p></form>`, { label: "Log a payment" });

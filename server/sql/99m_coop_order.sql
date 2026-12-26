@@ -1,4 +1,4 @@
--- 99m_coop_order.sql (handoff named it 99k, which was taken by 99k_group_pos.sql) — Ruby Dell Coop writes Mike's partner lines into an open group order.
+-- 99m_coop_order.sql (handoff named it 99k, which was taken by 99k_group_pos.sql) — Ruby Dell Coop writes the partner lines into an open group order.
 -- Applied Nov 21 2026 as migration ppu_coop_order. Patriot change: size matching treats a blank/null price-sheet size as '' (pens have no size).
 create or replace function public.ppu_coop_order(
   p_secret text, p_action text, p_alert_id text,
@@ -29,7 +29,7 @@ begin
     raise exception 'bad_lines' using errcode = 'P0001';
   end if;
 
-  -- match coop lines (name + size) to Mike's tier price rows
+  -- match coop lines (name + size) to the tier price rows
   for l in
     select e ->> 'name' as name, e ->> 'size' as size,
            case when (e ->> 'kits') ~ '^\d{1,4}$' then (e ->> 'kits')::int else -1 end as kits

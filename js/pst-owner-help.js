@@ -42,7 +42,7 @@
     el.innerHTML = `<p class="muted small">Loading…</p>`;
     const { data, error } = await P.client().from("pst_support_tickets").select("id,ticket_no,created_at,created_by_email,screen,what,expected,urgency,status,reply,replied_at,fixed_in,shot_count,confirmed,followups,view_key").order("created_at", { ascending: false }).limit(30);
     const last = [...SCREENS].reverse().find(s => !["help", "more"].includes(s)) || "today";
-    const me = await P.getUser().catch(() => null), pub = !!window.PSTRelease?.isPublisher?.(me), who = e => /owner@patriotpeptides-usa\.com|patriotpepps@gmail\.com/i.test(e || "") ? "Jeff" : /mike\.weaver2013/i.test(e || "") ? "you" : String(e || "").split("@")[0];
+    const me = await P.getUser().catch(() => null), pub = !!window.PSTRelease?.isPublisher?.(me), who = e => /owner@patriotpeptides-usa\.com|patriotpepps@gmail\.com/i.test(e || "") ? "Jeff" : String(e || "").split("@")[0];
     const OPEN = t => !["fixed", "wont_fix"].includes(t.status) || (t.status === "fixed" && t.confirmed === false);
     const shotUrl = (t, i) => `${P.CFG.url}/functions/v1/pst-support-shot?t=${t.id}&k=${t.view_key}&i=${i}`;
     const card = t => { const s = STATUS[t.status] || [t.status, "pend"], k = stepOf(t.status); return `<div class="htk" data-tk="${t.id}"><div class="emhd"><b>#${t.ticket_no} · ${esc(String(t.what).split("\n")[0].slice(0, 70))}${t.what.length > 70 ? "…" : ""}</b><span class="opill ${s[1]}">${esc(s[0])}</span></div>
@@ -53,10 +53,10 @@ ${(t.followups || []).map(f => `<p class="hfollow"><span class="muted small">${P
 ${t.status === "fixed" && t.confirmed == null ? `<div class="hask"><span>Is it fixed for you?</span><button type="button" class="btn primary sm" data-hok="${t.id}">Yes, fixed</button><button type="button" class="btn ghost sm" data-hno="${t.id}">Still happening</button></div>` : ""}
 ${t.status === "fixed" && t.confirmed ? `<p class="small okc">You confirmed it's fixed. Thanks!</p>` : ""}
 ${t.status === "need_info" ? `<div class="hmore"><textarea rows="2" data-hinfo="${t.id}" placeholder="Answer here, or tap the 🎤 on your keyboard and talk"></textarea><div class="hask"><button type="button" class="btn primary sm" data-hsend="${t.id}">Send</button></div></div>` : ""}</div>`;};
-    // v5.10: Mike (publisher) sees every report first, with who sent it, the full text and the screenshots; his own form folds away
+    // v5.10: the publisher sees every report first, with who sent it, the full text and the screenshots; the form folds away
     const pubCard = t => card(t).replace('<small class="muted">', `<p class="htwhat">${esc(t.what)}</p>${t.expected ? `<p class="small muted">Expected: ${esc(t.expected)}</p>` : ""}${t.shot_count ? `<div class="htshots">${Array.from({ length: t.shot_count }, (_, i) => `<a href="${shotUrl(t, i)}" target="_blank" rel="noopener"><img src="${shotUrl(t, i)}" alt="Screenshot ${i + 1}" loading="lazy"></a>`).join("")}</div>` : ""}<small class="muted">From ${esc(who(t.created_by_email))} · `).replace(/· you added:/g, `· ${esc(who(t.created_by_email))} added:`);
     const rows = data || [], open = rows.filter(OPEN), show = filter === "all" ? rows : open;
-    const errHtml = error ? `<p class="notice err">${/relation|does not exist|schema cache/i.test(error.message) ? "Problem reports aren't switched on for the store yet. Mike can turn them on." : esc(error.message)}</p>` : "";
+    const errHtml = error ? `<p class="notice err">${/relation|does not exist|schema cache/i.test(error.message) ? "Problem reports aren't switched on for the store yet." : esc(error.message)}</p>` : "";
     const form = `<p class="muted small">Something not working, or an idea? Tell us here. Screenshots help a lot: take one the normal way (side button + volume up), then add it below. Your phone and app details are attached for you.</p>
 <form class="osheet hform" data-hf><label>What happened? <span class="muted small">Type it, or tap the 🎤 on your keyboard and just talk.</span><textarea name="what" rows="4" maxlength="4000" required placeholder="e.g. I searched for Tirz on a new PO and nothing came up"></textarea></label>
 <label>What did you expect? <span class="muted small">(optional)</span><textarea name="expected" rows="2" maxlength="2000"></textarea></label>
@@ -114,7 +114,7 @@ ${errHtml || (rows.length ? `<h2 class="serif osec">Your reports</h2><div class=
     n.addEventListener("click", e => { if (e.target.closest(".sx")) { e.preventDefault(); n.remove(); } });
     $("#pushnote")?.remove(); document.body.appendChild(n); requestAnimationFrame(() => n.classList.add("in")); setTimeout(() => { if (n.isConnected) { n.classList.remove("in"); setTimeout(() => n.remove(), 300); } }, 9000);
   }
-  // v5.10: for Mike (publisher): a Today card with the open reports, newest first; returns the count for the More badge
+  // v5.10: for the publisher: a Today card with the open reports, newest first; returns the count for the More badge
   async function openFor(el) {
     const { data } = await P.client().from("pst_support_tickets").select("id,ticket_no,created_at,created_by_email,what,status,confirmed").order("created_at", { ascending: false }).limit(50);
     const open = (data || []).filter(t => !["fixed", "wont_fix"].includes(t.status) || (t.status === "fixed" && t.confirmed === false));

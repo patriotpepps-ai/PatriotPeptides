@@ -325,7 +325,7 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
     if (!noPayMail && payUnsent.delete(o.id)) document.querySelectorAll(`[data-card="${o.id}"] [data-nopay]`).forEach(x => x.remove());
     const shipped = shippedMap(hist), left = its.reduce((n, i) => n + Math.max(0, Number(i.quantity || 1) - (shipped.get(String(i.id)) || 0)), 0);
     const btn = (a, label, cls = "ghost") => `<button class="btn ${cls} wide" type="button" data-oa="${a}">${label}</button>`;
-    const hd = btn("handoff", `${P.icon("check", 16)} Hand delivered (no shipping)`); // v114 (Mike): delivered in person, no label or tracking
+    const hd = btn("handoff", `${P.icon("check", 16)} Hand delivered (no shipping)`); // v114: delivered in person, no label or tracking
     const lb = window.PPULabels ? (cls = "ghost") => btn("label", `${P.icon("truck", 16)} Buy &amp; print label`, cls) : () => ""; // Shippo labels (ppu-owner-labels.js)
     // Dec 24 2026 (Jeff): custom orders (ppu-owner-custom.js) are sent for payment and stay editable until they ship
     const canCustom = o.is_custom && window.PPUCustomOrder && ["unpaid", "paid", "packed"].includes(st.k), from = o.is_custom && window.PPUCustomOrder ? await PPUCustomOrder.sources(o.id).catch(() => ({})) : {};

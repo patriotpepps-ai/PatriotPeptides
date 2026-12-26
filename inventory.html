@@ -3046,7 +3046,7 @@ function shortLoggedInUserName() {
     const parts = full.split(/\s+/).filter(Boolean);
     if (parts.length >= 2) return `${parts[0].charAt(0).toUpperCase()}.${titleCaseName(parts[parts.length - 1])}`;
   }
-  if (email === "owner@patriotpeptides-usa.com") return "J.Weaver";
+  if (email === "owner@patriotpeptides-usa.com") return "Jeff";
   const local = email.split("@")[0] || "Admin";
   return local;
 }

@@ -81,7 +81,7 @@ drop policy if exists "Owners read labels" on public.ppu_shipping_labels;
 create policy "Owners read labels" on public.ppu_shipping_labels for select to authenticated
   using (exists (select 1 from public.admin_users a where a.user_id = auth.uid() and coalesce(a.is_active, true)));
 
--- Nov 19 2026 (Mike): ship-from address and the usual box. Phone still to be added in the label settings (carriers require one).
+-- Nov 19 2026: ship-from address and the usual box. Phone still to be added in the label settings (carriers require one).
 update public.ppu_ship_settings set from_name = 'Patriot Peptides USA', from_company = 'Patriot Peptides USA',
   from_street1 = coalesce(from_street1, '13215 SE Mill Plain Blvd'), from_street2 = coalesce(from_street2, 'Ste C8 #1032'),
   from_city = coalesce(from_city, 'Vancouver'), from_state = coalesce(from_state, 'WA'), from_zip = coalesce(from_zip, '98684'),

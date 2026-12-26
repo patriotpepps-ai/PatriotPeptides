@@ -1,5 +1,5 @@
 /* Patriot Peptides USA · order ratings (Nov 17 2026, test site first)
-   Customers rate each shipped/delivered order on 4 things, 1–4 stars. Stars only: no comment box (Mike/Jeff, Nov 17 2026), so nobody can post "results" (rate.html?order=PP-O…,
+   Customers rate each shipped/delivered order on 4 things, 1–4 stars. Stars only: no comment box (Jeff, Nov 17 2026), so nobody can post "results" (rate.html?order=PP-O…,
    linked from My Account → Orders and from the Delivered email). Jeff approves ratings in the owner app (More → Reviews);
    only approved ones count toward the homepage section ([data-reviews] on index.html).
    Dec 18 2026: every rating earns a surprise free gift in the next paid order (ppu_review_gifts: packing note + owner bell), whatever the stars; the pages say so.

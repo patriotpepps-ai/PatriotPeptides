@@ -131,8 +131,23 @@ async function labelFor(acc: string, lot: string, key: string) {
   return ["Gold Standard Analytics", lotPart, day, purity ? `${purity}%` : ""].filter(Boolean).join(" · ");
 }
 
+// Dec 26 2026 (Jeff): labs stay separate. Another lab's report on this product moves to its own card on the lab reports page instead of being replaced or hiding this one.
+async function keepOtherLab(key: string) {
+  const { error: e1 } = await db.from("coa_records").update({ product_key: null, extra_for: key, updated_at: now() }).eq("product_key", key); if (e1) throw e1;
+  const { data: p } = await db.from("product_catalog").select("display_name,strength,coa_url,coa_label").eq("product_key", key).maybeSingle();
+  const url = String((p as any)?.coa_url || "").replace(/^\//, ""), parts = String((p as any)?.coa_label || "").split(/\s*·\s*/).filter(Boolean);
+  if (!/^coa\//.test(url) || /gold standard|GSA-/i.test(`${url} ${parts.join(" ")}`)) return; // only his own saved files; a newer Gold Standard certificate replaces the older one
+  const { data: have } = await db.from("coa_records").select("id").eq("extra_for", key).eq("storage_path", url).limit(1); if (have?.length) return;
+  const pct = parts.find(x => /^\d[\d.]*%$/.test(x)), lotp = parts.find(x => /^lot\b/i.test(x));
+  const { error } = await db.from("coa_records").insert({ peptide_name: (p as any).display_name, strength: (p as any).strength || "", lot_number: lotp ? lotp.replace(/^lot\s*/i, "") : "", storage_path: url, is_published: true, product_key: null, extra_for: key, lab: parts.find(x => !/^lot\b|%$|^view coa$/i.test(x)) || null, purity: pct ? Number(pct.replace("%", "")) : null });
+  if (error) throw error;
+}
+
 async function attach(acc: string, key: string, lot: string, lotId: string | null = null) {
-  const fields = { coa_url: certUrl(acc), coa_label: await labelFor(acc, lot, key), updated_at: now() };
+  // listed under the Patriot lot number the batch got when it was received, when the certificate is tied to one
+  const own = lotId ? (await db.from("ppu_lots").select("lot_number").eq("id", lotId).maybeSingle()).data as { lot_number: string } | null : null;
+  const fields = { coa_url: certUrl(acc), coa_label: await labelFor(acc, own?.lot_number || lot, own ? "" : key), updated_at: now() };
+  await keepOtherLab(key);
   const a = await db.from("product_catalog").update(fields).eq("product_key", key); if (a.error) throw a.error;
   await db.from("product_inventory").update(fields).eq("product_key", key); // the owner app keeps both in step
   await stampLot(key, acc, lotId).catch(e => console.error("pst-gsa stampLot", (e as Error).message));

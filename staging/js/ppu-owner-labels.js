@@ -29,7 +29,7 @@
     if (!r.ok || !j || j.ok === false) { const e = new Error(j?.error || (r.status === 404 ? "The label service isn't installed yet (ship-label function)." : `Label service error (${r.status}).`)); e.needsConfirm = !!j?.needs_confirm; throw e; }
     return j;
   }
-  // v116 (Mike/Jeff): Print label opens the print dialog on every browser. Printing a PDF inside a page is unreliable (Safari and the
+  // v116 (Jeff): Print label opens the print dialog on every browser. Printing a PDF inside a page is unreliable (Safari and the
   // PDF viewer refuse), so the label PDF (passed through the ship-label function) is drawn to a picture with pdf.js, placed on a plain
   // page sized to the label (4×6 by default) and that page prints. Works on desktop Chrome/Safari/Edge and iPhone (AirPrint).
   const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);

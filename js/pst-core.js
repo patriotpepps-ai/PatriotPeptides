@@ -7,7 +7,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   "use strict";
   const CFG_STOCK_CLASS = () => { try { if (!CFG.showStock && !/owner\.html|admin|inventory|manual-order/.test(location.pathname)) document.documentElement.classList.add("nostock"); } catch {} };
   const CFG = {
-    showStock: false,                      // Jeff: shoppers never see stock levels (In stock / Low / Limited). Sold out still shows. Counts are still kept for the owner app. Set true for a Jimmie-style stock display.
+    showStock: false,                      // Jeff: shoppers never see stock levels (In stock / Low / Limited). Sold out still shows. Counts are still kept for the owner app. Set true to show them.
     url: "https://aoovvhbjugmqevwvekku.supabase.co",
     key: "sb_publishable_TBBWnARIoBJwvvJQAxJ0ug_Rw23NDsU",
     venmo: "Patriot-peptides-USA",              // Venmo handle for the one-tap pay button
@@ -79,7 +79,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     return rows.some(r => r && r.is_active === true); // Dec 23 2026: a switched-off owner login is not an owner (a matching email used to be enough to open the owner app)
   }
   const customerName = (p = {}, u = {}) => [p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || u.user_metadata?.full_name || u.email || "Customer";
-  const firstName = (p = {}, u = {}) => { // a real first name, or a friendly one from the email (mike.weaver2013@ → Mike), never the raw address
+  const firstName = (p = {}, u = {}) => { // a real first name, or a friendly one from the email (jane.doe88@ → Jane), never the raw address
     const n = String(p?.first_name || p?.full_name || u?.user_metadata?.first_name || u?.user_metadata?.full_name || "").trim().split(/\s+/)[0];
     if (n) return n;
     const e = (String(u?.email || "").split("@")[0].split(/[._\-+\d]+/).find(x => x.length > 1) || "");
@@ -186,8 +186,8 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     const name = `${p.display_name} ${p.product_key}`; for (const [re, col] of COLOR_RULES) if (re.test(name)) return col; return "Blue"; };
   const vialHex = p => { const c = vialColorName(p); return /^#/.test(c) ? c : LABEL_COLORS[c.toLowerCase()]; };
   const vialName = p => String(p.label_line_1 || p.display_name || "").replace(/\s*\(.*\)\s*/, "").toUpperCase();
-  const vialStrength = p => { const v = String(p.strength || "").replace(/\s+/g, " ").trim(); return /^b-?12\b/i.test(String(p.display_name || "")) ? v.replace(/\/.*$/, "") : v; }; // B12 label reads "10mg" (Mike's rule)
-  // Mike's rules (Oct 2026): what the liquid below the label looks like. Everything else shows the white powder cake.
+  const vialStrength = p => { const v = String(p.strength || "").replace(/\s+/g, " ").trim(); return /^b-?12\b/i.test(String(p.display_name || "")) ? v.replace(/\/.*$/, "") : v; }; // B12 label reads "10mg"
+  // Oct 2026: what the liquid below the label looks like. Everything else shows the white powder cake.
   const LIQUID = [[/^b-?12\b/i, "#a3122a"], [/ghk(?:-?cu)?|\bglow\b|\bklow\b|\bglw\b|\bklw\b/i, "#3d7fe6"], [/5-?amino/i, "#f0a35e"]]; // Patriot: GHK / GHK-Cu / Glow / GLW / Klow / KLW powders are blue, 5-Amino cream-orange
   const vialLiquid = p => { const s = `${p.display_name || ""} ${p.product_key || ""} ${p.label_line_1 || ""}`; return (LIQUID.find(([re]) => re.test(s)) || [])[1] || ""; };
   // v112 (Jeff, Nov 19 2026): liquids (PP-BAC-W and anything sold by the ml, or a Supply item) show as clear liquid, not the powder cake

@@ -1,4 +1,4 @@
--- 99i (Nov 19 2026, Mike/Jeff): group orders for partners (Runners + Vendors).
+-- 99i (Nov 19 2026, Jeff): group orders for partners (Runners + Vendors).
 -- Jeff sets an order date and a cutoff. Partners add kits from their own tier's price sheet until the cutoff (nothing is paid yet).
 -- Jeff sees the combined totals, then submits: each partner's part becomes a normal partner order (awaiting payment).
 -- Pricing privacy: a partner can only ever read their own lines, priced from their own tier. Nobody but owners sees other partners

@@ -697,7 +697,7 @@ body.oapp #updbar{bottom:calc(76px + var(--safe) + 12px)}@media(min-width:900px)
 .sheet>.sx{position:sticky;top:0;float:right;margin:-18px -12px -40px 0;z-index:6;border-radius:50%;background:var(--card);width:44px;height:44px}
 .sheetwrap.top .sheet>.sx{position:absolute;float:none;margin:0;top:calc(6px + env(safe-area-inset-top,0px))}
 .pomatch{margin-top:6px;display:inline-flex}
-/* v5.10: report queue for Mike, Today card, update details */
+/* v5.10: report queue, Today card, update details */
 .htwhat{margin:4px 0;font-size:14.5px;line-height:1.5;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .htshots{display:flex;gap:8px;overflow-x:auto;margin:6px 0}.htshots img{width:84px;height:150px;object-fit:cover;object-position:top;border-radius:8px;border:1px solid var(--line2);display:block}
 .htoday{display:flex;align-items:center;gap:12px;border:1px solid var(--line2);background:var(--card);border-radius:12px;padding:12px 14px;margin:0 0 12px;color:var(--ink);text-decoration:none}.htoday>svg:first-child{color:var(--gold2);flex:none}.htoday span{flex:1;min-width:0}.htoday b{display:block;font-size:15px}.htoday small{display:block;color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the PST schema dumps (from /home/claude/ppu/db/pst-schema) into server/sql, replacing Jimmie's
+"""Copy the PST schema dumps (from /home/claude/ppu/db/pst-schema) into server/sql, replacing the old
 project refs with the __PPU_SUPABASE_REF__ placeholder. Re-runnable."""
 import pathlib, shutil, re
 

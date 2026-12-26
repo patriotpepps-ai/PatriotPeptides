@@ -44,8 +44,21 @@
 <p class="small" style="margin:0">${panel(p) ? `${esc(panel(p))}<br>` : ""}${left(p)}</p>
 ${sum(p) || p.organizerLabel ? `<details class="small muted"><summary>Details</summary><p style="margin:6px 0 0">${[sum(p), p.organizerLabel ? `Organizer: ${esc(p.organizerLabel)}` : "", esc(p.code)].filter(Boolean).join("<br>")}</p></details>` : ""}
 ${sh?.status === "paid" ? `<p class="small okc" style="margin:0">Gold Standard shows your ${usd(sh.amountCents)} share as paid.</p>` : ""}${r.payments.map(x => `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:6px"><span style="min-width:0;overflow-wrap:anywhere">${esc(x.who)} paid ${usd(x.cents)}${x.method ? ` · ${esc(x.method)}` : ""}</span><button class="btn ghost sm" type="button" data-punpay="${esc(x.id)}" aria-label="Remove ${esc(x.who)}'s payment">Remove</button></div>`).join("")}
+${live && inn && need(p) ? `<button class="btn primary wide" type="button" data-pinvite>Invite people (${need(p)} more needed)</button>` : ""}${p.status === "ordered" && r.role === "organizer" ? `<button class="btn primary wide" type="button" data-plab>See the lab order</button>` : ""}
 <a class="btn ${live && !inn ? "primary" : "ghost"} wide" href="${esc(link(p))}" target="_blank" rel="noopener">Open on Gold Standard</a>
 ${over(r) ? "" : `<button class="btn ghost wide" type="button" data-ppay>${r.payments.length ? "Log another payment" : inn ? "Log a payment" : "We joined this one"}</button>`}${r.joined && !r.payments.length && !sh && r.role !== "organizer" ? `<button class="linkish" type="button" data-pleave>We're not in this one</button>` : ""}</article>`;
+  }
+  const need = p => Math.max(0, Number(p.targetContributors || 0) - Number(p.paidShares || 0));
+  const invite = p => `Want to split a lab test with me? It's ${title(p)}${panel(p) ? ` (${panel(p)})` : ""} at Gold Standard Analytics. Your share is ${usd(p.shareCents)}, and we need ${need(p)} more ${need(p) === 1 ? "person" : "people"} by ${new Date(p.deadlineAt).toLocaleDateString("en-US", { timeZone: "America/Chicago", weekday: "long", month: "long", day: "numeric" })}. Everyone who pays gets the certificate. Shares are final, so there's no refund if it doesn't fill.\n\nJoin here: ${link(p)}`;
+  function inviteSheet(r) {
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Invite people</h2><p class="muted small" style="margin:0">${esc(title(r.pool))}. Change the words if you like. ${r.pool.visibility === "private" ? "Anyone with this link can join, so only send it to people you want in." : ""}</p><label>Message<textarea rows="9" data-pmsg>${esc(invite(r.pool))}</textarea></label>
+<button class="btn primary wide" type="button" data-ptext>Text it</button>${navigator.share ? `<button class="btn ghost wide" type="button" data-pshare>Send another way</button>` : ""}<button class="btn ghost wide" type="button" data-pcopy>Copy</button></div>`, { label: "Invite people" });
+    const msg = () => w.querySelector("[data-pmsg]").value;
+    w.addEventListener("click", async e => {
+      if (e.target.closest("[data-ptext]")) location.href = `sms:${/iphone|ipad/i.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(msg())}`;
+      else if (e.target.closest("[data-pshare]")) { try { await navigator.share({ text: msg() }); } catch (er) { if (er?.name !== "AbortError") P.toast("Couldn't open sharing. Use Copy."); } }
+      else if (e.target.closest("[data-pcopy]")) { try { await navigator.clipboard.writeText(msg()); P.toast("Copied"); } catch { P.toast("Couldn't copy"); } }
+    });
   }
   function draw() {
     const all = rows(), seen = all.filter(r => !r.hidden), hid = all.filter(r => r.hidden), old = seen.filter(r => isIn(r) && over(r)), mine = seen.filter(r => isIn(r) && !over(r)).sort((a, b) => (a.pool.status === "open" ? 0 : 1) - (b.pool.status === "open" ? 0 : 1) || String(a.pool.deadlineAt).localeCompare(String(b.pool.deadlineAt))), openNow = seen.filter(r => !isIn(r) && r.pool.status === "open" && new Date(r.pool.deadlineAt) > Date.now());
@@ -86,6 +99,7 @@ ${!d.access ? `<div class="notice" style="border-color:#C8102E"><b>One more step
     if (!el || !d || !el.contains(e.target)) return; const b = e.target.closest("button"); if (!b) return;
     if (b.matches("[data-padd]")) return addSheet(); if (b.matches("[data-pkey]")) return keySheet(); if (b.matches("[data-pold]")) { showOld = !showOld; return draw(); } if (b.matches("[data-phid]")) { showHidden = !showHidden; return draw(); }
     const c = b.closest("[data-pool]"), r = c && rows().find(x => x.code === c.dataset.pool); if (!r) return;
+    if (b.matches("[data-pinvite]")) return inviteSheet(r); if (b.matches("[data-plab]")) { document.querySelector('[data-gtab="lab"]')?.click(); return scrollTo(0, 0); }
     if (b.matches("[data-ppay]")) return paySheet(r);
     const ref = { code: r.pool.inviteCode || r.code }, act = b.matches("[data-phide]") ? ["pool_save", { ...ref, hidden: b.dataset.phide === "1" }] : b.matches("[data-pleave]") ? ["pool_save", { ...ref, joined: false }] : b.matches("[data-punpay]") ? ["pool_unpay", { ...ref, id: b.dataset.punpay }] : null;
     if (!act) return; if (act[0] === "pool_unpay" && !confirm("Remove this payment from your records?")) return;

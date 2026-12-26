@@ -316,7 +316,23 @@ async function action(req: Request, body: any) {
       return out({ ok: true, reference: ref, paymentUrl: pay.hostedUrl || null, shipping: r.shipping || null, nextAction: r.nextAction || r.shipping?.nextAction || null });
     } catch (e) { const g = e as GsaError; return out({ error: g.message, code: g.code, details: g.details }, g.status || 500); }
   }
-  if (act === "order_detail") { const ref = encodeURIComponent(String(body.reference || "")); const [o, eta] = await Promise.all([gsa(`/orders/${ref}`).then(unwrap), gsa(`/orders/${ref}/eta`).then(unwrap).catch(() => null)]); return out({ order: o, eta }); }
+  if (act === "lab_orders") { // Dec 26 2026 (Jeff): every order on his Gold Standard account, wherever it was placed (their site, a pool, here)
+    const [o, r] = await Promise.all([gsa("/orders?limit=100").then(unwrap), gsa("/results?limit=100").then(unwrap).catch(() => ({ results: [] }))]);
+    const all = (o.orders || []) as any[], live = all.filter(x => x.status !== "cancelled"), certs = (r.results || []) as any[];
+    const same = (a: unknown, b: unknown) => !!norm(a) && norm(a) === norm(b);
+    const rows = await Promise.all(live.slice(0, 15).map(async x => {
+      let d: any = x, partial = false; try { const j = unwrap(await gsa(`/orders/${encodeURIComponent(x.orderNumber)}`)); d = j.order || j; } catch { partial = true; }
+      const mine = certs.filter(c => c.orderId === x.id && !c.superseded), used = new Set<string>();
+      const samples = (d.items || []).map((i: any) => { // a certificate belongs to the sample with its lot number, else the one with its compound
+        const c = mine.find(c => !used.has(c.accessionNumber) && same(c.lotNumber, i.lotNumber) && same(c.compound, i.compoundName)) || mine.find(c => !used.has(c.accessionNumber) && same(c.compound, i.compoundName) && (!i.lotNumber || !c.lotNumber));
+        if (c) used.add(c.accessionNumber); return { compound: i.compoundName, lot: i.lotNumber, count: i.sampleCount || 1, cert: c ? c.accessionNumber : null, certStatus: c?.status || null }; });
+      return { reference: x.orderNumber, status: d.status, created: x.createdAt, received: d.receivedAt || null, cents: x.totalCents, rush: !!x.expedited, pool: /^GSA-POOL-/.test(d.clientReference || "") ? d.clientReference : null, partial, samples, sampleCount: x.sampleCount,
+        tests: (d.tests || []).map((t: any) => t.testName), paid: d.payment ? d.payment.status === "paid" : null, payUrl: d.payment && d.payment.status !== "paid" ? d.payment.hostedUrl || null : null,
+        tracking: d.shipment?.trackingNumber || null, trackingUrl: d.shipment?.trackingUrl || null, carrier: d.shipment?.carrierName || null, labelReady: !!d.shipment?.labelUrl && !d.shipment?.voidedAt };
+    }));
+    return out({ orders: rows, cancelled: all.length - live.length, more: Math.max(0, live.length - rows.length) });
+  }
+  if (act === "order_detail") { const ref = encodeURIComponent(String(body.reference || "")); const [o, eta] = await Promise.all([gsa(`/orders/${ref}`).then(unwrap), gsa(`/orders/${ref}/eta`).then(unwrap).catch(() => null)]); return out({ order: o.order || o, eta: eta?.eta || eta }); }
   if (act === "label") return out(await gsa(`/orders/${encodeURIComponent(String(body.reference || ""))}/shipment/label`));
   if (act.startsWith("pool")) return await poolAction(act, body);
   if (act === "set_key") return await setKey(String(body.key || "").trim());

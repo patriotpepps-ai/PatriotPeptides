@@ -22,7 +22,7 @@
   }
 
   const PILL = { attached: ["On the site", "ok"], suggested: ["Needs you", "pend"], unmatched: ["Needs you", "pend"], failed: ["Didn't pass", "bad"], retracted: ["Withdrawn", "bad"], dismissed: ["Hidden", "pend"] };
-  const STATUS = { placed: "Placed", invoice_sent: "Waiting on payment", overdue: "Payment overdue", paid: "Paid", label_generated: "Label ready", in_transit: "On the way to the lab", sample_received: "At the lab", in_lab: "Testing", reporting: "Writing the report", completed: "Done" };
+  const STATUS = { placed: "Placed", submitted: "Placed", received: "At the lab", published: "Done", invoice_sent: "Waiting on payment", overdue: "Payment overdue", paid: "Paid", label_generated: "Label ready", in_transit: "On the way to the lab", sample_received: "At the lab", in_lab: "Testing", reporting: "Writing the report", completed: "Done" };
 
   // Dec 26 2026 (Jeff): two tabs. Shared pools (ppu-owner-pools.js) first; a certificate that needs him opens the other one
   function pane(root) {
@@ -48,11 +48,10 @@ ${need.length ? `<h2 class="serif osec">Needs you <span class="muted small">(${n
 <small class="muted">${cert(c)}${c.lot ? ` · Lot ${esc(c.lot)}` : ""}${c.verdict && c.verdict !== "unknown" ? ` · ${esc(c.verdict)}` : ""}</small>${c.note ? `<p class="small">${esc(c.note)}</p>` : ""}
 <label>Goes on<select data-gpick>${opts(c.candidates)}</select></label><div class="hask"><button class="btn primary sm" type="button" data-gattach>Attach</button><button class="btn ghost sm" type="button" data-gdismiss>Not ours</button></div></div>`).join("")}` : ""}
 <div class="pmtop" style="margin-top:14px"><button class="btn primary" type="button" data-gorder>Order a test</button><button class="btn ghost" type="button" data-gadd>Add a certificate by number</button></div>
-<h2 class="serif osec">Test orders</h2>${s.orders.length ? `<div class="rtable">${s.orders.map(o => `<div class="osheet"><div class="emhd"><b>${esc(o.reference)}</b><span class="opill ${o.status === "completed" ? "ok" : "pend"}">${esc(STATUS[o.status] || o.status || "Placed")}</span></div>
-<small class="muted">${P.fmtDate(o.created_at)} · ${esc((o.items || []).map(i => byKey[i.product_key] ? pname(byKey[i.product_key]) : i.compound).join(", "))}${o.total_cents ? ` · ${usd(o.total_cents)}` : ""}</small>
-<div class="hask">${o.payment_url && ["placed", "invoice_sent", "overdue"].includes(o.status || "placed") ? `<a class="btn primary sm" href="${esc(o.payment_url)}" target="_blank" rel="noopener">Pay</a>` : ""}<button class="btn ghost sm" type="button" data-glabel="${esc(o.reference)}">Shipping label</button><button class="btn ghost sm" type="button" data-gtrack="${esc(o.reference)}">Track</button></div></div>`).join("")}</div>` : `<p class="muted small">No test orders from the app yet.</p>`}
+<h2 class="serif osec">Lab orders</h2><div data-gorders><p class="muted small">Loading your orders…</p></div>
 <h2 class="serif osec">Certificates</h2>${rest.length ? `<div class="rtable">${rest.map(c => { const pl = PILL[c.status] || [c.status, "pend"]; return `<div class="osheet"><div class="emhd"><b>${esc(c.product_key && byKey[c.product_key] ? pname(byKey[c.product_key]) : c.compound || c.accession)}</b><span class="opill ${pl[1]}">${esc(pl[0])}</span></div><small class="muted">${cert(c)}${c.lot ? ` · Lot ${esc(c.lot)}` : ""} · ${P.fmtDate(c.updated_at)}</small>${c.note ? `<p class="small muted">${esc(c.note)}</p>` : ""}</div>`; }).join("")}</div>` : `<p class="muted small">Nothing yet. When Gold Standard publishes a certificate it shows up here.</p>`}
 <p class="muted small" style="margin-top:14px">Tip: when you send samples any other way (their website or Telegram), put the product code in the lot field, like <b>PP-2-TZ-20MG · vendor lot</b>. The code is on each product in Products (and in the list when you order a test).</p>`;
+    labOrders(root.querySelector("[data-gorders]"), s.orders);
     return need.length;
   }
 
@@ -64,7 +63,7 @@ ${need.length ? `<h2 class="serif osec">Needs you <span class="muted small">(${n
     if (card && t.closest("[data-gdismiss]")) { try { await api("dismiss", { accession: card.dataset.gneed }); pane(el); } catch (er) { P.toast(er.message); } return; }
     if (t.closest("[data-gadd]")) { addSheet(); return; }
     if (t.closest("[data-gorder]")) { orderSheet(); return; }
-    const lb = t.closest("[data-glabel]"); if (lb) { lb.disabled = true; try { const r = await api("label", { reference: lb.dataset.glabel }); const d = r.data || r; const u = d.url || d.labelUrl || d.downloadUrl || (r.pdfBase64 ? URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdfBase64), c => c.charCodeAt(0))], { type: "application/pdf" })) : ""); if (u) window.open(u, "_blank", "noopener"); else P.toast(d.message || "The label isn't ready yet. It's made once the order is paid."); } catch (er) { P.toast(/not.?found|404|not ready/i.test(er.message) ? "The label isn't ready yet. It's made once the order is paid." : er.message); } lb.disabled = false; return; }
+    const lb = t.closest("[data-glabel]"); if (lb) { labelSheet(lb.dataset.glabel); return; }
     const tr = t.closest("[data-gtrack]"); if (tr) { trackSheet(tr.dataset.gtrack); return; }
   }
 
@@ -74,11 +73,38 @@ ${need.length ? `<h2 class="serif osec">Needs you <span class="muted small">(${n
     w.querySelector("form").addEventListener("submit", async e => { e.preventDefault(); const st = w.querySelector(".status"); st.textContent = "Checking with Gold Standard…"; try { await api("add", { accession: (window.PSTGSA?.acc(e.target.acc.value) || e.target.acc.value.trim()) }); P.closeSheet?.(); pane(el); } catch (er) { st.textContent = er.message; st.className = "status bad"; } });
   }
 
+  // Dec 26 2026 (Jeff): every order on his Gold Standard account, not only the ones placed here
+  const clean = t => String(t || "").replace(/\b(?:(?:bacteriostatic|bac|sterile)\s+)?water\b/gi, "PP-BAC-W");
+  const day = x => new Date(x).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
+  const okUrl = u => /^https:\/\//.test(u || "");
+  async function labOrders(box, local) {
+    let r; try { r = await api("lab_orders"); } catch (e) { if (box.isConnected) box.innerHTML = `<p class="notice err">Couldn't load your lab orders: ${esc(e.message)}</p>`; return; }
+    if (!box.isConnected) return;
+    const pay = Object.fromEntries((local || []).map(o => [o.reference, o.payment_url]));
+    box.innerHTML = (r.orders.length ? `<div class="rtable">${r.orders.map(o => {
+      const done = ["completed", "published"].includes(o.status), got = o.samples.filter(s => s.cert).length, ship = o.status === "label_generated" && o.labelReady, url = o.paid === false ? o.payUrl || pay[o.reference] : "";
+      return `<article class="osheet" data-lab="${esc(o.reference)}" style="border:1px solid var(--line);border-radius:10px;padding:14px"><div class="emhd" style="margin:0"><b>${esc(o.reference)}</b><span class="opill ${done ? "ok" : ship || url ? "bad" : "ship"}">${esc(ship ? "Ship it" : STATUS[o.status] || String(o.status || "Placed").replace(/_/g, " "))}</span></div>
+<small class="muted">${day(o.created)}${o.pool ? " · Shared pool" : ""}${o.rush ? " · Rush" : ""}${o.cents ? ` · ${usd(o.cents)}` : ""}${o.received ? ` · Lab got it ${day(o.received)}` : ""}</small>
+${ship ? `<p class="small" style="margin:0"><b>Your turn:</b> print the label and mail ${o.sampleCount === 1 ? "one sealed vial" : `your ${Number(o.sampleCount)} samples`}.</p>` : ""}
+${o.samples.map(s => `<div class="small" style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line)"><span style="min-width:0;overflow-wrap:anywhere"><b>${esc(clean(s.compound))}</b>${s.count > 1 ? ` × ${Number(s.count)}` : ""}${s.lot ? `<br><span class="muted">Lot ${esc(s.lot)}</span>` : ""}</span>${s.cert ? `<a class="linkish" style="text-align:right;flex:none" href="https://www.goldstandardanalytics.com/coa/${esc(s.cert)}" target="_blank" rel="noopener">${s.certStatus === "retracted" ? "Withdrawn" : "Certificate"} ↗</a>` : `<span class="muted" style="text-align:right;flex:none">${done ? "See their site" : o.received || ["sample_received", "in_lab", "reporting"].includes(o.status) ? "Waiting on results" : "Not at the lab yet"}</span>`}</div>`).join("") || `<p class="small muted" style="margin:0">${Number(o.sampleCount || 0)} sample${o.sampleCount === 1 ? "" : "s"}</p>`}
+${o.samples.length > 1 && !done && got ? `<small class="muted">${got} of ${o.samples.length} certificates back</small>` : ""}
+<div class="hask">${okUrl(url) ? `<a class="btn primary sm" href="${esc(url)}" target="_blank" rel="noopener">Pay</a>` : ""}${o.labelReady && ["label_generated", "paid", "submitted", "placed"].includes(o.status) ? `<button class="btn ${ship ? "primary" : "ghost"} sm" type="button" data-glabel="${esc(o.reference)}">Label &amp; packing</button>` : ""}<button class="btn ghost sm" type="button" data-gtrack="${esc(o.reference)}">Where is it?</button></div></article>`; }).join("")}</div>` : `<p class="muted small">No lab orders yet.</p>`)
+      + (r.more ? `<p class="muted small">${r.more} older order${r.more === 1 ? "" : "s"} on Gold Standard's site.</p>` : "") + (r.cancelled ? `<p class="muted small">${r.cancelled} cancelled order${r.cancelled === 1 ? " isn't" : "s aren't"} shown.</p>` : "");
+  }
+  async function labelSheet(ref) {
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Label &amp; packing</h2><p class="muted small" style="margin:0">${esc(ref)}</p><div data-glb><p class="muted small">Loading…</p></div></div>`, { label: "Label and packing" }), box = w.querySelector("[data-glb]");
+    try { const r = await api("label", { reference: ref }), d0 = r.data || r, d = d0.label || d0, u = d.labelUrl || d.url || d.downloadUrl || (r.pdfBase64 ? URL.createObjectURL(new Blob([Uint8Array.from(atob(r.pdfBase64), c => c.charCodeAt(0))], { type: "application/pdf" })) : "");
+      if (!u || d.voidedAt) { box.innerHTML = `<p class="small">The label isn't ready yet. It's made once the order is paid.</p>`; return; }
+      const steps = (d.packingInstructions?.steps || []).map(s => clean(s).replace(/\s*\(gsa\.[^)]*\)/g, ""));
+      box.innerHTML = `<a class="btn primary wide" href="${esc(u)}" target="_blank" rel="noopener">Open the label to print</a>${d.trackingNumber ? `<p class="small muted">${esc(d.serviceName || d.carrierName || "Tracking")} · ${esc(d.trackingNumber)}</p>` : ""}${steps.length ? `<h3 class="serif" style="margin:12px 0 4px">How to pack it</h3><ol class="small" style="margin:0;padding-left:20px;display:grid;gap:8px;overflow-wrap:anywhere">${steps.map(s => `<li>${esc(s)}</li>`).join("")}</ol>` : ""}`;
+    } catch (er) { box.innerHTML = `<p class="${/not.?found|404|not ready|isn't installed/i.test(er.message) ? "small" : "notice err"}">${/not.?found|404|not ready|isn't installed/i.test(er.message) ? "The label isn't ready yet. It's made once the order is paid." : esc(er.message)}</p>`; }
+  }
+  const STAGE = { order_placed: "Order placed", payment: "Paid", shipping_label: "Label made", in_transit: "On the way to the lab", sample_received: "At the lab", in_lab: "Testing", reporting: "Second person checks the results", published: "Certificate ready" };
   async function trackSheet(ref) {
-    const w = P.sheet(`<div class="osheet"><h2 class="serif">Order ${esc(ref)}</h2><div data-gtr><p class="muted small">Loading…</p></div></div>`, { label: "Track order" });
-    try { const r = await api("order_detail", { reference: ref }), o = r.order || {}, eta = r.eta || {};
-      const tl = (o.timeline || o.history || []).map(x => `<li class="ok">${esc(STATUS[x.toStatus || x.to_status] || x.toStatus || x.to_status || "")}<small class="muted"> · ${P.fmtDate(x.at || x.timestamp || x.created_at)}</small></li>`).join("");
-      w.querySelector("[data-gtr]").innerHTML = `<p><span class="opill pend">${esc(STATUS[o.status] || o.status || "")}</span></p>${eta.eta || eta.estimatedCompletion ? `<p class="small">Estimated: ${esc(P.fmtDate(eta.eta || eta.estimatedCompletion))} <span class="muted">(not a promise)</span></p>` : ""}${tl ? `<ol class="track">${tl}</ol>` : ""}${o.shipment?.trackingNumber ? `<p class="small">Tracking: ${esc(o.shipment.trackingNumber)}</p>` : ""}`;
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Where is it?</h2><p class="muted small" style="margin:0">${esc(ref)}</p><div data-gtr><p class="muted small">Loading…</p></div></div>`, { label: "Track order" });
+    try { const r = await api("order_detail", { reference: ref }), o = r.order || {}, sh = o.shipment || {}, st = r.eta?.stages || [];
+      w.querySelector("[data-gtr]").innerHTML = `${st.length ? st.map(x => `<div style="display:flex;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);${x.status === "upcoming" ? "opacity:.6" : ""}"><span aria-hidden="true" style="flex:none;width:18px">${x.status === "completed" ? "✓" : x.status === "current" ? "●" : "○"}</span><span style="flex:1">${x.status === "current" ? "<b>" : ""}${esc(STAGE[x.stage] || x.title || "")}${x.status === "current" ? "</b> <small>(now)</small>" : ""}</span><small class="muted">${x.occurredAt ? day(x.occurredAt) : ""}</small></div>`).join("") : `<p>${esc(STATUS[o.status] || o.status || "")}</p>`}
+${sh.trackingNumber ? `<p class="small" style="overflow-wrap:anywhere">${esc(sh.carrierName || "Tracking")}: ${okUrl(sh.trackingUrl) ? `<a class="linkish" href="${esc(sh.trackingUrl)}" target="_blank" rel="noopener">${esc(sh.trackingNumber)} ↗</a>` : esc(sh.trackingNumber)}</p>` : ""}<p class="muted small">Gold Standard doesn't give finish dates.</p>`;
     } catch (er) { w.querySelector("[data-gtr]").innerHTML = `<p class="notice err">${esc(er.message)}</p>`; }
   }
 
@@ -148,7 +174,7 @@ ${plan.length > 1 ? `<p class="small muted">Split in ${plan.length} because Gold
           const o = await api("order", { quoteId: r.quoteId, quoteToken: r.token, items: r.items, tests: r.testIds, idempotencyKey: k });
           done.push(o); if (o.paymentUrl) window.open(o.paymentUrl, "_blank", "noopener");
         }
-        q("[data-gquote]").innerHTML = `<div class="notice ok" style="margin-top:10px"><b>Ordered: ${esc(done.map(d => d.reference).join(", "))}</b><p class="small">Pay in the page that opened (or tap Pay on the order). The shipping label is made once it's paid: open it from Test orders and print it.</p>${done.map(d => (d.shipping?.packingInstructions?.steps || []).length ? `<ol class="small">${d.shipping.packingInstructions.steps.map(s => `<li>${esc(typeof s === "string" ? s : s.text || s.step || "")}</li>`).join("")}</ol>` : "").join("")}</div>`;
+        q("[data-gquote]").innerHTML = `<div class="notice ok" style="margin-top:10px"><b>Ordered: ${esc(done.map(d => d.reference).join(", "))}</b><p class="small">Pay in the page that opened (or tap Pay on the order). The shipping label is made once it's paid: open it from Lab orders and print it.</p>${done.map(d => (d.shipping?.packingInstructions?.steps || []).length ? `<ol class="small">${d.shipping.packingInstructions.steps.map(s => `<li>${esc(typeof s === "string" ? s : s.text || s.step || "")}</li>`).join("")}</ol>` : "").join("")}</div>`;
         st.textContent = ""; pane(el);
       } catch (er) { st.textContent = er.code === "SHIPPING_PRICE_CHANGED" ? "The shipping price changed. Tap Get the price again." : er.message; st.className = "status bad"; b.disabled = false; }
     });

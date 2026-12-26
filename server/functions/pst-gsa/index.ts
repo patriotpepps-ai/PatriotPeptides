@@ -112,8 +112,27 @@ async function bell(title: string, body: string) {
   if (rows.length) await db.from("pst_inbox").insert(rows);
 }
 
+// Dec 26 2026 (Jeff): the lab reports page reads the lab, lot and purity from the label. The lab's data often has no purity, so it comes from the certificate PDF.
+const purityIn = (text: string) => { // only when every purity figure on the certificate agrees; a blend with several, or none, shows no number
+  const found = [...String(text || "").replace(/\s+/g, " ").matchAll(/\bp ?u ?r ?i ?t ?y\b(?: \((?:hplc|area)[^)]{0,20}\))? ?:? ?(\d{2,3}(?:\.\d{1,3})?) ?%/gi)].map(m => m[1]), one = [...new Set(found)];
+  return one.length === 1 && Number(one[0]) > 0 && Number(one[0]) <= 100 ? one[0] : "";
+};
+async function labelFor(acc: string, lot: string, key: string) {
+  const plain = lotLabel(lot, key); let purity = "", issued = "";
+  try {
+    const j = unwrap(await gsa(`/results/${encodeURIComponent(acc)}`)), r = j.result || j; issued = String(r.issuedAt || r.publishedAt || "").slice(0, 10);
+    if (Number(r.purityPercent) > 0) purity = String(r.purityPercent);
+    else if (/^https:\/\//.test(r.pdfUrl || "")) {
+      const res = await fetch(r.pdfUrl, { signal: AbortSignal.timeout(15000) });
+      if (res.ok) { const { extractText, getDocumentProxy } = await import("npm:unpdf@0.12.1"); const { text } = await extractText(await getDocumentProxy(new Uint8Array(await res.arrayBuffer())), { mergePages: true }); purity = purityIn(text as string); }
+    }
+  } catch (e) { console.error("pst-gsa label", acc, (e as Error).message); }
+  const lotPart = plain.replace(/^View COA(?: · )?/, ""), day = /^\d{4}-\d\d-\d\d$/.test(issued) ? new Date(`${issued}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }) : "";
+  return ["Gold Standard Analytics", lotPart, day, purity ? `${purity}%` : ""].filter(Boolean).join(" · ");
+}
+
 async function attach(acc: string, key: string, lot: string, lotId: string | null = null) {
-  const fields = { coa_url: certUrl(acc), coa_label: lotLabel(lot, key), updated_at: now() };
+  const fields = { coa_url: certUrl(acc), coa_label: await labelFor(acc, lot, key), updated_at: now() };
   const a = await db.from("product_catalog").update(fields).eq("product_key", key); if (a.error) throw a.error;
   await db.from("product_inventory").update(fields).eq("product_key", key); // the owner app keeps both in step
   await stampLot(key, acc, lotId).catch(e => console.error("pst-gsa stampLot", (e as Error).message));

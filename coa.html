@@ -42,7 +42,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const c = window.PST.client();
       if (!rows) { const { data, error } = await c.from("coa_records").select("peptide_name,strength,lot_number,storage_path").eq("is_published", true).limit(1000); if (error) throw error; rows = data || []; }
       const m = rows.filter(r => (!q || String(r.peptide_name).toLowerCase().includes(q)) && (!s || String(r.strength).toLowerCase().replace(/\s+/g, "").includes(s)) && (!l || String(r.lot_number).toLowerCase() === l));
-      out.innerHTML = m.length ? m.map(r => `<article class="coarow"><div><b>${esc(r.peptide_name)} ${esc(r.strength)}</b><small>Lot ${esc(r.lot_number)}</small></div><a class="btn primary sm" target="_blank" rel="noopener" href="${esc(c.storage.from("coa-pdfs").getPublicUrl(r.storage_path).data.publicUrl)}">View COA</a></article>`).join("")
+      out.innerHTML = m.length ? m.map(r => `<article class="coarow"><div><b>${esc(r.peptide_name)} ${esc(r.strength)}</b><small>Lot ${esc(r.lot_number)}</small></div><a class="btn primary sm" target="_blank" rel="noopener" href="${esc(/^coa\//.test(r.storage_path) ? r.storage_path : c.storage.from("coa-pdfs").getPublicUrl(r.storage_path).data.publicUrl)}">View COA</a></article>`).join("")
         : `<p class="muted">No published certificate matches that yet. Check the lot number on the vial, or <a href="contact.html">contact us</a> and we'll send it.</p>`;
     } catch { out.innerHTML = `<p class="notice err">Certificate search is unavailable right now. Please try again in a minute.</p>`; }
   }

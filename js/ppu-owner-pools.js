@@ -16,7 +16,7 @@
   const title = p => { const c = (p.compounds || []).join(", "), t = String(p.title || ""); return clean(!t || t === `${c} — ${p.category}` ? c || t || p.code : t); };
   const sum = p => { const n = Number(p.targetContributors), fee = Number(p.feeCents); if (!(n > 0) || !(p.panelTotalCents > 0) || !(fee >= 0)) return "";
     return `${p.shippingCents ? `(${usd(p.panelTotalCents)} + ${usd(p.shippingCents)} shipping label)` : usd(p.panelTotalCents)} ÷ ${n} = ${usd(p.shareCents - fee)}, plus ${usd(fee)} collection fee`; };
-  let el = null, api = null, d = null, showHidden = false;
+  let el = null, api = null, d = null, showHidden = false, showOld = false;
 
   const left = p => {
     const md = x => new Date(x).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" }), at = new Date(p.deadlineAt), ms = at - Date.now();
@@ -32,10 +32,12 @@
     d.open.forEach(p => { at(p.code).pool = p; }); d.saved.forEach(s => { const r = at(s.code); r.pool = r.pool || s.pool; r.payments = s.payments || []; r.joined = s.joined; r.hidden = s.hidden; });
     d.mine.forEach(p => { const r = at(p.code); r.pool = p; r.share = p.myShare; r.role = p.role; }); return [...by.values()].filter(r => r.pool?.code);
   }
+  // cancelled or expired with nothing paid by him: Gold Standard keeps every one ever started, so these fold away
+  const over = r => ["cancelled", "expired"].includes(r.pool.status) && !r.joined && !r.payments.length && !["paid", "refunded"].includes(r.share?.status);
   const isIn = r => r.joined || r.role === "organizer" || ["pending", "paid"].includes(r.share?.status);
   function card(r) {
     const p = r.pool, inn = isIn(r), sh = r.share, live = p.status === "open" && new Date(p.deadlineAt) > Date.now();
-    const pill = r.role === "organizer" ? ["Yours", "ok"] : sh?.status === "pending" && !r.payments.length ? ["Not paid yet", "bad"] : inn ? ["Joined", "ok"] : null;
+    const pill = over(r) ? ["Closed", "bad"] : r.role === "organizer" ? ["Yours", "ok"] : sh?.status === "pending" && !r.payments.length ? ["Not paid yet", "bad"] : inn ? ["Joined", "ok"] : null;
     return `<article class="osheet" data-pool="${esc(p.code)}" style="border:1px solid var(--line);border-radius:10px;padding:14px${inn ? ";border-left:3px solid #C8102E" : ""}"><div class="emhd" style="margin:0">${pill ? `<span class="opill ${pill[1]}">${pill[0]}</span>` : `<small class="muted">${esc(p.code)}</small>`}<button class="btn ghost sm" type="button" data-phide="${r.hidden ? 0 : 1}">${r.hidden ? "Show" : "Hide"}</button></div>
 <h3 class="serif" style="margin:0;overflow-wrap:anywhere">${esc(title(p))}</h3>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><small class="muted">Each share</small><br><b>${usd(p.shareCents)}</b><br><small class="muted">${p.shippingCents ? "label and fee included" : "fee included"}</small></div><div><small class="muted">Spots</small><br><b>${Number(p.paidShares || 0)} of ${Number(p.targetContributors || 0)} paid</b>${p.pendingShares ? `<br><small class="muted">${Number(p.pendingShares)} pending</small>` : ""}</div></div>
@@ -43,16 +45,16 @@
 ${sum(p) || p.organizerLabel ? `<details class="small muted"><summary>Details</summary><p style="margin:6px 0 0">${[sum(p), p.organizerLabel ? `Organizer: ${esc(p.organizerLabel)}` : "", esc(p.code)].filter(Boolean).join("<br>")}</p></details>` : ""}
 ${sh?.status === "paid" ? `<p class="small okc" style="margin:0">Gold Standard shows your ${usd(sh.amountCents)} share as paid.</p>` : ""}${r.payments.map(x => `<div class="small" style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:6px"><span style="min-width:0;overflow-wrap:anywhere">${esc(x.who)} paid ${usd(x.cents)}${x.method ? ` · ${esc(x.method)}` : ""}</span><button class="btn ghost sm" type="button" data-punpay="${esc(x.id)}" aria-label="Remove ${esc(x.who)}'s payment">Remove</button></div>`).join("")}
 <a class="btn ${live && !inn ? "primary" : "ghost"} wide" href="${esc(link(p))}" target="_blank" rel="noopener">Open on Gold Standard</a>
-<button class="btn ghost wide" type="button" data-ppay>${r.payments.length ? "Log another payment" : inn ? "Log a payment" : "We joined this one"}</button>${r.joined && !r.payments.length && !sh && r.role !== "organizer" ? `<button class="linkish" type="button" data-pleave>We're not in this one</button>` : ""}</article>`;
+${over(r) ? "" : `<button class="btn ghost wide" type="button" data-ppay>${r.payments.length ? "Log another payment" : inn ? "Log a payment" : "We joined this one"}</button>`}${r.joined && !r.payments.length && !sh && r.role !== "organizer" ? `<button class="linkish" type="button" data-pleave>We're not in this one</button>` : ""}</article>`;
   }
   function draw() {
-    const all = rows(), seen = all.filter(r => !r.hidden), hid = all.filter(r => r.hidden), mine = seen.filter(isIn), openNow = seen.filter(r => !isIn(r) && r.pool.status === "open" && new Date(r.pool.deadlineAt) > Date.now());
+    const all = rows(), seen = all.filter(r => !r.hidden), hid = all.filter(r => r.hidden), old = seen.filter(r => isIn(r) && over(r)), mine = seen.filter(r => isIn(r) && !over(r)).sort((a, b) => (a.pool.status === "open" ? 0 : 1) - (b.pool.status === "open" ? 0 : 1) || String(a.pool.deadlineAt).localeCompare(String(b.pool.deadlineAt))), openNow = seen.filter(r => !isIn(r) && r.pool.status === "open" && new Date(r.pool.deadlineAt) > Date.now());
     const grid = l => `<div class="rtable">${l.map(card).join("")}</div>`;
     el.innerHTML = `<p class="muted small">Split the cost of one lab test. You join and pay on Gold Standard's site. You pay your share now, and <b>shares are final</b>: no refund, even if the pool doesn't fill by its deadline.</p>
 ${!d.access ? `<div class="notice" style="border-color:#C8102E"><b>One more step to turn this on</b><br>Your Gold Standard key isn't allowed to read pools yet. A new key with pools turned on fixes it.<button type="button" class="btn primary wide" data-pkey style="margin-top:10px">Add the new key</button></div>` : d.error ? `<p class="notice err">Gold Standard: ${esc(d.error)}</p>` : ""}
 <h2 class="serif osec">Pools we're in <span class="muted small">(${mine.length})</span></h2>${mine.length ? grid(mine) : `<p class="muted small">None yet. Pools you join show up here.</p>`}
 <h2 class="serif osec">Open pools <span class="muted small">(${openNow.length})</span></h2>${openNow.length ? grid(openNow) : `<p class="muted small">${d.access && !d.error ? "No public pools are open right now." : "Open pools show here once Gold Standard is connected for pools."}</p>`}
-<div class="pmtop" style="margin-top:14px"><button class="btn ghost" type="button" data-padd>Add a pool by code</button>${hid.length ? `<button class="btn ghost" type="button" data-phid>${showHidden ? "Close hidden" : `Hidden pools (${hid.length})`}</button>` : ""}</div>${showHidden && hid.length ? grid(hid) : ""}`;
+<div class="pmtop" style="margin-top:14px"><button class="btn ghost" type="button" data-padd>Add a pool by code</button>${old.length ? `<button class="btn ghost" type="button" data-pold>${showOld ? "Close old pools" : `Old closed pools (${old.length})`}</button>` : ""}${hid.length ? `<button class="btn ghost" type="button" data-phid>${showHidden ? "Close hidden" : `Hidden pools (${hid.length})`}</button>` : ""}</div>${showOld && old.length ? `<h2 class="serif osec">Old closed pools</h2>${grid(old)}` : ""}${showHidden && hid.length ? `<h2 class="serif osec">Hidden pools</h2>${grid(hid)}` : ""}`;
   }
   async function pane(root, call) {
     el = root; api = call; el.innerHTML = `<p class="muted small">Loading…</p>`;
@@ -82,7 +84,7 @@ ${!d.access ? `<div class="notice" style="border-color:#C8102E"><b>One more step
   }
   document.addEventListener("click", async e => {
     if (!el || !d || !el.contains(e.target)) return; const b = e.target.closest("button"); if (!b) return;
-    if (b.matches("[data-padd]")) return addSheet(); if (b.matches("[data-pkey]")) return keySheet(); if (b.matches("[data-phid]")) { showHidden = !showHidden; return draw(); }
+    if (b.matches("[data-padd]")) return addSheet(); if (b.matches("[data-pkey]")) return keySheet(); if (b.matches("[data-pold]")) { showOld = !showOld; return draw(); } if (b.matches("[data-phid]")) { showHidden = !showHidden; return draw(); }
     const c = b.closest("[data-pool]"), r = c && rows().find(x => x.code === c.dataset.pool); if (!r) return;
     if (b.matches("[data-ppay]")) return paySheet(r);
     const ref = { code: r.pool.inviteCode || r.code }, act = b.matches("[data-phide]") ? ["pool_save", { ...ref, hidden: b.dataset.phide === "1" }] : b.matches("[data-pleave]") ? ["pool_save", { ...ref, joined: false }] : b.matches("[data-punpay]") ? ["pool_unpay", { ...ref, id: b.dataset.punpay }] : null;

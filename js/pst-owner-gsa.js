@@ -24,7 +24,16 @@
   const PILL = { attached: ["On the site", "ok"], suggested: ["Needs you", "pend"], unmatched: ["Needs you", "pend"], failed: ["Didn't pass", "bad"], retracted: ["Withdrawn", "bad"], dismissed: ["Hidden", "pend"] };
   const STATUS = { placed: "Placed", invoice_sent: "Waiting on payment", overdue: "Payment overdue", paid: "Paid", label_generated: "Label ready", in_transit: "On the way to the lab", sample_received: "At the lab", in_lab: "Testing", reporting: "Writing the report", completed: "Done" };
 
-  async function pane(root) {
+  // Dec 26 2026 (Jeff): two tabs. Shared pools (ppu-owner-pools.js) first; a certificate that needs him opens the other one
+  function pane(root) {
+    if (root === el) return lab(root);
+    root.innerHTML = `<div class="hask" role="tablist" style="margin:0 0 14px;flex-wrap:nowrap"><button class="btn sm" style="flex:1" type="button" role="tab" data-gtab="pools">Shared pools</button><button class="btn sm" style="flex:1" type="button" role="tab" data-gtab="lab">Orders &amp; COAs</button></div><div data-gpools></div><div data-glab hidden></div>`;
+    const show = k => { root.querySelectorAll("[data-gtab]").forEach(b => { const on = b.dataset.gtab === k; b.classList.toggle("primary", on); b.classList.toggle("ghost", !on); b.setAttribute("aria-selected", on); }); root.querySelector("[data-gpools]").hidden = k !== "pools"; root.querySelector("[data-glab]").hidden = k !== "lab"; };
+    let picked = false; root.querySelectorAll("[data-gtab]").forEach(b => b.addEventListener("click", () => { picked = true; show(b.dataset.gtab); }));
+    show("pools"); window.PPUPools?.pane(root.querySelector("[data-gpools]"), api);
+    return lab(root.querySelector("[data-glab]")).then(n => { if (n && !picked) show("lab"); });
+  }
+  async function lab(root) {
     el = root; el.innerHTML = `<p class="muted small">Loading…</p>`;
     let s; try { [s, prods] = await Promise.all([api("status"), P.products().catch(() => [])]); } catch (e) { el.innerHTML = `<p class="notice err">${esc(e.message)}</p>`; return; }
     byKey = Object.fromEntries(prods.map(p => [p.product_key, p]));
@@ -44,6 +53,7 @@ ${need.length ? `<h2 class="serif osec">Needs you <span class="muted small">(${n
 <div class="hask">${o.payment_url && ["placed", "invoice_sent", "overdue"].includes(o.status || "placed") ? `<a class="btn primary sm" href="${esc(o.payment_url)}" target="_blank" rel="noopener">Pay</a>` : ""}<button class="btn ghost sm" type="button" data-glabel="${esc(o.reference)}">Shipping label</button><button class="btn ghost sm" type="button" data-gtrack="${esc(o.reference)}">Track</button></div></div>`).join("")}</div>` : `<p class="muted small">No test orders from the app yet.</p>`}
 <h2 class="serif osec">Certificates</h2>${rest.length ? `<div class="rtable">${rest.map(c => { const pl = PILL[c.status] || [c.status, "pend"]; return `<div class="osheet"><div class="emhd"><b>${esc(c.product_key && byKey[c.product_key] ? pname(byKey[c.product_key]) : c.compound || c.accession)}</b><span class="opill ${pl[1]}">${esc(pl[0])}</span></div><small class="muted">${cert(c)}${c.lot ? ` · Lot ${esc(c.lot)}` : ""} · ${P.fmtDate(c.updated_at)}</small>${c.note ? `<p class="small muted">${esc(c.note)}</p>` : ""}</div>`; }).join("")}</div>` : `<p class="muted small">Nothing yet. When Gold Standard publishes a certificate it shows up here.</p>`}
 <p class="muted small" style="margin-top:14px">Tip: when you send samples any other way (their website or Telegram), put the product code in the lot field, like <b>PP-2-TZ-20MG · vendor lot</b>. The code is on each product in Products (and in the list when you order a test).</p>`;
+    return need.length;
   }
 
   async function onClick(e) {

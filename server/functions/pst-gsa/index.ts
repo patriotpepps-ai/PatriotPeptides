@@ -144,9 +144,7 @@ async function keepOtherLab(key: string) {
 }
 
 async function attach(acc: string, key: string, lot: string, lotId: string | null = null) {
-  // listed under the Patriot lot number the batch got when it was received, when the certificate is tied to one
-  const own = lotId ? (await db.from("ppu_lots").select("lot_number").eq("id", lotId).maybeSingle()).data as { lot_number: string } | null : null;
-  const fields = { coa_url: certUrl(acc), coa_label: await labelFor(acc, own?.lot_number || lot, own ? "" : key), updated_at: now() };
+  const fields = { coa_url: certUrl(acc), coa_label: await labelFor(acc, lot, key), updated_at: now() };
   await keepOtherLab(key);
   const a = await db.from("product_catalog").update(fields).eq("product_key", key); if (a.error) throw a.error;
   await db.from("product_inventory").update(fields).eq("product_key", key); // the owner app keeps both in step

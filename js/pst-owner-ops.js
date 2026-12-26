@@ -1114,7 +1114,7 @@ ${r.requirements ? `<p class="small"><b>Requirements:</b> ${esc(r.requirements)}
 <label>Product<select name="pk" required><option value="">Choose the product this report is for</option>${prods.map(p => `<option value="${esc(p.product_key)}">${esc(plab(p))}</option>`).join("")}</select></label>
 <label>Lot number<input name="lot" required placeholder="JPS20260905" autocapitalize="characters"></label>
 <div class="lot2"><label>Lab<select name="lab"><option>Freedom Diagnostics</option><option>Gold Standard Analytics</option><option value="">Another lab</option></select></label><label>Purity %<input name="pur" inputmode="decimal" placeholder="99.24"></label></div>
-<label class="toggle"><input type="checkbox" name="extra"> Second report <span class="muted small">(keep the one already on the product page, and list this one on Lab reports too)</span></label>
+<label class="toggle"><input type="checkbox" name="extra"> Second report <span class="muted small">(same lab, but keep the older report too. A different lab is kept separate by itself)</span></label>
 <label>PDF (under 10 MB)<input name="pdf" type="file" accept="application/pdf,.pdf" required></label>
 <p class="status" data-coas></p><button class="btn primary wide" type="submit">Upload and publish</button></form>
 ${(() => { // Reports added another way (Gold Standard, emailed PDFs, older files), one row per report with the sizes it covers
@@ -1131,11 +1131,14 @@ ${(() => { // Reports added another way (Gold Standard, emailed PDFs, older file
       const pt = f.pur.value.replace("%", "").trim(), pur = pt ? Number(pt) : null;
       if (pt && !(pur > 0 && pur <= 100)) { st.textContent = "Purity should be a number like 99.24."; return; }
       if (!pt && !f.dataset.nopur) { f.dataset.nopur = "1"; st.textContent = "Add the purity % so it shows on the green bubble. If the report has none, tap Upload again."; return; }
+      // Dec 26 2026 (Jeff): Gold Standard and Freedom stay separate, so a report from a different lab than the one on the product goes in its own spot
+      const nowUp = (data || []).find(r => r.product_key === f.pk.value), cp = byKey[f.pk.value], nowLab = nowUp ? nowUp.lab : cp?.coa_url && !/pending/i.test(cp.coa_url) ? (/goldstandard/i.test(cp.coa_url) ? "Gold Standard Analytics" : String(cp.coa_label || "").split("·")[0].trim()) : "";
+      const extra = f.extra.checked || !!(nowLab && f.lab.value && !/^view coa/i.test(nowLab) && nowLab !== f.lab.value);
       b.disabled = true; st.textContent = "Uploading…";
       const pr = byKey[f.pk.value]; if (!pr) { st.textContent = "Choose the product this report is for."; b.disabled = false; return; }
       const lot = f.lot.value.trim(), name = pr.display_name || pr.product_key, strength = pr.strength || "", path = crypto.randomUUID() + ".pdf";
       let { error } = await P.client().storage.from("coa-pdfs").upload(path, file, { contentType: "application/pdf", upsert: false });
-      if (!error) { const r = await P.client().from("coa_records").insert({ peptide_name: name, strength, lot_number: lot, storage_path: path, is_published: true, product_key: f.extra.checked ? null : pr.product_key, extra_for: f.extra.checked ? pr.product_key : null, lab: f.lab.value || null, purity: pur }); if (r.error) { await P.client().storage.from("coa-pdfs").remove([path]); error = r.error; } }
+      if (!error) { const r = await P.client().from("coa_records").insert({ peptide_name: name, strength, lot_number: lot, storage_path: path, is_published: true, product_key: extra ? null : pr.product_key, extra_for: extra ? pr.product_key : null, lab: f.lab.value || null, purity: pur }); if (r.error) { await P.client().storage.from("coa-pdfs").remove([path]); error = r.error; } }
       if (error) { st.textContent = "Upload failed: " + error.message; b.disabled = false; return; }
       P.toast(`Published ${lot}`); coaPane(el);
     });

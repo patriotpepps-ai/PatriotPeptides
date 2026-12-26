@@ -383,7 +383,11 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
   async function testing() {
     const el = $("[data-coas]"); if (!el) return;
     try {
-      const all = await P.products(), w = all.filter(p => P.coaHref(p));
+      const [all, rec] = await Promise.all([P.products(), P.client().from("coa_records").select("*").eq("is_published", true).limit(500).then(r => r.data || [], () => [])]);
+      // Reports uploaded in the owner app carry their lab and purity here. extra_for = a second report on a product (another lab's), listed here only.
+      const lbl = r => [r.lab, r.lot_number ? `Lot ${r.lot_number}` : "", r.purity ? `${Number(r.purity)}%` : ""].filter(Boolean).join(" · ") || "View COA";
+      const w = all.filter(p => P.coaHref(p)).map(p => { const r = rec.find(r => r.storage_path && String(p.coa_url).endsWith("/coa-pdfs/" + r.storage_path)); return r ? { ...p, coa_label: lbl(r) } : p; });
+      for (const r of rec) { const p = r.extra_for && all.find(x => x.product_key === r.extra_for); if (p) w.push({ ...p, coa_label: lbl(r), coa_url: /^coa\//.test(r.storage_path) ? r.storage_path : P.client().storage.from("coa-pdfs").getPublicUrl(r.storage_path).data.publicUrl }); }
       // Patriot: one card per compound. Lab, lot and purity once; each strength is a chip that opens its PDF.
       const parse = l => { const parts = String(l || "").split(/\s*·\s*/).filter(Boolean); return { lab: parts.find(x => !/^lot\b|%$|^view coa$/i.test(x)) || "Independent lab", lot: (parts.find(x => /^lot\b/i.test(x)) || "").replace(/^lot\s*/i, ""), purity: parts.find(x => /%$/.test(x)) || "" }; };
       const isGsa = x => /gold standard|\/GSA-/i.test(`${x.coa_label || ""} ${x.coa_url || ""}`);

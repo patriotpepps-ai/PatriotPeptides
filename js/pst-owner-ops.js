@@ -683,9 +683,10 @@ ${c.email ? `<button class="btn primary wide" type="button" data-sendinv>Email $
   }
 
   /* ================= CUSTOM ORDER (ppu-owner-custom.js): make or edit, then send for payment ================= */
-  function customOrder(o) {
+  function customOrder(o, draft) { // draft = an emailed order (ppu-owner-intake.js)
     if (!window.PPUCustomOrder) { P.toast("Custom orders didn't load. Refresh the app."); return; }
     PPUCustomOrder.open(o || null, async ({ id, send, total, created }) => {
+      if (draft) await draft.saved(id);
       await ctx.reload();
       const [r, i] = await Promise.all([P.client().from("orders").select("*").eq("id", id).maybeSingle(), P.client().from("order_items").select("*").eq("order_id", id)]);
       if (!r.data) { P.toast("Saved. Open it from Orders."); return; }
@@ -694,7 +695,7 @@ ${c.email ? `<button class="btn primary wide" type="button" data-sendinv>Email $
       await audit(fresh, `Custom order ${created ? "created" : "edited"} by ${adminName()} · total ${money(total)}`);
       if (send) await previewEmail(fresh, "custom_payment", {});
       openOrder(id);
-    });
+    }, draft);
   }
 
   /* ================= STOCK: receive a PO, count correction (same as inventory.html) ================= */

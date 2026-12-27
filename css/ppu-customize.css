@@ -1,0 +1,44 @@
+/* Patriot Peptides USA · 3D merch customizer. Phone first, no sideways scroll. */
+.cz{max-width:1100px;overflow-x:hidden}
+.cz-stage,.cz-panel,.cz-block,.cz-view{min-width:0;max-width:100%}
+.cz h1{margin-bottom:8px}
+.cz-garments{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0}
+.cz-garments button{min-height:48px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--ink);font-weight:700;font-size:13px;padding:8px 4px}
+.cz-garments button[aria-checked=true]{border-color:#C8102E;background:#C8102E;color:#fff}
+.cz-stage{display:grid;gap:16px}
+@media(min-width:900px){.cz-stage{grid-template-columns:minmax(0,1.1fr) minmax(280px,.9fr);align-items:start}}
+.cz-view{position:relative;background:radial-gradient(circle at 50% 40%,#243152,#0A1020 72%);border:1px solid var(--line);border-radius:14px;overflow:hidden;min-height:320px}
+html[data-theme=light] .cz-view{background:radial-gradient(circle at 50% 40%,#fff,#d9dee8 74%)}
+.cz-view canvas{display:block;width:100%;height:min(62vh,520px);touch-action:none}
+.cz-load{position:absolute;inset:0;display:grid;place-items:center;margin:0;color:#F3F1EC;font-weight:600;pointer-events:none}
+html[data-theme=light] .cz-load{color:#0A1020}
+.cz-load[hidden]{display:none}
+.cz-viewbar{position:absolute;left:10px;right:10px;bottom:36px;display:flex;justify-content:center;gap:8px}
+.cz-viewbar .btn{min-width:48px;background:rgba(10,16,32,.72);color:#fff;border-color:rgba(255,255,255,.28)}
+.cz-hint{position:absolute;left:10px;right:10px;bottom:10px;margin:0;text-align:center;font-size:12px;color:#C9CFDC}
+html[data-theme=light] .cz-hint{color:#4A5468}
+.cz-panel{display:grid;gap:14px}
+.cz-block{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.cz-block h2{font-size:1.15rem;margin:0 0 10px}
+.cz-parts,.cz-places,.cz-add,.cz-save{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.cz-parts[hidden],.cz-text[hidden],.cz-edit[hidden],.cz-img-edit[hidden],.cz-load[hidden]{display:none!important}
+.cz-parts button,.cz-places button{min-height:44px;padding:8px 12px;border:1px solid var(--line2);border-radius:8px;background:transparent;color:var(--ink);font-weight:600}
+.cz-parts button[aria-pressed=true],.cz-places button[aria-pressed=true]{border-color:#C8102E;background:#C8102E;color:#fff}
+.cz-swatches{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.cz-swatches button{width:44px;height:44px;border-radius:50%;border:2px solid var(--line2);padding:0}
+.cz-swatches button[aria-pressed=true]{border-color:#C8102E;box-shadow:0 0 0 2px #C8102E}
+.cz-pick,.cz-text label,.cz-edit label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;font-weight:600;font-size:14px}
+.cz-pick input[type=color],.cz-text input[type=color]{width:52px;height:40px;border:0;background:none;padding:0}
+.cz-text input[type=text],.cz-text select{flex:1;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.cz-file{position:relative;overflow:hidden;cursor:pointer}
+.cz-file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.cz-layers{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.cz-layers button{width:100%;text-align:left;min-height:44px;border:1px solid var(--line2);border-radius:8px;background:var(--card2);color:var(--ink);padding:8px 12px;font-weight:600}
+.cz-layers button[aria-pressed=true]{border-color:#C8102E}
+.cz-edit input[type=range],.cz-text input[type=range]{flex:1;min-width:0}
+.cz-save .btn,.cz-add .btn{flex:1 1 140px}
+.cz .btn.wide{width:100%;margin-top:8px}
+@media(max-width:390px){
+  .cz-garments{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cz-view canvas{height:46vh}
+}

@@ -32,8 +32,9 @@
       return { id: x.id, name: m ? m.name : bacName(x.product_name || "Item"), theirs: bacName(x.product_name || ""), strength: [m?.strength || size, n > 1 ? `kit of ${n}` : ""].filter(Boolean).join(" · "), cost: x.kit_cost == null ? null : Number(x.kit_cost), sku: x.vendor_item_number || "", vendor_id: id }; }).sort(byName);
   }
 
+  // draft = an emailed order to start from (ppu-owner-intake.js): { email, name, lines, unread }
   // o = an existing custom order to edit; done({ id, send }) runs after saving
-  async function open(o, done) {
+  async function open(o, done, draft) {
     P.toast("Opening…");
     let lines = [];
     try {
@@ -45,9 +46,11 @@
         lines = (i.data || []).map(x => { const m = by[x.id] || {}; return { id: x.id, name: x.product_name || "", strength: x.product_strength || "", qty: Number(x.quantity || 1), price: Number(x.unit_price || 0).toFixed(2), stock_key: m.stock_key || null, vendor_id: m.vendor_id || null, vendor_name: m.vendor_name || "", sku: m.vendor_item_number || "", cost: m.unit_cost == null ? null : Number(m.unit_cost) }; });
       }
     } catch (e) { P.toast("Couldn't open the custom order: " + (e.message || e)); return; }
+    if (draft) lines = draft.lines.map(l => ({ name: l.name, strength: l.strength, qty: l.qty, price: l.price, note: l.note, stock_key: null, vendor_id: null, vendor_name: "", sku: "", cost: null }));
     const hand = o ? /local pickup/i.test(o.customer_notes || "") : false, v = k => esc(o ? o[k] ?? "" : ""), paid = o && String(o.payment_status || "").toLowerCase() === "paid";
     const w = P.sheet(`<form class="osheet" data-cof novalidate><h2 class="serif">${o ? `Edit ${esc(o.order_number || "order")}` : "Custom order"}</h2>
 ${paid ? `<p class="notice">This order is already marked paid. Changing it won't charge or refund anyone.</p>` : ""}
+${draft ? `<p class="notice">From an emailed order. Check it over. Nothing is ordered or sent until you save.${draft.unread.length ? ` <b>Not matched to a product:</b> ${draft.unread.map(esc).join(" · ")}` : ""}</p>` : ""}
 <p class="kick" style="margin:6px 0 0">Who it's for</p>
 <label>Choose a customer<select data-copick><option value="">Someone new (type below)</option>${people.map((x, k) => `<option value="${k}">${esc(x.name)}${x.email ? ` · ${esc(x.email)}` : ""}</option>`).join("")}</select></label>
 <label>Name<input name="name" maxlength="120" autocomplete="off" autocapitalize="words" value="${v("shipping_name")}"></label>
@@ -74,7 +77,7 @@ ${paid ? `<p class="notice">This order is already marked paid. Changing it won't
     f.addEventListener("submit", e => e.preventDefault());
     const say = (t, bad) => { st.textContent = t; st.className = "status" + (bad ? " bad" : ""); };
     const isHand = () => q("[name=dl]:checked").value === "hand";
-    const src = l => l.stock_key ? "From my stock" : l.vendor_name ? `From ${l.vendor_name}${l.sku ? ` (${l.sku})` : ""}${l.cost != null ? ` · costs you ${money(l.cost)} each` : ""}` : "Typed in";
+    const src = l => l.stock_key ? "From my stock" : l.vendor_name ? `From ${l.vendor_name}${l.sku ? ` (${l.sku})` : ""}${l.cost != null ? ` · costs you ${money(l.cost)} each` : ""}` : draft ? "From the email" : "Typed in";
     const lineTotal = l => String(l.price).trim() === "" ? "" : money(r2(Number(l.price) * l.qty));
     const totals = () => {
       const sub = r2(lines.reduce((n, l) => n + r2(Number(l.price || 0) * l.qty), 0)), typed = fe.shipping.value !== "", ship = isHand() ? 0 : r2(fe.shipping.value), disc = r2(fe.discount.value), cost = r2(lines.reduce((n, l) => n + (l.cost != null ? l.cost * l.qty : 0), 0));
@@ -82,7 +85,7 @@ ${paid ? `<p class="notice">This order is already marked paid. Changing it won't
       q("[data-cotot]").innerHTML = lines.length ? `<div><span>Items</span><b>${money(sub)}</b></div>${disc ? `<div><span>Discount</span><b>−${money(disc)}</b></div>` : ""}<div><span>${isHand() ? "Hand delivered" : "Shipping"}</span><b>${isHand() ? "Free" : !typed ? "Not typed yet" : ship ? money(ship) : "Free"}</b></div><div class="big"><span>Total</span><b>${money(sub - disc + ship)}</b></div>${cost ? `<small class="muted">Supplier cost ${money(cost)}. Only you see this.</small>` : ""}` : "";
     };
     const draw = () => {
-      q("[data-colines]").innerHTML = lines.map((l, k) => `<div class="edrow"><small class="muted">${esc(src(l))}</small><div class="pm2"><label>Item<input data-cf="name" data-k="${k}" maxlength="200" value="${esc(l.name)}"></label><label>Size<input data-cf="strength" data-k="${k}" maxlength="100" value="${esc(l.strength)}"></label></div>
+      q("[data-colines]").innerHTML = lines.map((l, k) => `<div class="edrow"><small class="muted">${esc(src(l))}</small>${l.note ? `<small style="color:#C8102E"><b>Check:</b> ${esc(l.note)}</small>` : ""}<div class="pm2"><label>Item<input data-cf="name" data-k="${k}" maxlength="200" value="${esc(l.name)}"></label><label>Size<input data-cf="strength" data-k="${k}" maxlength="100" value="${esc(l.strength)}"></label></div>
 <div class="pm2"><label>Quantity<input data-cf="qty" data-k="${k}" type="number" min="1" step="1" inputmode="numeric" value="${l.qty}"></label><label>Price each ($)<input data-cf="price" data-k="${k}" type="number" min="0" step="0.01" inputmode="decimal" placeholder="Your price" value="${esc(l.price)}"></label></div>
 <div class="edctl" style="justify-content:space-between"><b data-coline="${k}">${lineTotal(l)}</b><button type="button" class="linkish" data-codel="${k}">Remove</button></div></div>`).join("") || `<p class="muted small">No items yet. Pick a supplier and product below.</p>`;
       totals();
@@ -139,6 +142,10 @@ ${paid ? `<p class="notice">This order is already marked paid. Changing it won't
       P.closeSheet(); P.toast(`${data.order_number} saved · ${money(data.total)}`);
       if (done) done({ id: data.id, send, total: data.total, created: data.created });
     });
+    if (draft) { // pick the sender when that email is a customer, otherwise fill in what we know
+      const k = people.findIndex(x => String(x.email || "").toLowerCase() === draft.email), sel = q("[data-copick]");
+      if (k >= 0) { sel.value = String(k); sel.dispatchEvent(new Event("change")); } else { fe.name.value = draft.name || ""; fe.email.value = draft.email || ""; }
+    }
     draw(); fill();
   }
   // the order screen: where each item comes from (owner only)

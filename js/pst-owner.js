@@ -50,7 +50,7 @@
     document.body.classList.add("oapp");
     P.mountFlip?.("owner");
     root.innerHTML = `<header class="ohd"><div><small>Patriot Peptides USA</small><h1 class="serif" data-otitle>Today</h1></div><div class="ohr"><button class="btn ghost sm othb" type="button" data-othb aria-label="Switch light or dark"></button><button class="btn ghost sm" type="button" data-q="lookup" aria-label="Look up anything">${P.icon("search", 18)}</button><button class="btn ghost sm bell" type="button" data-bell data-act="inbox" aria-label="Notifications">${P.icon("bell", 18)}<i hidden>0</i></button><a class="btn ghost sm shopsw" href="index.html?from=owner" aria-label="Open the shop as a customer">${P.icon("shop", 18)}<span>Shop</span></a></div></header>
-${window.PPUQuiet ? PPUQuiet.slot("on") : ""}<section class="opane" data-pane="today"><p class="vibe" data-vibe></p><div data-rels></div><div data-tix></div><div data-cheer></div><div data-alerts></div><div class="tiles otiles" data-stats></div>
+${window.PPUQuiet ? PPUQuiet.slot("on") : ""}<section class="opane" data-pane="today"><p class="vibe" data-vibe></p>${window.PPUIntake ? PPUIntake.slot() : ""}<div data-rels></div><div data-tix></div><div data-cheer></div><div data-alerts></div><div class="tiles otiles" data-stats></div>
 <div class="oquick"><button class="btn primary" type="button" data-q="neworder">${P.icon("plus", 16)} New order</button><button class="btn ghost" type="button" data-q="addcust">${P.icon("users", 16)} Add customer</button><button class="btn ghost" type="button" data-q="customorder" style="grid-column:1/-1">${P.icon("plus", 16)} Custom order (your prices)</button></div>
 <div data-vmbox></div><h2 class="serif osec">Needs you</h2><div data-attn></div>
 <div data-due style="margin-top:26px"></div><p class="mlinks hlink"><button type="button" class="linkish" data-go-help>Something not right? Report it with a screenshot</button></p></section>
@@ -66,6 +66,7 @@ ${window.PPUQuiet ? PPUQuiet.slot("on") : ""}<section class="opane" data-pane="t
 <nav class="otabbar" aria-label="Owner app">${NAV.map(([k, i, l]) => `<button type="button" data-go="${k}" aria-current="${k === "today" ? "page" : "false"}">${P.icon(i, 22)}<span>${l}</span><i data-badge="${k}" hidden></i></button>`).join("")}</nav>`;
     applyTheme(themePref()); // fills the header light/dark switch
     setTimeout(wnDot, 0); setTimeout(updNote, 400); setTimeout(() => window.PSTHelp?.notices(n => { if (n) { const b = $('[data-badge="more"]'); if (b) { b.hidden = false; b.textContent = n; } } }), 2500);
+    window.PPUIntake?.check(); // emailed orders waiting for approval
     window.PPUQuiet?.check(); // the Quiet changes switch, as saved on the server
     PSTOps.init({ me, get orders() { return orders; }, get items() { return items; }, reload: load, lineExtra: (o, i) => lineDays(o, i) });
     document.addEventListener("click", onClick);
@@ -73,7 +74,7 @@ ${window.PPUQuiet ? PPUQuiet.slot("on") : ""}<section class="opane" data-pane="t
     document.addEventListener("change", onChange);
     window.addEventListener("hashchange", route);
     alertsCard(); P.refreshBell(); await load(); route();
-    document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); P.refreshBell(); window.PPUQuiet?.check(); } });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) { load(); P.refreshBell(); window.PPUQuiet?.check(); window.PPUIntake?.check(); } });
     timer = setInterval(() => { if (!document.hidden) load(); }, 45000);
   }
   // owner.html#o=<id>&pay=1 (alerts), #alerts, #stock, #products, #customers, #insights…

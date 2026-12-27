@@ -2,14 +2,16 @@
 //   POST from Resend (event email.received, signed) -> reads the email and saves it in ppu_order_intake. Nothing is ordered or charged.
 //   POST {action:"check"} + x-hook-key -> says whether the Resend key may receive mail (status codes only).
 //   POST {action:"setup"} + x-hook-key -> creates the Resend webhook once and keeps its signing secret in pst_app_secrets.
+// The sending key can't receive mail, so this uses its own secret, RESEND_INBOUND_KEY.
+// Only senders in ppu_intake_senders are read. Anyone else's email is dropped, keeping just the address and subject for 30 days.
 // Deploy with verify_jwt off (it checks the signature or the hook key itself).
 import { serviceKey, hookOk } from "../_shared/keys.ts";
-import { signedOk, htmlToText, addressOf } from "./core.mjs";
+import { signedOk, htmlToText, addressOf, readOrder } from "./core.mjs";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false } });
 const json = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
-const resend = (path: string, init: RequestInit = {}) => fetch(`https://api.resend.com${path}`, { ...init, headers: { Authorization: `Bearer ${Deno.env.get("RESEND_API_KEY") || ""}`, "Content-Type": "application/json" } });
+const resend = (path: string, init: RequestInit = {}) => fetch(`https://api.resend.com${path}`, { ...init, headers: { Authorization: `Bearer ${Deno.env.get("RESEND_INBOUND_KEY") || ""}`, "Content-Type": "application/json" } });
 const secret = async () => String((await admin.from("pst_app_secrets").select("value").eq("key", "intake_webhook_secret").maybeSingle()).data?.value || "");
 const SELF = `${Deno.env.get("SUPABASE_URL")}/functions/v1/ppu-order-intake`;
 
@@ -39,8 +41,17 @@ Deno.serve(async req => {
     if (p?.type !== "email.received" || !/^[0-9a-f-]{36}$/i.test(id)) return json(200, { skipped: true });
     const r = await resend(`/emails/receiving/${id}`);
     if (!r.ok) return json(502, { error: "email not readable yet" }); // Resend tries again later
-    const m = await r.json(), text = String(m.text || "").trim() || htmlToText(m.html);
-    const { error } = await admin.rpc("ppu_order_intake_add", { p: { email_id: id, from: addressOf(m.from || p.data.from), subject: String(m.subject || p.data.subject || "").slice(0, 300), body: text.slice(0, 20000), files: Array.isArray(m.attachments) ? m.attachments.length : 0 } });
+    const m = await r.json(), from = addressOf(m.from || p.data.from), subject = String(m.subject || p.data.subject || "").slice(0, 300);
+    const { data: who, error: e1 } = await admin.from("ppu_intake_senders").select("tier").eq("email", from).eq("active", true).maybeSingle();
+    if (e1) return json(500, { error: "sender not checked" });
+    let row: Record<string, unknown> = { email_id: id, from, subject };
+    if (who) {
+      const { data: prices, error: e2 } = await admin.from("ppu_partner_prices").select("sku,name,amount,pack,price").eq("tier", who.tier).eq("active", true).order("sort").range(0, 1999);
+      if (e2) return json(500, { error: "prices not read" });
+      const text = String(m.text || "").trim() || htmlToText(m.html), { items, unread } = readOrder(text, prices || []);
+      row = { ...row, body: text.slice(0, 20000), items, unread, files: Array.isArray(m.attachments) ? m.attachments.length : 0 };
+    }
+    const { error } = await admin.rpc("ppu_order_intake_add", { p: row });
     if (error) return json(500, { error: "not saved" });
     return json(200, { ok: true });
   } catch { return json(500, { error: "error" }); }

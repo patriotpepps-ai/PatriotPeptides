@@ -11,7 +11,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
 const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false } });
 const json = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
-const resend = (path: string, init: RequestInit = {}) => fetch(`https://api.resend.com${path}`, { ...init, headers: { Authorization: `Bearer ${Deno.env.get("RESEND_INBOUND_KEY") || ""}`, "Content-Type": "application/json" } });
+const resend = (path: string, init: RequestInit = {}) => fetch(`https://api.resend.com${path}`, { ...init, headers: { Authorization: `Bearer ${(Deno.env.get("RESEND_INBOUND_KEY") || "").trim()}`, "Content-Type": "application/json" } });
 const secret = async () => String((await admin.from("pst_app_secrets").select("value").eq("key", "intake_webhook_secret").maybeSingle()).data?.value || "");
 const SELF = `${Deno.env.get("SUPABASE_URL")}/functions/v1/ppu-order-intake`;
 
@@ -19,7 +19,8 @@ async function setup(action: string) {
   if (action === "check") {
     const [rec, hooks] = await Promise.all([resend("/emails/receiving?limit=1"), resend("/webhooks")]);
     const name = async (r: Response) => r.ok ? null : String((await r.json().catch(() => ({})))?.name || "error");
-    return json(200, { receiving: rec.status, receiving_error: await name(rec), webhooks: hooks.status, webhooks_error: await name(hooks), saved_secret: !!(await secret()) });
+    const k = Deno.env.get("RESEND_INBOUND_KEY") || ""; // yes or no answers only, never the key
+    return json(200, { key_set: !!k, key_shape_ok: /^re_[A-Za-z0-9_]{20,}$/.test(k), key_has_spaces: /\s/.test(k), receiving: rec.status, receiving_error: await name(rec), webhooks: hooks.status, webhooks_error: await name(hooks), saved_secret: !!(await secret()) });
   }
   if (await secret()) return json(200, { ok: true, already: true });
   const r = await resend("/webhooks", { method: "POST", body: JSON.stringify({ endpoint: SELF, events: ["email.received"] }) });

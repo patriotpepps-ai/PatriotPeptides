@@ -88,7 +88,7 @@ ${window.PPUQuiet ? PPUQuiet.slot("on") : ""}<section class="opane" data-pane="t
     if (h === "tests") { go("more"); moreSub("tests"); return; } // Group testing, also where test alerts open
     if (h === "stock") { go("products"); sub("stock"); return; }
     if (h === "reorder") { go("products"); sub("reorder"); return; }
-    if (h === "merch") { go("products"); sub("merch"); return; }
+    if (h === "merch" || h === "design") { window.PPUMerchOwner?.show(h === "design" ? "design" : "sale"); go("products"); sub("merch"); return; }
     if (h === "products") { go("products"); sub("catalog"); return; }
     if (["bizpartners", "aichat", "referrals", "partnercode", "lots", "messages", "reviews", "kitset", "partners", "compare", "insights", "protos", "times", "requests", "coa", "gsa", "vendors", "discounts", "promos", "blast", "ads", "whatsnew", "vprices", "reports", "writer", "paymethods", "emails", "help", "updates", "emailpromos", "texts"].includes(h)) { go("more"); moreSub(h); return; }
     go(NAV.some(n => n[0] === h) ? h : "today");

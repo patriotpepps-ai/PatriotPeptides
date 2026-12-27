@@ -46,7 +46,7 @@ begin
   if v_id is null then return; end if;
   select jsonb_array_length(coalesce(p->'items', '[]'::jsonb)) into v_n;
   v_title := 'Emailed order from ' || s.name;
-  v_body := case when v_n = 0 then 'Open it to read the email.' else (select string_agg((x->>'qty') || '× ' || (x->>'name'), ', ') from jsonb_array_elements(p->'items') x) end || ' Waiting for your approval.';
+  v_body := case when v_n = 0 then 'Open it to read the email' else (select string_agg((x->>'qty') || '× ' || (x->>'name'), ', ') from jsonb_array_elements(p->'items') x) end || '. Waiting for your approval.';
   insert into public.pst_inbox(user_id, role, kind, title, body, url) values (null, 'owner', 'order_intake', left(v_title, 160), left(v_body, 400), 'owner.html');
   begin
     select value into hk from public.pst_app_secrets where key = 'hook_key';

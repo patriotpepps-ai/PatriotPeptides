@@ -15,7 +15,7 @@ const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: 
 const json = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
 const resend = (path: string, init: RequestInit = {}) => fetch(`https://api.resend.com${path}`, { ...init, headers: { Authorization: `Bearer ${(Deno.env.get("RESEND_INBOUND_KEY") || "").trim()}`, "Content-Type": "application/json" } });
 const secret = async () => String((await admin.from("pst_app_secrets").select("value").eq("key", "intake_webhook_secret").maybeSingle()).data?.value || "");
-const DOMAIN = "patriotpeptides-usa.com";
+const DOMAIN = "mail.patriotpeptides-usa.com"; // the main domain is registered on another Resend account, so the site sends from this one
 const SELF = `${Deno.env.get("SUPABASE_URL")}/functions/v1/ppu-order-intake`;
 
 async function setup(action: string) {

@@ -1,0 +1,16 @@
+Garment models used by customize.html
+
+These GLB files are CC0 1.0 Universal (public domain) from Mint:
+- tshirt.glb  White Crew Neck T-Shirt
+  https://mint.gg/free-3d-models/white-crew-neck-t-shirt
+- hoodie.glb  White Hoodie
+  https://mint.gg/free-3d-models/white-hoodie
+- tank.glb    White Tank Top
+  https://mint.gg/free-3d-models/white-tank-top
+- hat.glb     Blank Trucker Cap
+  https://mint.gg/free-3d-models/blank-trucker-cap
+
+CC0: https://creativecommons.org/publicdomain/zero/1.0/
+No attribution required. Textures were resized to 1024px for faster phone loading.
+
+Three.js (js/vendor/three) is MIT licensed. See js/vendor/three/LICENSE.

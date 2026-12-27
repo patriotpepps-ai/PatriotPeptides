@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><script>/* Patriot: shopper light/dark choice, applied before paint */(function(){try{if(localStorage.getItem("ppu-theme")==="light")document.documentElement.setAttribute("data-theme","light")}catch(e){}})()</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Design gear | Patriot Peptides USA</title>
+<meta name="description" content="Design a Patriot Peptides USA hat, t-shirt, tank top or hoodie. Pick a color, add a logo or text, and spin the garment in 3D.">
+<meta name="color-scheme" content="dark"><meta name="theme-color" content="#0A1020">
+<link rel="canonical" href="https://www.patriotpeptides-usa.com/customize.html">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Patriot Peptides USA"><meta property="og:locale" content="en_US"><meta property="og:url" content="https://www.patriotpeptides-usa.com/customize.html"><meta property="og:title" content="Design gear | Patriot Peptides USA"><meta property="og:description" content="Design a Patriot Peptides USA hat, t-shirt, tank top or hoodie. Pick a color, add a logo or text, and spin the garment in 3D."><meta property="og:image" content="https://www.patriotpeptides-usa.com/img/og/og-home.jpg"><meta property="og:image:secure_url" content="https://www.patriotpeptides-usa.com/img/og/og-home.jpg"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Patriot Peptides USA research peptides: lab-verified, American-owned">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Design gear | Patriot Peptides USA"><meta name="twitter:description" content="Design a Patriot Peptides USA hat, t-shirt, tank top or hoodie. Pick a color, add a logo or text, and spin the garment in 3D."><meta name="twitter:image" content="https://www.patriotpeptides-usa.com/img/og/og-home.jpg"><meta name="twitter:image:alt" content="Patriot Peptides USA research peptides: lab-verified, American-owned">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Patriot Peptides">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://aoovvhbjugmqevwvekku.supabase.co" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/pst-bl.css?v=514"><link rel="stylesheet" href="css/patriot.css?v=103"><link rel="stylesheet" href="css/ppu-customize.css?v=2">
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script defer src="js/pst-seo-map.js"></script><script defer src="js/ppu-referral.js?v=1"></script><script defer src="js/pst-core.js?v=583"></script><script defer src="js/ppu-chat-widget.js?v=4"></script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./js/vendor/three/three.module.min.js",
+    "three/addons/": "./js/vendor/three/addons/"
+  }
+}
+</script>
+<script type="module" src="js/ppu-customize.js?v=4"></script>
+</head>
+<body data-page="customize">
+<main id="main">
+<section class="wrap pad cz">
+  <span class="kick">Merch</span>
+  <h1 class="serif">Design gear</h1>
+  <p class="muted">Pick a hat, t-shirt, tank top or hoodie. Start from white, change the color, add a logo or text, then spin it all the way around.</p>
+
+  <div class="cz-garments" role="radiogroup" aria-label="Garment">
+    <button type="button" role="radio" data-garment="hat" aria-checked="false">Hat</button>
+    <button type="button" role="radio" data-garment="tshirt" aria-checked="true">T-shirt</button>
+    <button type="button" role="radio" data-garment="tank" aria-checked="false">Tank top</button>
+    <button type="button" role="radio" data-garment="hoodie" aria-checked="false">Hoodie</button>
+  </div>
+
+  <div class="cz-stage">
+    <div class="cz-view" data-view>
+      <canvas data-canvas aria-label="3D garment preview. Drag to spin, pinch to zoom."></canvas>
+      <p class="cz-load" data-load>Loading 3D view…</p>
+      <div class="cz-viewbar">
+        <button type="button" class="btn ghost sm" data-zoom="-1" aria-label="Zoom out">−</button>
+        <button type="button" class="btn ghost sm" data-reset>Reset view</button>
+        <button type="button" class="btn ghost sm" data-zoom="1" aria-label="Zoom in">+</button>
+      </div>
+      <p class="cz-hint">Drag to spin 360° · Pinch or use + / − to zoom</p>
+    </div>
+
+    <div class="cz-panel">
+      <section class="cz-block">
+        <h2>Color</h2>
+        <div class="cz-parts" data-hat-parts hidden>
+          <button type="button" data-part="front" aria-pressed="true">Front</button>
+          <button type="button" data-part="mesh" aria-pressed="false">Mesh back</button>
+          <button type="button" data-part="bill" aria-pressed="false">Bill</button>
+        </div>
+        <div class="cz-swatches" data-swatches></div>
+        <label class="cz-pick">Custom color <input type="color" data-color value="#ffffff"></label>
+      </section>
+
+      <section class="cz-block">
+        <h2>Design</h2>
+        <div class="cz-add">
+          <button type="button" class="btn ghost sm" data-add-logo>Patriot logo</button>
+          <label class="btn ghost sm cz-file">Upload image<input type="file" accept="image/png,image/jpeg,image/svg+xml,.png,.jpg,.jpeg,.svg" data-upload hidden></label>
+          <button type="button" class="btn ghost sm" data-add-text>Add text</button>
+        </div>
+        <div class="cz-text" data-text-form hidden>
+          <label>Text <input type="text" data-text maxlength="40" placeholder="PATRIOT"></label>
+          <label>Font
+            <select data-font>
+              <option value="Archivo Black, Arial Black, sans-serif">Archivo Black</option>
+              <option value="Inter, Arial, sans-serif">Inter</option>
+              <option value="Georgia, serif">Georgia</option>
+              <option value="Impact, Haettenschweiler, sans-serif">Impact</option>
+            </select>
+          </label>
+          <label>Text color <input type="color" data-text-color value="#12266E"></label>
+          <label>Text size <input type="range" min="28" max="140" value="72" data-text-size></label>
+          <button type="button" class="btn primary sm" data-text-apply>Place text</button>
+        </div>
+        <p class="muted small" data-layer-empty>No design yet. Add the Patriot logo, upload a picture, or add text.</p>
+        <ul class="cz-layers" data-layers></ul>
+        <div class="cz-edit" data-edit hidden>
+          <p class="kick">Placement</p>
+          <div class="cz-places" data-places></div>
+          <label>Left / right <input type="range" min="-100" max="100" value="0" data-ox></label>
+          <label>Up / down <input type="range" min="-100" max="100" value="0" data-oy></label>
+          <label>Size <input type="range" min="20" max="180" value="80" data-scale></label>
+          <label>Rotate <input type="range" min="-180" max="180" value="0" data-rot></label>
+          <div class="cz-img-edit" data-img-edit hidden>
+            <label>Brightness <input type="range" min="40" max="160" value="100" data-bright></label>
+            <button type="button" class="btn ghost sm" data-flip>Flip image</button>
+          </div>
+          <p class="muted small">Drag the garment to spin it. Drag a design to move it, or use the sliders.</p>
+          <button type="button" class="btn ghost sm" data-del>Delete design</button>
+        </div>
+      </section>
+
+      <section class="cz-block">
+        <h2>Save</h2>
+        <div class="cz-save">
+          <button type="button" class="btn primary" data-png>Download preview</button>
+          <button type="button" class="btn ghost" data-json>Save design file</button>
+          <label class="btn ghost cz-file">Open design file<input type="file" accept="application/json,.json" data-open hidden></label>
+        </div>
+        <button type="button" class="btn ghost wide" data-cart disabled>Add to bag · coming soon</button>
+        <p class="muted small">Custom gear checkout is not connected yet. Download the preview and design file so this can be tied to an order later.</p>
+        <!-- TODO: hook data-cart to the bag once custom merch SKUs and pricing exist. Config is in window.PPU_CUSTOM_MERCH.getConfig(). -->
+      </section>
+    </div>
+  </div>
+  <p class="muted small">Garment models: Mint, CC0 public domain. 3D view: Three.js, MIT license. For research use only.</p>
+</section>
+</main>
+</body>
+</html>

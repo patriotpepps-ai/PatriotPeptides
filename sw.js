@@ -1,7 +1,7 @@
 /* Patriot Peptides USA service worker (v4: pages always revalidate so uploads show up right away; v3: tells open pages when an alert arrives so the bell updates). Network-first pages, cached static files, push alerts.
    Admin pages and every Supabase call always go straight to the network. */
-const V = "ppu-v248";
-const CORE = ["offline.html", "css/pst-bl.css?v=514", "css/patriot.css?v=103", "js/pst-core.js?v=582", "img/pst-emblem-96.webp", "img/pst-emblem-192.webp", "icons/icon-192.png", "icons/badge-96.png"];
+const V = "ppu-v249";
+const CORE = ["offline.html", "css/pst-bl.css?v=514", "css/patriot.css?v=103", "js/pst-core.js?v=583", "img/pst-emblem-96.webp", "img/pst-emblem-192.webp", "icons/icon-192.png", "icons/badge-96.png"];
 const ADMIN = /\/(admin|admin-coa|inventory|products|promotions|reports|customers|discounts|manual-order|availability-requests|bulk-requests)\.html$/;
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener("message", e => { if (e.data && e.data.type === "skip") self.skipWaiting(); });
@@ -17,7 +17,7 @@ self.addEventListener("fetch", e => {
     return;
   }
   const font = /fonts\.(googleapis|gstatic)\.com$/.test(u.hostname), lib = /cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com/.test(u.hostname);
-  const ours = u.origin === location.origin && /\/(css\/(pst-bl|patriot)\.css|js\/(pst|ppu)-[a-z-]+\.js|img\/|icons\/)/.test(u.pathname);
+  const ours = u.origin === location.origin && /\/(css\/(pst-bl|patriot|ppu-customize)\.css|js\/(pst|ppu)-[a-z-]+\.js|js\/vendor\/three\/|img\/|icons\/|models\/)/.test(u.pathname);
   // Dec 19 2026: the site's own scripts, styles and pictures check for a newer copy first (cheap "not modified" answers),
   // so a change Jeff asks for shows on the next open instead of after a second restart; the saved copy is only the offline fallback.
   if (ours) {

@@ -195,28 +195,16 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
   /* Dec 18 2026 (Jeff): the owner app saved to an iPhone home screen ignores window.print(), so there Print and
      Download PDF make the PDF and hand it to the phone's share sheet (Print, AirPrint, Save to Files, Messages…). */
   const iosApp = () => navigator.standalone === true;
-  function sharePdf(doc, name) {
-    let file = null;
-    try { file = new File([doc.output("blob")], name, { type: "application/pdf" }); } catch {}
-    if (!file || !(navigator.canShare && navigator.canShare({ files: [file] }))) { doc.save(name); return; }
-    document.getElementById("ppushare")?.remove();
-    const w = document.createElement("div"); w.id = "ppushare";
-    w.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(10,20,40,.55);display:grid;place-items:center;padding:20px";
-    w.innerHTML = `<div style="background:#fff;border-radius:12px;padding:22px;max-width:340px;width:100%;text-align:center;color:#24303b"><b style="display:block;font-size:17px;margin-bottom:6px">Your PDF is ready</b><p style="margin:0 0 16px;font-size:14px;color:#66717d">Tap <b>Print or share</b>, then choose <b>Print</b>. You can also save it or send it.</p><button type="button" data-go class="btn wide" style="width:100%;margin-bottom:8px">Print or share</button><button type="button" data-x class="btn ghost wide" style="width:100%">Close</button></div>`;
-    w.addEventListener("click", async e => {
-      if (e.target.closest("[data-go]")) { try { await navigator.share({ files: [file], title: name }); } catch (err) { if (err?.name !== "AbortError") doc.save(name); } w.remove(); }
-      else if (e.target.closest("[data-x]") || e.target === w) w.remove();
-    });
-    document.body.appendChild(w);
-  }
+  const sharePdf = (doc, name) => window.PPUOrderPrint ? PPUOrderPrint.sharePdf(doc, name) : doc.save(name); // same print step as orders (ppu-order-print.js)
+  const within = (job, ms, soft) => window.PPUOrderPrint ? PPUOrderPrint.within(job, ms, soft) : job;
   async function poPdf(d, po) {
     d.classList.add("pdfmode");
     try {
-      P.toast("Making the PDF…");
-      await pdfLibs();
-      await Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
-      try { await document.fonts?.ready; } catch {}
-      const c = await window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+      P.toast(iosApp() ? "Getting it ready to print…" : "Making the PDF…");
+      await within(pdfLibs(), 15000);
+      await within(Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), 5000, true);
+      await within(document.fonts?.ready, 2000, true);
+      const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000 }), 20000);
       const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), W = 612 - 80, H = 792 - 80, pxPerPt = c.width / W, pageH = Math.floor(H * pxPerPt);
       for (let y = 0, n = 0; y < c.height; y += pageH, n++) { // long POs run onto more pages
         const part = document.createElement("canvas"); part.width = c.width; part.height = Math.min(pageH, c.height - y);

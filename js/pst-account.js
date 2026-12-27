@@ -346,7 +346,9 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
     if (cl && lastEmail()) cl.href = "login.html?email=" + encodeURIComponent(lastEmail());
     f.addEventListener("submit", async e => {
       e.preventDefault(); const b = f.querySelector("button"); b.disabled = true; b.textContent = "Sending…";
-      try { const { error } = await P.client().auth.resetPasswordForEmail(f.email.value.trim(), { redirectTo: base() + "reset-password.html" }); if (error) throw error; notice(msg, "If that email has an account, a reset link is on its way. Check your inbox and spam folder.", "ok"); f.reset(); }
+      try { const r = await fetch(`${P.CFG.url}/functions/v1/login-code`, { method: "POST", headers: { "Content-Type": "application/json", apikey: P.CFG.key, Authorization: `Bearer ${P.CFG.key}` }, body: JSON.stringify({ email: f.email.value.trim(), kind: "reset" }) }); // Dec 27 2026: our own email, not Supabase's
+        const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error(j.reason === "too_many" ? "you've asked a few times. Wait 15 minutes, then try again." : j.reason === "bad_email" ? "check the email address." : "please try again in a minute.");
+        notice(msg, "If that email has an account, a reset link is on its way. Check your inbox and spam folder.", "ok"); f.reset(); }
       catch (err) { notice(msg, "Couldn't send the reset email: " + (err.message || err), "err"); }
       finally { b.disabled = false; b.textContent = "Send reset link"; }
     });
@@ -354,8 +356,15 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
   function reset() {
     const f = $("[data-form=reset]"), msg = $("[data-msg]"); let ready = false; pwToggles(f);
     const ok = () => { ready = true; f.hidden = false; notice(msg, "Link confirmed. Choose a new password.", "ok"); };
-    P.client().auth.onAuthStateChange((ev, s) => { if ((ev === "PASSWORD_RECOVERY" || ev === "SIGNED_IN") && s?.user) ok(); });
-    setTimeout(async () => { const { data } = await P.client().auth.getSession(); if (data?.session?.user) ok(); else if (!ready) notice(msg, "Open this page from the reset link in your email.", "err"); }, 700);
+    const token = (location.hash.match(/[#&]reset=([^&]+)/) || [])[1];
+    if (token) { // our own reset email. Only its account can be changed, even if someone else is signed in on this phone
+      history.replaceState(null, "", location.pathname);
+      P.client().auth.verifyOtp({ token_hash: decodeURIComponent(token), type: "recovery" }).then(({ data, error }) => { if (error || !data?.session) throw error || new Error("used"); ok(); })
+        .catch(() => { msg.hidden = false; msg.className = "notice err"; msg.innerHTML = `That link was already used or has expired. <a href="forgot-password.html">Get a new one</a>.`; });
+    } else {
+      P.client().auth.onAuthStateChange((ev, s) => { if ((ev === "PASSWORD_RECOVERY" || ev === "SIGNED_IN") && s?.user) ok(); });
+      setTimeout(async () => { const { data } = await P.client().auth.getSession(); if (data?.session?.user) ok(); else if (!ready) notice(msg, "Open this page from the reset link in your email.", "err"); }, 700);
+    }
     f.addEventListener("submit", async e => {
       e.preventDefault(); const pw = f.password.value, b = f.querySelector("button[type=submit]");
       if (!ready) return notice(msg, "Open this page from the reset link in your email.", "err");

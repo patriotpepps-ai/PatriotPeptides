@@ -1,0 +1,47 @@
+// ppu-order-intake (Dec 27 2026): keeps orders that vendors email in, so the owner can approve them.
+//   POST from Resend (event email.received, signed) -> reads the email and saves it in ppu_order_intake. Nothing is ordered or charged.
+//   POST {action:"check"} + x-hook-key -> says whether the Resend key may receive mail (status codes only).
+//   POST {action:"setup"} + x-hook-key -> creates the Resend webhook once and keeps its signing secret in pst_app_secrets.
+// Deploy with verify_jwt off (it checks the signature or the hook key itself).
+import { serviceKey, hookOk } from "../_shared/keys.ts";
+import { signedOk, htmlToText, addressOf } from "./core.mjs";
+import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false } });
+const json = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
+const resend = (path: string, init: RequestInit = {}) => fetch(`https://api.resend.com${path}`, { ...init, headers: { Authorization: `Bearer ${Deno.env.get("RESEND_API_KEY") || ""}`, "Content-Type": "application/json" } });
+const secret = async () => String((await admin.from("pst_app_secrets").select("value").eq("key", "intake_webhook_secret").maybeSingle()).data?.value || "");
+const SELF = `${Deno.env.get("SUPABASE_URL")}/functions/v1/ppu-order-intake`;
+
+async function setup(action: string) {
+  if (action === "check") {
+    const [rec, hooks] = await Promise.all([resend("/emails/receiving?limit=1"), resend("/webhooks")]);
+    const name = async (r: Response) => r.ok ? null : String((await r.json().catch(() => ({})))?.name || "error");
+    return json(200, { receiving: rec.status, receiving_error: await name(rec), webhooks: hooks.status, webhooks_error: await name(hooks), saved_secret: !!(await secret()) });
+  }
+  if (await secret()) return json(200, { ok: true, already: true });
+  const r = await resend("/webhooks", { method: "POST", body: JSON.stringify({ endpoint: SELF, events: ["email.received"] }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || !d.signing_secret) return json(502, { error: String(d?.name || "webhook not created"), status: r.status });
+  const { error } = await admin.from("pst_app_secrets").upsert({ key: "intake_webhook_secret", value: d.signing_secret }, { onConflict: "key" });
+  return error ? json(500, { error: "secret not saved" }) : json(200, { ok: true });
+}
+
+Deno.serve(async req => {
+  try {
+    if (req.method !== "POST") return json(405, { error: "POST only" });
+    const body = await req.text();
+    if (body.length > 1_000_000) return json(413, { error: "too big" });
+    let p: any; try { p = JSON.parse(body); } catch { return json(400, { error: "bad json" }); }
+    if (p?.action === "check" || p?.action === "setup") return (await hookOk(req)) ? await setup(p.action) : json(401, { error: "bad hook key" });
+    if (!(await signedOk(await secret(), req.headers, body))) return json(401, { error: "bad signature" });
+    const id = String(p?.data?.email_id || "");
+    if (p?.type !== "email.received" || !/^[0-9a-f-]{36}$/i.test(id)) return json(200, { skipped: true });
+    const r = await resend(`/emails/receiving/${id}`);
+    if (!r.ok) return json(502, { error: "email not readable yet" }); // Resend tries again later
+    const m = await r.json(), text = String(m.text || "").trim() || htmlToText(m.html);
+    const { error } = await admin.rpc("ppu_order_intake_add", { p: { email_id: id, from: addressOf(m.from || p.data.from), subject: String(m.subject || p.data.subject || "").slice(0, 300), body: text.slice(0, 20000), files: Array.isArray(m.attachments) ? m.attachments.length : 0 } });
+    if (error) return json(500, { error: "not saved" });
+    return json(200, { ok: true });
+  } catch { return json(500, { error: "error" }); }
+});

@@ -1,8 +1,10 @@
 // Patriot Peptides USA · login-code
 // Emails a 6-digit sign-in code (plus a one-tap button) so nobody needs to remember a password.
-// POST { email, next } -> { ok:true } | { ok:false, reason:"no_account"|"too_many"|"bad_email"|"error" }
+// POST { email, next, kind? } -> { ok:true } | { ok:false, reason:"no_account"|"too_many"|"bad_email"|"error" }
 // Dec 22 2026: a code asked for on the Business Partners page comes without the button. The button opened a different browser from the
 // email app, and a second tap failed, so people went in circles. They type the code on the page that's already open.
+// Dec 27 2026: { email, kind:"reset" } emails a "choose a new password" button instead. Supabase's own mailer sent those before, and it only
+// delivers to our own team. The button carries a one-time token that reset-password.html checks. It never says whether an account exists.
 import { serviceKey } from "../_shared/keys.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -38,6 +40,23 @@ ${link ? `<p style="margin:20px 0 6px;color:#4a5568;font-size:14px">Or skip typi
   return { html, text };
 }
 
+function resetMail(link: string, name: string) {
+  const html = `<!doctype html><html><body style="margin:0;background:#eef1f6;padding:24px 12px;font-family:-apple-system,Segoe UI,Arial,sans-serif;color:#0A1020">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;background:#ffffff;border-radius:12px;overflow:hidden">
+<tr><td style="background:#0A1020;padding:20px;text-align:center"><img src="${LOGO}" width="56" height="56" alt="Patriot Peptides USA" style="display:inline-block"></td></tr>
+<tr><td style="height:4px;background:#B22234"></td></tr>
+<tr><td style="padding:28px 24px 8px;text-align:center"><h1 style="margin:0 0 8px;font-size:22px">Choose a new password</h1>
+<p style="margin:0 0 20px;color:#4a5568;font-size:15px">${name ? `Hi ${esc(name)}, tap` : "Tap"} the button to set a new password for your account.</p>
+<a href="${link}" style="display:inline-block;background:#B22234;color:#ffffff;text-decoration:none;font-weight:700;padding:14px 28px;border-radius:8px;font-size:16px">Choose a new password</a>
+<p style="margin:22px 0 0;color:#4a5568;font-size:13px">Asked more than once? Use the newest email. The button works one time.</p>
+<p style="margin:10px 0 0;color:#718096;font-size:12px">Use it soon; it expires. If you didn't ask for this, ignore this email and your password stays the same.</p></td></tr>
+<tr><td style="padding:18px 24px 24px;text-align:center;color:#a0aec0;font-size:11px">Patriot Peptides USA · patriotpeptides-usa.com</td></tr>
+</table></td></tr></table></body></html>`;
+  const text = `Choose a new password for your Patriot Peptides USA account: ${link}\n\nAsked more than once? Use the newest email. The link works one time.\nUse it soon; it expires. If you didn't ask for this, ignore this email and your password stays the same.`;
+  return { html, text };
+}
+
 Deno.serve(async req => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return out({ ok: false, reason: "error" }, 405);
@@ -58,15 +77,17 @@ Deno.serve(async req => {
 
     const { data: uid } = await sb.rpc("ppu_user_id_by_email", { p_email: email });
     await sb.from("ppu_login_code_log").insert({ email, ip, found: !!uid });
-    if (!uid) return out({ ok: false, reason: "no_account" });
+    const reset = body.kind === "reset";
+    if (!uid) return out(reset ? { ok: true } : { ok: false, reason: "no_account" });
 
-    const { data, error } = await sb.auth.admin.generateLink({ type: "magiclink", email, options: { redirectTo: `${SITE_URL}/${next}` } });
-    if (error || !data?.properties?.email_otp) throw error || new Error("no code");
+    const { data, error } = await sb.auth.admin.generateLink({ type: reset ? "recovery" : "magiclink", email, options: { redirectTo: `${SITE_URL}/${reset ? "reset-password.html" : next}` } });
+    if (error || !data?.properties?.email_otp || !data.properties.hashed_token) throw error || new Error("no code");
     const meta = (data.user?.user_metadata || {}) as Record<string, string>;
     const link = /^business-partners\.html/i.test(next) ? "" : data.properties.action_link;
-    const { html, text } = mail(data.properties.email_otp, link, String(meta.first_name || "").trim());
+    const first = String(meta.first_name || "").trim();
+    const { html, text } = reset ? resetMail(`${SITE_URL}/reset-password.html#reset=${encodeURIComponent(data.properties.hashed_token)}`, first) : mail(data.properties.email_otp, link, first);
     const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${RESEND_API_KEY}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ from: FROM_EMAIL, to: [email], reply_to: REPLY_TO_EMAIL, subject: `${data.properties.email_otp} is your Patriot Peptides sign-in code`, html, text }) });
+      body: JSON.stringify({ from: FROM_EMAIL, to: [email], reply_to: REPLY_TO_EMAIL, subject: reset ? "Choose a new Patriot Peptides password" : `${data.properties.email_otp} is your Patriot Peptides sign-in code`, html, text }) });
     if (!r.ok) { console.log("resend failed", r.status, await r.text().catch(() => "")); return out({ ok: false, reason: "error" }); }
     return out({ ok: true });
   } catch (e) { console.log("login-code error", String((e as Error)?.message || e)); return out({ ok: false, reason: "error" }); }

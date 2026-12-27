@@ -4,6 +4,7 @@
 //   POST {action:"setup"} + x-hook-key -> creates the Resend webhook once and keeps its signing secret in pst_app_secrets.
 //   POST {action:"domain"} + x-hook-key -> adds the site's domain to this Resend account if needed and lists its DNS records (public values).
 //   POST {action:"domain_verify"} + x-hook-key -> asks Resend to check those records.
+//   POST {action:"domain_link"} + x-hook-key -> Resend's link where the owner signs in at their website company and approves those records.
 // The sending key can't receive mail, so this uses its own secret, RESEND_INBOUND_KEY.
 // Only senders in ppu_intake_senders are read. Anyone else's email is dropped, keeping just the address and subject for 30 days.
 // Deploy with verify_jwt off (it checks the signature or the hook key itself).
@@ -26,7 +27,7 @@ async function setup(action: string) {
     const k = Deno.env.get("RESEND_INBOUND_KEY") || ""; // yes or no answers only, never the key
     return json(200, { domains, key_set: !!k, key_shape_ok: /^re_[A-Za-z0-9_]{20,}$/.test(k), key_has_spaces: /\s/.test(k), receiving: rec.status, receiving_error: await name(rec), webhooks: hooks.status, webhooks_error: await name(hooks), saved_secret: !!(await secret()) });
   }
-  if (action === "domain" || action === "domain_verify") { // the site's own domain on this Resend account: add it once, list its DNS records, ask Resend to look at them
+  if (["domain", "domain_verify", "domain_link"].includes(action)) { // the site's own domain on this Resend account: add it once, list its DNS records, ask Resend to look at them
     const list = await resend("/domains"), all = (await list.json().catch(() => ({})))?.data || [];
     if (!list.ok) return json(502, { error: `domains ${list.status}` });
     let id = all.find((d: any) => d.name === DOMAIN)?.id;
@@ -37,6 +38,7 @@ async function setup(action: string) {
     }
     if (!id) return json(404, { error: "domain not added yet" });
     if (action === "domain_verify") { const v = await resend(`/domains/${id}/verify`, { method: "POST" }); if (!v.ok) return json(502, { error: `verify ${v.status}` }); }
+    if (action === "domain_link") { const l = await resend(`/domains/${id}/connect-link`); return json(200, { status: l.status, link: await l.json().catch(() => null) }); }
     const g = await (await resend(`/domains/${id}`)).json();
     return json(200, { domain: g.name, status: g.status, region: g.region, records: g.records });
   }
@@ -54,7 +56,7 @@ Deno.serve(async req => {
     const body = await req.text();
     if (body.length > 1_000_000) return json(413, { error: "too big" });
     let p: any; try { p = JSON.parse(body); } catch { return json(400, { error: "bad json" }); }
-    if (["check", "setup", "domain", "domain_verify"].includes(p?.action)) return (await hookOk(req)) ? await setup(p.action) : json(401, { error: "bad hook key" });
+    if (["check", "setup", "domain", "domain_verify", "domain_link"].includes(p?.action)) return (await hookOk(req)) ? await setup(p.action) : json(401, { error: "bad hook key" });
     if (!(await signedOk(await secret(), req.headers, body))) return json(401, { error: "bad signature" });
     const id = String(p?.data?.email_id || "");
     if (p?.type !== "email.received" || !/^[0-9a-f-]{36}$/i.test(id)) return json(200, { skipped: true });

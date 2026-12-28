@@ -9,7 +9,7 @@
   const sizeRank = s => { const i = SIZE_ORDER.indexOf(String(s || "").toUpperCase()); return i < 0 ? 50 : i; };
   const slug = s => String(s || "item").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "item";
   const uniq = a => [...new Set(a.filter(Boolean))];
-  let rows = [], inv = {}, host = null, view = "sale";
+  let rows = [], inv = {}, host = null;
 
   async function load() {
     const [c, i] = await Promise.all([P.client().from("product_catalog").select("*").ilike("category", "merch"),
@@ -21,12 +21,8 @@
   const itemsOf = () => P.groups(rows).map(vs => ({ name: vs[0].display_name, vs, live: vs.filter(v => v.is_active !== false) }))
     .sort((a, b) => (b.live.length > 0) - (a.live.length > 0) || a.name.localeCompare(b.name));
 
-  // two views: what's for sale, and the design studio (js/ppu-merch-studio.js)
-  async function pane(wrap) {
-    host = wrap; wrap.innerHTML = `<div class="oseg" role="tablist" style="margin-bottom:12px"><button type="button" data-mview="sale" class="${view === "sale" ? "on" : ""}">For sale</button><button type="button" data-mview="design" class="${view === "design" ? "on" : ""}">Design studio</button></div><div data-mbody></div>`;
-    $$("[data-mview]", wrap).forEach(b => b.onclick = () => { view = b.dataset.mview; pane(wrap); });
-    const el = $("[data-mbody]", wrap); if (view === "design" && window.PPUMerchStudio) return window.PPUMerchStudio.gallery(el);
-    el.innerHTML = `<p class="muted small">Loading…</p>`;
+  async function pane(el) {
+    host = el; el.innerHTML = `<p class="muted small">Loading…</p>`;
     try { await load(); } catch (err) { el.innerHTML = `<p class="notice err">${esc(err.message)}</p>`; return; }
     const its = itemsOf();
     el.innerHTML = `<div class="pmtop"><p class="muted small" style="margin:0;flex:1">Shirts, hats and gear. Signed-in customers shop them on the Merch page.</p><button class="btn primary sm" type="button" data-mnew>+ New item</button></div>
@@ -74,7 +70,7 @@ ${its.length ? `<div class="pmlist">${its.map(it => { const on = it.live.length 
     s.onerror = () => { ortP = null; rej(new Error("Couldn't load the background tool. Check the connection and try again.")); }; document.head.appendChild(s); }));
   const loadSess = () => sessP || (sessP = Promise.all([loadOrt(), fetch(new URL("img/models/u2netp.onnx", location.href)).then(r => { if (!r.ok) throw new Error("Couldn't load the background tool."); return r.arrayBuffer(); })])
     .then(([o, buf]) => o.InferenceSession.create(new Uint8Array(buf), { executionProviders: ["wasm"] })).catch(e => { sessP = null; throw e; }));
-  const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => rej(new Error("Couldn't open that photo.")); i.src = src.startsWith("blob:") ? src : src + (src.includes("?") ? "&" : "?") + "t=" + Date.now(); });
+  const loadImg = src => new Promise((res, rej) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => rej(new Error("Couldn't open that photo.")); i.src = src + (src.includes("?") ? "&" : "?") + "t=" + Date.now(); });
   async function cutout(src) {
     const [sess, img] = await Promise.all([loadSess(), loadImg(src)]), N = 320, W = img.naturalWidth, H = img.naturalHeight;
     const a = document.createElement("canvas"); a.width = a.height = N; const ga = a.getContext("2d"); ga.drawImage(img, 0, 0, N, N);
@@ -90,7 +86,7 @@ ${its.length ? `<div class="pmlist">${its.map(it => { const on = it.live.length 
     gc.drawImage(img, 0, 0); gc.globalCompositeOperation = "destination-in"; gc.imageSmoothingQuality = "high"; gc.drawImage(mk, 0, 0, W, H);
     const fin = document.createElement("canvas"); fin.width = W; fin.height = H; const gf = fin.getContext("2d"); gf.fillStyle = "#fff"; gf.fillRect(0, 0, W, H); gf.drawImage(cut, 0, 0);
     const blob = await new Promise((res, rej) => fin.toBlob(b => b ? res(b) : rej(new Error("Couldn't finish the photo.")), "image/jpeg", 0.9));
-    return { blob, url: URL.createObjectURL(blob), cut };
+    return { blob, url: URL.createObjectURL(blob) };
   }
   function emailThumb(src) {
     return new Promise((res, rej) => {
@@ -111,25 +107,18 @@ ${its.length ? `<div class="pmlist">${its.map(it => { const on = it.live.length 
     return `PPM${String(mx + 1).padStart(6, "0")}`;
   }
 
-  // from the design studio: a new item with the picture already in it. Nothing is for sale until he sets a price and creates it
-  async function fromDesign(d) {
-    view = "sale"; if (host) await pane(host); else await load();
-    try { const url = await upload(`${slug(d.name || "design")}/${slug(d.color || "main")}-${Date.now()}.jpg`, d.blob); edit(null, { ...d, url }); } catch (e) { P.toast("Couldn't add the picture: " + e.message); }
-  }
-
-  function edit(name, pre) {
+  function edit(name) {
     const it = name ? itemsOf().find(i => i.name === name) : null, isNew = !it;
     const vs = it ? it.vs.filter(v => !v.merch_retired) : [], v0 = vs[0] || {};
     const S = {
       colors: it ? uniq(vs.map(v => v.merch_color || "")) : [""], sizes: it ? uniq(vs.map(v => v.merch_size || "")).sort((a, b) => sizeRank(a) - sizeRank(b)) : ["S", "M", "L", "XL", "2XL"],
       photos: {}, stock: {}, busy: false, cut: {}, cutting: ""
     };
-    if (pre) { S.colors = [pre.color || ""]; S.photos[pre.color || ""] = pre.url; if (pre.hat) S.sizes = [""]; }
     if (!S.colors.length) S.colors = [""]; if (!S.sizes.length) S.sizes = [""];
     vs.forEach(v => { if (v.photo_url && !S.photos[v.merch_color || ""]) S.photos[v.merch_color || ""] = v.photo_url; S.stock[`${v.merch_color || ""}|${v.merch_size || ""}`] = stockOf(v); });
     const salePct = v0.sale_enabled && v0.sale_price && v0.price ? Math.round((1 - v0.sale_price / v0.price) * 100) : "";
     const w = P.sheet(`<form class="pmform mform" data-mform novalidate><h2 class="serif">${isNew ? "New merch item" : esc(it.name)}</h2>
-<label>Name<input name="name" required maxlength="60" value="${esc(it?.name || pre?.name || "")}" placeholder="e.g. Old Glory Tee"></label>
+<label>Name<input name="name" required maxlength="60" value="${esc(it?.name || "")}" placeholder="e.g. Old Glory Tee"></label>
 <label>Description <span class="muted small">(optional)</span><textarea name="desc" rows="2" maxlength="300" placeholder="Heavyweight cotton, flag on the chest">${esc(v0.merch_desc || "")}</textarea></label>
 <div class="pm2"><label>Price<input name="price" type="number" step="0.01" min="0" inputmode="decimal" value="${v0.price != null ? Number(v0.price).toFixed(2) : ""}" placeholder="30.00"></label><label class="toggle" style="align-self:end"><input type="checkbox" name="live"${isNew || it.live.length ? " checked" : ""}> Live on the Merch page</label></div>
 <div class="pm2"><label class="toggle"><input type="checkbox" name="sale"${v0.sale_enabled ? " checked" : ""}> On sale</label><span></span></div>
@@ -239,5 +228,5 @@ ${cols.map(c => `<b class="mrowl">${esc(colorLabel(c))}</b>${sizes.map(s => `<in
     });
   }
 
-  window.PPUMerchOwner = { pane, cutout, fromDesign, show: v => { view = v; } };
+  window.PPUMerchOwner = { pane };
 })();

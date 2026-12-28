@@ -43,21 +43,22 @@ jobs:
         with:
           node-version: 22
 
-      # What the automatic parts made on earlier runs. The key changes whenever main's own copies of their
-      # state files change, so a change approved into main always wins over the cache.
+      # What the automatic parts made on earlier runs of this same version of main. A new change to main
+      # starts fresh, so it always wins over the cache. The key is worked out once here and reused when saving: the
+      # run rewrites some of its own files, so working it out again at the end never matched and nothing was reused.
       - name: Restore earlier automatic output
         id: restore
         uses: actions/cache/restore@v4
         with:
           path: .gen
-          key: gen-${{ hashFiles('img/share/index.json', 'img/vial-base.webp', 'img/vial-base-water.webp', 'img/vial.json', 'js/pst-core.js', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-${{ github.run_id }}
-          restore-keys: gen-${{ hashFiles('img/share/index.json', 'img/vial-base.webp', 'img/vial-base-water.webp', 'img/vial.json', 'js/pst-core.js', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-
+          key: gen-${{ github.sha }}-${{ github.run_id }}
+          restore-keys: gen-${{ github.sha }}-
 
       - name: Put earlier automatic output in place
         run: |
           if [ -f .gen/files.tar ]; then tar -xf .gen/files.tar; fi
           if [ -f .gen/deleted.txt ]; then while IFS= read -r f; do [ -n "$f" ] && rm -f -- "$f"; done < .gen/deleted.txt; fi
-          git add -A && git -c user.name=publish -c user.email=publish@localhost commit -q -m "restored automatic output" || true
+          git add -A ':!.gen' && git -c user.name=publish -c user.email=publish@localhost commit -q -m "restored automatic output" || true
 
       - name: New or renamed products?
         id: check
@@ -72,7 +73,12 @@ jobs:
       - name: Share pages and pictures for new or renamed products
         if: steps.check.outputs.needed == 'yes'
         run: |
-          node tools/make_share_pages.js . https://www.patriotpeptides-usa.com --changed
+          # reads the live store in a browser, so a short connection hiccup gets two more tries before it counts as failed
+          for try in 1 2 3; do
+            if node tools/make_share_pages.js . https://www.patriotpeptides-usa.com --changed; then break; fi
+            if [ "$try" = 3 ]; then echo "Product pictures failed 3 times"; exit 1; fi
+            echo "Try $try failed, waiting before the next one"; sleep $((try * 20))
+          done
           mkdir -p staging/img/share staging/img/email/vials
           cp -f img/share/*.jpg img/share/index.json staging/img/share/ && cp -f img/email/vials/*.png staging/img/email/vials/
           for f in $(ls *.html | grep -E -- '-pp-|^bac-w-'); do cp -f "$f" staging/; done
@@ -96,7 +102,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .gen
-          key: gen-${{ hashFiles('img/share/index.json', 'img/vial-base.webp', 'img/vial-base-water.webp', 'img/vial.json', 'js/pst-core.js', 'tools/seo/slugs.json', 'tools/make_share_pages.js', 'tools/seo/**') }}-${{ github.run_id }}
+          key: ${{ steps.restore.outputs.cache-primary-key }}
 
       - name: Gather the site
         run: |

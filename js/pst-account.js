@@ -334,7 +334,7 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
         if (error) throw error;
         if (su?.user && Array.isArray(su.user.identities) && !su.user.identities.length) throw new Error("There's already an account with that email. Sign in, or reset your password.");
         P.track("signup");
-        try { await fetch(`${P.CFG.url}/functions/v1/${P.CFG.emailFn}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${P.CFG.key}` }, body: JSON.stringify({ type: "account_created", to: email, customer_email: email, customer_name: [data.first_name, data.last_name].filter(Boolean).join(" "), ...data }) }); } catch {}
+        // The welcome email with WELCOME10 is sent by the database when the account is made (server/sql/99ab_welcome_email.sql)
         if (su?.session) { const back = P.params.get("redirect") || (P.readCart?.().length ? "cart.html" : "account.html"); f.innerHTML = `<div class="okmsg">${P.icon("check", 34)}<h2 class="serif">You're all set${data.first_name ? `, ${esc(data.first_name)}` : ""}</h2><p class="muted">Your account is ready. Taking you ${/cart/.test(back) ? "back to your bag" : "to your account"}…</p></div>`; setTimeout(() => { location.href = back; }, 900); return; }
         f.innerHTML = `<div class="okmsg">${P.icon("check", 34)}<h2 class="serif">Check your email</h2><p class="muted">We sent a confirmation link to <b style="color:var(--ink)">${esc(email)}</b>. Tap it, then sign in. Your bag will be waiting.</p><a class="btn primary" href="login.html?redirect=cart.html">Go to sign in</a></div>`;
       } catch (err) { notice(msg, err.message || "Something went wrong creating the account.", "err"); b.disabled = false; b.textContent = "Create account"; }

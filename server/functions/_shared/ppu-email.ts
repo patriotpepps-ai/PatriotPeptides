@@ -267,7 +267,7 @@ export function welcomeEmailOpts(first: string, unsubscribeUrl: string): BrandEm
     promo_code: "WELCOME10",
     promo_label: "First order",
     promo_headline: "10% off your first order",
-    promo_subtext: "Enter WELCOME10 at checkout. First order only, once per account.",
+    promo_subtext: "Enter WELCOME10 at checkout. First order only, once per account. Doesn't apply to items already on sale or with kit savings.",
     button_text: "Shop with WELCOME10",
     button_url: `${CATALOG_URL}?code=WELCOME10`,
     show_hero: true,

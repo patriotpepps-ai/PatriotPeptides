@@ -132,11 +132,15 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
   }
   async function linkSheet() {
     const g = board.g, since = new Date(Date.now() - 60 * 864e5).toISOString();
-    const [o, ln] = await Promise.all([db().from("orders").select("id,order_number,total,payment_status,order_status,status,shipping_name,customer_email,created_at,customer_notes").eq("storefront", "partner_portal").gte("created_at", since).order("created_at", { ascending: false }).limit(60),
+    const cols = "id,order_number,total,payment_status,order_status,status,shipping_name,customer_email,created_at,customer_notes", ids = partners.filter(p => p.status === "active" && p.user_id).map(p => p.user_id);
+    // Dec 29 2026 (Jeff): custom orders made for a partner count too; they are saved as store orders, so they never showed here
+    const [o, c, ln] = await Promise.all([db().from("orders").select(cols).eq("storefront", "partner_portal").gte("created_at", since).order("created_at", { ascending: false }).limit(60),
+      ids.length ? db().from("orders").select(cols).eq("is_custom", true).neq("storefront", "partner_portal").in("customer_id", ids).gte("created_at", since).order("created_at", { ascending: false }).limit(60) : { data: [] },
       db().from("ppu_group_linked").select("order_id")]);
+    if (o.error || c.error) return P.toast((o.error || c.error).message);
     const taken = new Set([...(ln.data || []).map(x => x.order_id), ...board.members.map(m => m.order_id).filter(Boolean)]);
-    const list = (o.data || []).filter(x => !taken.has(x.id) && !/^Order type: FROM JEFF/m.test(x.customer_notes || "") /* bought from his stock, not a group order */ && !/cancel|reject/i.test(`${x.order_status || x.status || ""}`));
-    const w = P.sheet(`<div class="gob"><h2 class="serif">Link a partner order</h2><p class="muted small">Pick an order a partner placed on their own. It rides with ${esc(gName(g))}: it shows here and its items go into the combined supplier PO. It stays its own order, so nothing is charged or emailed again.</p>
+    const list = (o.data || []).concat(c.data || []).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).filter(x => !taken.has(x.id) && !/^Order type: FROM JEFF/m.test(x.customer_notes || "") /* bought from his stock, not a group order */ && !/cancel|reject/i.test(`${x.order_status || x.status || ""}`));
+    const w = P.sheet(`<div class="gob"><h2 class="serif">Link a partner order</h2><p class="muted small">Pick an order a partner placed on their own, or a custom order you made for them. It rides with ${esc(gName(g))}: it shows here and its items go into the combined supplier PO. It stays its own order, so nothing is charged or emailed again.</p>
 <div>${list.map(x => `<button type="button" class="r" data-glinkpick="${esc(x.id)}" style="width:100%;background:none;border:0;border-bottom:1px solid var(--line);color:inherit;font:inherit;text-align:left;cursor:pointer"><span><b>${esc(x.order_number || "Order")}</b> · ${esc(x.shipping_name || x.customer_email || "")}<small>${esc(P.fmtDate(x.created_at))} · ${String(x.payment_status).toLowerCase() === "paid" ? "paid" : "awaiting payment"}</small></span><b>${money(x.total)}</b></button>`).join("") || `<p class="muted small">No partner orders from the last 60 days are free to link.</p>`}</div></div>`, { label: "Link an order" });
     w.addEventListener("click", async e => { const b = e.target.closest("[data-glinkpick]"); if (!b) return; b.disabled = true; const u = await P.getUser().catch(() => null);
       const { error } = await db().from("ppu_group_linked").insert({ group_id: g.id, order_id: b.dataset.glinkpick, linked_by: u?.id || null });
@@ -144,7 +148,15 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
       P.closeSheet(); P.toast("Linked"); openBoard(g.id); });
   }
   async function loadCosts(vid) {
-    board.costs = {}; if (!vid) return;
+    board.costs = {};
+    // custom order items carry no item number: find it on the chosen supplier's list by exact name and strength
+    const bare = (board.extra || []).filter(l => l.pr.bare || !l.pr.sku); bare.forEach(l => { l.pr.bare = true; l.pr.sku = ""; });
+    if (!vid) return;
+    if (bare.length) {
+      const nm = (n, a) => `${n || ""}|${a || ""}`.toLowerCase().replace(/^pp-/, "").replace(/\s+/g, "");
+      const { data } = await db().from("pst_vendor_catalog_items").select("vendor_item_number,product_name,strength").eq("vendor_id", vid).in("strength", [...new Set(bare.map(l => l.pr.amount).filter(Boolean))]);
+      bare.forEach(l => { const hit = [...new Set((data || []).filter(r => r.vendor_item_number && nm(r.product_name, r.strength) === nm(l.pr.name, l.pr.amount)).map(r => r.vendor_item_number))]; if (hit.length === 1) l.pr.sku = hit[0]; });
+    }
     const skus = [...new Set(board.lines.concat(board.extra || []).map(l => l.pr.sku).filter(Boolean))]; if (!skus.length) return;
     const { data } = await db().from("pst_vendor_catalog_items").select("vendor_item_number,kit_cost,kit_size").eq("vendor_id", vid).in("vendor_item_number", skus);
     (data || []).forEach(r => { if (r.kit_cost != null) board.costs[String(r.vendor_item_number).toUpperCase()] = Number(r.kit_cost); });

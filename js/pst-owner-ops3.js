@@ -218,6 +218,7 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
   }
   // Dec 24 2026 (Jeff): a PO made from a Business Partner order also shows who it's for and where it ships
   const partnerBoxes = o => { const e = P.esc, sp = v => v ? `<span>${e(v)}</span>` : "";
+    if (o.noShip) return `<section class="ppm" style="grid-template-columns:1fr"><div class="ppc"><small>Customer</small><b>${e(o.name)}</b>${o.address1 ? `${sp(o.address1)}${sp(o.address2)}${sp(`${o.city}, ${o.state} ${o.zip}`)}` : ""}${sp(o.email)}${sp(o.phone)}</div></section>`;
     return `<section class="ppm" style="grid-template-columns:1fr 1fr"><div class="ppc"><small>Customer</small><b>${e(o.name)}</b>${sp(o.email)}${sp(o.phone)}</div><div class="ppc"><small>Ship to</small><b>${e(o.name)}</b>${sp(o.address1)}${sp(o.address2)}${sp(`${o.city}, ${o.state} ${o.zip}`)}</div></section>`; };
   /* Dec 27 2026 (Jeff): POs show our address. It's the ship-from address in Shipping label settings, so it's changed in one place.
      Loaded ahead of the tap, because Safari only prints inside the tap. */

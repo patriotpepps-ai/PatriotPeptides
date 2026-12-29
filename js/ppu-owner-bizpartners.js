@@ -170,5 +170,8 @@ ${area("message", "Message to the partner (they see this)", o.message)}
   async function open(id, done) { await load(); const o = d.orders.find(x => x.id === id); if (!o) throw new Error("That order isn't there anymore."); after = done || null; editOrder(o); }
   async function openNo(no) { await load(); const o = d.orders.find(x => x.order_number === no); if (!o) return P.toast("That order isn't there anymore."); editOrder(o); }
   const findNo = async no => { await load(); return d.orders.find(x => x.order_number === no) || null; }; // the partner's details for the PO printout
-  window.PPUBizPartnersOwner = { openNo, findNo, pane, orders: list, open, stage };
+  // Dec 29 2026 (Jeff): a group PO named for a Business Partner prints their details. Only an exact full name, or a first name just one approved partner has; anyone else prints as the name alone
+  const findName = n => { const k = v => String(v || "").trim().toLowerCase().replace(/\s+/g, " "), q = k(n), all = (d?.members || []).filter(m => m.status === "approved"); if (!q) return null;
+    const full = all.filter(m => k(m.name) === q), hit = full.length ? full : all.filter(m => k(m.name).split(" ")[0] === q); return hit.length === 1 ? hit[0] : null; };
+  window.PPUBizPartnersOwner = { openNo, findNo, findName, ready: load, pane, orders: list, open, stage };
 })();

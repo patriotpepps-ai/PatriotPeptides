@@ -1,5 +1,5 @@
 /* Patriot Peptides USA · owner app: who a PO is for (Dec 22 2026, Jeff). box(po) = the name box next to a PO number, saves by itself;
-   tag(po) = the name shown where it can't be typed. One name per PO in ppu_po_names, filled in everywhere on screen. Never on the supplier's PDF. */
+   tag(po) = the name shown where it can't be typed. One name per PO in ppu_po_names, filled in everywhere on screen. On a group buy PO it also prints as the Customer (Dec 29 2026); store POs print without it. */
 (() => {
   "use strict";
   const P = window.PST; if (!P) return;

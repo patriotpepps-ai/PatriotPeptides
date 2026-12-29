@@ -156,7 +156,7 @@
   }
   // v117: take a shipment back off an order (wrong label, voided label, marked shipped by mistake). With a tracking number, only the
   // shipments with that number come off; without one, the latest. The order goes back to partly shipped, packed or paid, and the normal
-  // next steps (Buy & print label, Ship it, Hand delivered) come back. Returns true when something was removed.
+  // next steps (Ship with Pirate Ship, Hand delivered) come back. Returns true when something was removed.
   // Patriot's orders keep no packed date, so the order history says whether it was packed before it shipped
   async function wasPacked(o) {
     if (o.packed_at) return true;
@@ -326,18 +326,18 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
     const shipped = shippedMap(hist), left = its.reduce((n, i) => n + Math.max(0, Number(i.quantity || 1) - (shipped.get(String(i.id)) || 0)), 0);
     const btn = (a, label, cls = "ghost") => `<button class="btn ${cls} wide" type="button" data-oa="${a}">${label}</button>`;
     const hd = btn("handoff", `${P.icon("check", 16)} Hand delivered (no shipping)`); // v114: delivered in person, no label or tracking
-    const lb = window.PPULabels ? (cls = "ghost") => btn("label", `${P.icon("truck", 16)} Buy &amp; print label`, cls) : () => ""; // Shippo labels (ppu-owner-labels.js)
+    const sb = (label = "Ship with Pirate Ship", cls = "primary") => btn("ship", `${P.icon("truck", 16)} ${label}`, cls); // Dec 29 2026 (Jeff): Pirate Ship instead of Shippo (ppu-owner-ship.js)
     // Dec 24 2026 (Jeff): custom orders (ppu-owner-custom.js) are sent for payment and stay editable until they ship
     const canCustom = o.is_custom && window.PPUCustomOrder && ["unpaid", "paid", "packed"].includes(st.k), from = o.is_custom && window.PPUCustomOrder ? await PPUCustomOrder.sources(o.id).catch(() => ({})) : {};
     const next = st.k === "unpaid" && canCustom ? btn("custsend", mails.some(x => x.action_type === "email_sent" && x.old_value === LABEL.custom_payment) ? "Send for payment again" : "Send for payment", "primary") + btn("custedit", "Edit order") + btn("paid", `${P.icon("check", 16)} Mark paid`)
       : st.k === "unpaid" && needsOk(o) ? btn("paid", "Mark paid")
       : st.k === "unpaid" ? btn("paid", `${P.icon("check", 16)} Mark paid`, "primary") + btn("remind", "Email a payment reminder")
-      : st.k === "paid" ? (pk ? btn("packed", "Ready for pickup", "primary") + btn("pickedup", "Picked up (hand off now)") : btn("packed", "Mark packed", "primary") + lb() + btn("ship", "Ship it (I have tracking)") + hd)
-      : st.k === "packed" ? (pk ? btn("pickedup", "Picked up", "primary") : lb("primary") + btn("ship", "Ship it (I have tracking)") + hd)
-      : st.k === "partial" ? lb("primary") + btn("ship", "Ship the rest (I have tracking)") + hd
+      : st.k === "paid" ? (pk ? btn("packed", "Ready for pickup", "primary") + btn("pickedup", "Picked up (hand off now)") : btn("packed", "Mark packed", "primary") + sb("Ship with Pirate Ship", "ghost") + hd)
+      : st.k === "packed" ? (pk ? btn("pickedup", "Picked up", "primary") : sb() + hd)
+      : st.k === "partial" ? sb("Ship the rest with Pirate Ship") + hd
       : st.k === "shipped" ? btn("delivered", pk ? "Mark picked up" : "Mark delivered", "primary") : "";
     const w = P.sheet(`<div class="osheet" data-osheet="${o.id}">
-<div class="oshead"><div><small class="muted">${esc(o.order_number || "")} · ${P.fmtDate(o.created_at)}</small><h2 class="serif">${esc(custName(o))}</h2><b class="ostot">${money(o.total)}</b> <span class="opill ${st.cls}">${esc(st.t)}</span>${!pk && window.PPULabels?.isExpress(o) ? ` <span class="opill exp">EXPRESS</span>` : ""}${o.send_pepkeep ? ` <span class="pkchip" title="The customer asked to send this order to PepKeep">PepKeep ✓</span>` : ""} <span class="muted small">· ${pk ? "Pickup" : "Ship"} · ${esc(o.payment_method || "payment not chosen")}</span></div></div>
+<div class="oshead"><div><small class="muted">${esc(o.order_number || "")} · ${P.fmtDate(o.created_at)}</small><h2 class="serif">${esc(custName(o))}</h2><b class="ostot">${money(o.total)}</b> <span class="opill ${st.cls}">${esc(st.t)}</span>${!pk && window.PPUShip?.isExpress(o) ? ` <span class="opill exp">EXPRESS</span>` : ""}${o.send_pepkeep ? ` <span class="pkchip" title="The customer asked to send this order to PepKeep">PepKeep ✓</span>` : ""} <span class="muted small">· ${pk ? "Pickup" : "Ship"} · ${esc(o.payment_method || "payment not chosen")}</span></div></div>
 ${o.storefront === "partner_portal" ? /* Dec 24 2026 (Jeff): group order or his stock, how they're getting it, and their notes */ `<div class="small" data-pnotes style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px">${String(o.customer_notes || "").split(/\r?\n/).map(s => s.trim()).filter(s => s && !/^Partner order:/i.test(s)).map(s => /^Order type:/i.test(s) ? `<b>${esc(s.replace(/^Order type:\s*/i, ""))}</b>` : esc(s)).join("<br>") || "Partner order"}</div>` : ""}
 ${st.k === "unpaid" && needsOk(o) ? `<div class="notice" style="margin:8px 0"><b>This is from your stock, with no shipping charged.</b><br>They can't pay until you approve it or add shipping.<div style="display:grid;gap:8px;margin-top:10px">${btn("handok", `${P.icon("check", 16)} Approve (no charge)`, "primary")}${btn("handship", "Add shipping instead")}</div></div>` : ""}
 ${match ? `<div class="vmatch ${match.status === "matched" ? "ok" : "warn"}">${P.icon(match.status === "matched" ? "check" : "bell", 18)}<span><b>Venmo ${money(match.amount)} from ${esc(match.payer || "someone")}</b><small>${match.status === "matched" ? "Matches this order." : match.status === "guessed" ? "No order number in the note, same total as this order." : `Order total is ${money(o.total)}.`}</small></span></div>` : ""}
@@ -370,11 +370,9 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
     w.addEventListener("click", e => { const b = e.target.closest("[data-oa]"); if (b) act(o, b.dataset.oa, { match, hist, left });
       if (e.target.closest("[data-oprint]")) PPUOrderPrint.print(o, ctx.items[o.id] || []); // Dec 17 2026: print this order (ppu-order-print.js)
       if (e.target.closest("[data-opdf]")) PPUOrderPrint.pdf(o, ctx.items[o.id] || []); });
-    if (window.PPULabels && !pk) PPULabels.mount(o, w.querySelector("[data-lbmount]"), labelApi()).catch(() => {});
+    if (window.PPUShip && !pk) PPUShip.mount(o, w.querySelector("[data-lbmount]")).catch(() => {});
     if (opt.pay && st.k === "unpaid") setTimeout(() => act(o, "paid", { match }), 200);
   }
-  // what the label module (ppu-owner-labels.js) may use: the same shipment, email and refresh steps as "Ship it"
-  const labelApi = () => ({ items: o => ctx.items[o.id] || [], shipHistory, shippedMap, recordShipment, undoShipment, sendEmail, done, confirmSheet, reopen: o => openOrder(o.id) });
   async function done(o, msg) { const k = /picked up|delivered/i.test(msg) ? "delivered" : /shipped/i.test(msg) ? "shipped" : /packed|ready/i.test(msg) ? "packed" : /paid/i.test(msg) ? "paid" : "", v = k && window.PSTVibe ? PSTVibe.afterAction(ctx.me, k) : ""; P.toast(v ? `${msg} · ${v}` : msg); await ctx.reload(); const fresh = ctx.orders.find(x => x.id === o.id); if (fresh) openOrder(o.id); } // show the order again with its new status and next step
 
   async function act(o, a, extra = {}) {
@@ -390,7 +388,6 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
         await sendEmail(o, "order_packed"); return done(o, isPickup(o) ? "Marked ready for pickup" : "Marked packed");
       }
       if (a === "ship") return shipFlow(o);
-      if (a === "label") return window.PPULabels ? PPULabels.open(o, labelApi()) : P.toast("Label buying isn't loaded. Refresh the app.");
       if (a === "edit") return editItemsFlow(o);
       if (a === "handok") {
         if (!(await confirmSheet("Approve this order?", `${esc(o.order_number || "")} stays at ${money(o.total)} with no shipping charge. ${custEmail(o) ? `Emails ${esc(custEmail(o))} that you approved it, with how to pay.` : "There's no email on this order, so let them know yourself."}`, "Approve it"))) return;
@@ -403,9 +400,7 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
       if (a === "extend") return extendFlow(o);
       if (a === "unship") {
         const h = extra.hist || [], s = h[h.length - 1]; if (!s) return;
-        const { data: lbs } = window.PPULabels ? await P.client().from("ppu_shipping_labels").select("status,test_mode").eq("order_id", o.id).eq("tracking_number", s.tracking_number || "").eq("status", "purchased") : { data: [] };
-        const live = (lbs || []).some(l => !l.test_mode);
-        if (!(await confirmSheet("Undo this shipment?", `Takes ${esc(s.carrier || "the shipment")} ${esc(s.tracking_number || "")} off ${esc(o.order_number || "")}. The order goes back to ${h.length > 1 ? "partly shipped" : (await wasPacked(o)) ? "packed" : "paid"} so you can buy a label, ship it or mark it hand delivered.${live ? "<br><br><b>A paid label goes with this shipment.</b> Void it under Shipping labels instead if it won't be mailed, so the postage is refunded." : ""} No email is sent.`, "Undo shipment", true))) return;
+        if (!(await confirmSheet("Undo this shipment?", `Takes ${esc(s.carrier || "the shipment")} ${esc(s.tracking_number || "")} off ${esc(o.order_number || "")}. The order goes back to ${h.length > 1 ? "partly shipped" : (await wasPacked(o)) ? "packed" : "paid"} so you can ship it again or mark it hand delivered.${/^1Z|^\d/.test(s.tracking_number || "") ? " If the label won't be mailed, void it in Pirate Ship too." : ""} No email is sent.`, "Undo shipment", true))) return;
         await undoShipment(o, s.tracking_number || "", true); return done(o, "Shipment taken off the order");
       }
       if (a === "pkgcheck") return pkgCheck(o);
@@ -459,19 +454,21 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
   }
   async function shipFlow(o) {
     const hist = await shipHistory(o), m = shippedMap(hist), its = (ctx.items[o.id] || []).map(i => ({ ...i, left: Math.max(0, Number(i.quantity || 1) - (m.get(String(i.id)) || 0) - Math.max(0, Number(i.backorder_quantity || 0))) })).filter(i => Number(i.quantity || 1) - (m.get(String(i.id)) || 0) > 0);
+    const sl0 = shipLines(o), addr = sl0.lines.length ? [sl0.n, ...sl0.lines].filter(Boolean) : [];
     const w = P.sheet(`<form class="osheet" data-shipf><h2 class="serif">Ship ${esc(o.order_number || "")}</h2>
-<div class="chips" data-carrier>${["USPS", "UPS", "FedEx", "Hand Delivered"].map((c, k) => `<label class="chip"><input type="radio" name="carrier" value="${c}"${k === 0 ? " checked" : ""}><span>${c}</span></label>`).join("")}</div>
-<label data-trk>Tracking number<input name="tracking" inputmode="text" autocomplete="off" placeholder="9400…" required></label>
+${PPUShip.steps(o, addr)}
+<div class="shstep"><b>2. Add the tracking number</b>${PPUShip.trackField}
+<div class="chips" data-carrier style="margin-top:10px">${["USPS", "UPS", "FedEx"].map((c, k) => `<label class="chip"><input type="radio" name="carrier" value="${c}"${k === 0 ? " checked" : ""}><span>${c}</span></label>`).join("")}</div>
+</div>
 <p class="kick" style="margin:14px 0 6px">What's in this box</p>${its.map(i => `<div class="shiprow"><span>${esc(i.product_name)} ${esc(i.product_strength || "")}${i.backorder_quantity ? ` <span class="bo">· ${i.backorder_quantity} waiting on stock</span>` : ""}</span><input type="number" min="0" max="${i.left}" value="${i.left}" inputmode="numeric" data-sq="${i.id}" aria-label="Quantity"><span class="muted small">of ${Number(i.quantity || 1) - (m.get(String(i.id)) || 0)}</span></div>`).join("")}
-<p class="status" data-shs role="status"></p><button class="btn primary wide" type="submit">Record shipment</button></form>`, { label: "Ship order" });
+<p class="status" data-shs role="status"></p><button class="btn primary wide" type="submit">Mark shipped</button><button class="btn ghost sm" type="button" data-shset style="margin-top:12px">Edit boxes or address</button></form>`, { label: "Ship order" });
     w.classList.add("full");
-    const f = w.querySelector("form"), trk = f.querySelector("[data-trk]");
-    f.addEventListener("change", () => { const hand = f.carrier.value === "Hand Delivered"; trk.hidden = hand; f.tracking.required = !hand; });
+    const f = w.querySelector("form"); PPUShip.wire(f, o, addr); f.querySelector("[data-shset]").addEventListener("click", () => PPUShip.settingsSheet().catch(() => P.toast("Couldn't open that. Try again.")));
     f.addEventListener("submit", async e => {
       e.preventDefault(); const b = f.querySelector("[type=submit]"), st = f.querySelector("[data-shs]");
-      const carrier = f.carrier.value, hand = carrier === "Hand Delivered", tracking = hand ? "Hand Delivered" : f.tracking.value.trim();
+      const carrier = f.carrier.value, tracking = f.tracking.value.replace(/\s+/g, "").toUpperCase();
       const lines = $$("[data-sq]", f).map(x => ({ id: x.dataset.sq, qty: Number(x.value || 0), max: Number(x.max) })).filter(x => x.qty !== 0);
-      if (!tracking) { st.textContent = "Enter the tracking number, or choose Hand Delivered."; return; }
+      if (!tracking) { st.textContent = "Paste the tracking number first."; return; }
       if (!lines.length || lines.some(x => !Number.isInteger(x.qty) || x.qty < 1 || x.qty > x.max)) { st.textContent = "Choose a valid quantity for at least one item."; return; }
       b.disabled = true; b.textContent = "Saving…";
       try {
@@ -479,7 +476,7 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
         const sl = (ctx.items[o.id] || []).filter(i => lines.some(l => String(l.id) === String(i.id))).map(i => ({ ...i, quantity: lines.find(l => String(l.id) === String(i.id)).qty, line_total: Math.round(Number(i.unit_price || 0) * lines.find(l => String(l.id) === String(i.id)).qty * 100) / 100 }));
         const sent = await sendEmail(o, r.complete ? "order_shipped" : "shipment_update", { carrier, tracking, lines: sl, remaining: r.remaining });
         done(o, (r.complete ? "Shipped" : "Partial shipment recorded") + (sent ? " · email sent" : " · email not sent. Tap Send shipped email on the order to send it"));
-      } catch (err) { st.textContent = err.message || "Couldn't record the shipment."; b.disabled = false; b.textContent = "Record shipment"; }
+      } catch (err) { st.textContent = err.message || "Couldn't record the shipment."; b.disabled = false; b.textContent = "Mark shipped"; }
     });
   }
   async function payFlow(o, match) {

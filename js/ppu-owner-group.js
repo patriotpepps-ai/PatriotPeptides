@@ -267,7 +267,7 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
       return { id, product_name: `${l.name} ${l.amount || ""}`.trim(), ordered_quantity: Number(l.kits) * packOf(l), kit_vial_count: packOf(l), kit_cost: c, shipping_cost: i ? 0 : Number(po.shipping || 0), total_cost: c * Number(l.kits) + (i ? 0 : Number(po.shipping || 0)), status: po.status === "arrived" ? "received" : po.status === "cancelled" ? "cancelled" : "ordered", ordered_at: `${po.ordered_at}T12:00:00Z`, vendor_name: po.vendor_name || "", tracking_number: i ? null : trackLabel(po.tracking, po.carrier) }; });
     // Dec 29 2026 (Jeff): the name typed next to the PO number prints as the Customer (a Business Partner PO already has its own)
     const typed = [...document.querySelectorAll("[data-poname]")].find(i => i.dataset.poname === po.po_number)?.value, name = String(typed ?? window.PPUPoName?.get(po.po_number) ?? "").trim();
-    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf, who: who || (name ? { ...(window.PPUBizPartnersOwner?.findName?.(name) || { name }), noShip: true } : null) }); // the group ships together, so no "Ship to"
+    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf, who: who || (name ? window.PPUBizPartnersOwner?.findName?.(name) || { name } : null) }); // with an address it prints "Ship to" too: the supplier drop ships (Jeff)
   }
   let poHost = null, pos = [];
   async function poPane(el) {

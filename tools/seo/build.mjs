@@ -29,7 +29,7 @@ const hiddenP = p => NOINDEX.test(String(p?.display_name || "").trim()) || /^sup
 // Only codes that don't already show the name. Compounds on the NOINDEX list are left out on purpose. [short name, longer form if different]
 const PLAIN = { "pp-5am-1mq": ["5-Amino-1MQ"], "pp-aod": ["AOD-9604"], "pp-cjc-no dac": ["CJC-1295 No DAC"], "pp-cjc+ipa": ["CJC-1295 + Ipamorelin"], "pp-crtlx": ["Cartalax"], "pp-eptln": ["Epitalon", "Epitalon (Epithalon)"],
   "pp-gluta": ["Glutathione"], "pp-glw": ["GLOW Blend", "the GLOW blend: GHK-Cu, BPC-157 and TB-500"], "pp-igf1-lr3": ["IGF-1 LR3"], "pp-ipa": ["Ipamorelin"], "pp-kiss": ["Kisspeptin"], "pp-klw": ["KLOW Blend", "the KLOW blend: GHK-Cu, BPC-157, TB-500 and KPV"],
-  "pp-mltn-2": ["Melanotan II"], "pp-mltn-i": ["Melanotan I"], "pp-mts-c": ["MOTS-c"], "pp-pinln": ["Pinealon"], "pp-serm": ["Sermorelin"], "pp-slnk": ["Selank"], "pp-smx": ["Semax"], "pp-ta-1": ["Thymosin Alpha-1"] };
+  "pp-mltn-2": ["Melanotan II"], "pp-mltn-i": ["Melanotan I"], "pp-mts-c": ["MOTS-c"], "pp-pinln": ["Pinealon"], "pp-serm": ["Sermorelin"], "pp-slnk": ["Selank"], "pp-smx": ["Semax"], "pp-ta-1": ["Thymosin Alpha-1"], "pp-wlv": ["BPC-157 + TB-500 Blend", "a blend of BPC-157 and TB-500"] };
 const plainOf = n => PLAIN[String(n || "").trim().toLowerCase()] || null;
 const withPlain = n => { const x = plainOf(n); return x ? `${n} (${x[0]})` : n; };
 const AZ = "research-peptides-a-z.html";
@@ -116,7 +116,7 @@ ${supply ? "" : `<h2>Lab report</h2><p>${gsa ? `Verified by Gold Standard Analyt
 <p><a href="catalog.html">Browse the full collection</a> · <a href="${AZ}">Research peptides A–Z</a> · <a href="research-library.html">Research notes</a></p></div>`;
   // outside [data-pdp], so it stays on the page after the shop script draws the product (Google reads the drawn page)
   const reading = supply ? [] : readingFor(slug);
-  const aka = plain ? `<p>${esc(full)} is also known as ${esc(plain[1] || plain[0])}. Sold for laboratory research use only.</p>` : "";
+  const aka = plain ? `<p>${esc(full)} is ${/^a /.test(plain[1] || "") ? "" : "also known as "}${esc(plain[1] || plain[0])}. Sold for laboratory research use only.</p>` : "";
   const after = reading.length ? `<section class="wrap pad pdrel" aria-labelledby="pdrel-h">${aka}<h2 class="serif" id="pdrel-h">Related research notes</h2><ul>${reading.map(([f, t]) => `<li><a href="research/${f}.html">${esc(t)}</a></li>`).join("")}</ul><p><a href="research/what-are-peptides.html">New to peptides? Start here</a> · <a href="${AZ}">Research peptides A–Z</a> · <a href="testing.html">How we test</a> · <a href="research-library.html">All research notes</a></p></section>` : `<section class="wrap pad pdrel"><p><a href="research/what-are-peptides.html">New to peptides? Start here</a> · <a href="${AZ}">Research peptides A–Z</a> · <a href="testing.html">How we test</a></p></section>`;
   const html = fromTemplate({ title, desc, canonical, robots: noindex ? "noindex,follow" : "", ogImage: img, jsonld, bodyAttrs: `data-page="product" data-key="${esc(p0.product_key)}"`, inner, after });
   return { html, noindex, keys: g.map(p => p.product_key), def: p0.product_key };

@@ -261,13 +261,30 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     const { data, error } = await db().from("ppu_group_pos").insert({ group_id: g.id, po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, tracking: inherit.tracking, carrier: inherit.carrier, ordered_at: new Date().toLocaleDateString("en-CA", { timeZone: TZ }), created_by: u?.id || null }).select("*").single();
     if (error) throw new Error(missingMulti(error) ? "This group order can keep more than one PO after server/sql/99aa_group_multi_pos.sql is run in Supabase." : error.message); return data;
   }
+  /* Dec 29 2026 (Jeff): who a group PO is for. A Business Partner's details come from their record; a Partner's or Vendor's come from their
+     newest order that wasn't cancelled. Only an exact full name, or a first name just one of them has; anyone else is the name alone. */
+  let shipBook = [];
+  async function loadShipBook() {
+    const p = await db().from("ppu_partners").select("name,email,phone,user_id").in("tier", [2, 3]).eq("status", "active").not("user_id", "is", null); if (p.error) throw p.error;
+    const ids = p.data.map(x => x.user_id); if (!ids.length) { shipBook = []; return; }
+    const o = await db().from("orders").select("customer_id,user_id,order_status,shipping_phone,shipping_address_line1,shipping_address_line2,shipping_city,shipping_state,shipping_zip,created_at").or(`customer_id.in.(${ids}),user_id.in.(${ids})`).order("created_at", { ascending: false }).limit(300); if (o.error) throw o.error;
+    shipBook = p.data.map(x => { const a = o.data.find(r => (r.customer_id === x.user_id || r.user_id === x.user_id) && r.shipping_address_line1 && r.shipping_city && r.shipping_zip && !/cancel|reject/i.test(r.order_status || "")) || {};
+      return { name: x.name, email: x.email, phone: x.phone || a.shipping_phone, address1: a.shipping_address_line1, address2: a.shipping_address_line2, city: a.shipping_city, state: a.shipping_state, zip: a.shipping_zip }; });
+  }
+  function whoFor(name) {
+    const k = v => String(v || "").trim().toLowerCase().replace(/\s+/g, " "), q = k(name); if (!q) return null;
+    const bp = window.PPUBizPartnersOwner?.findName?.(name); if (bp) return bp;
+    const full = shipBook.filter(x => k(x.name) === q), hit = full.length ? full : shipBook.filter(x => k(x.name).split(" ")[0] === q);
+    return hit.length === 1 ? hit[0] : { name: String(name).trim() };
+  }
+  const whoLine = name => { const w = whoFor(name); return !w ? "" : w.address1 ? `Prints: ship to ${w.name}, ${[w.address1, w.address2, w.city].filter(Boolean).join(", ")}, ${w.state || ""} ${w.zip}` : `Prints: ${w.name}, with no ship-to address`; };
   function printSavedPO(po, pdf, who) {
     if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
     const skus = {}, rows = (po.lines || []).map((l, i) => { const id = `p${i}`, c = Number(l.kit_cost || 0); skus[id] = l.sku || "—";
       return { id, product_name: `${l.name} ${l.amount || ""}`.trim(), ordered_quantity: Number(l.kits) * packOf(l), kit_vial_count: packOf(l), kit_cost: c, shipping_cost: i ? 0 : Number(po.shipping || 0), total_cost: c * Number(l.kits) + (i ? 0 : Number(po.shipping || 0)), status: po.status === "arrived" ? "received" : po.status === "cancelled" ? "cancelled" : "ordered", ordered_at: `${po.ordered_at}T12:00:00Z`, vendor_name: po.vendor_name || "", tracking_number: i ? null : trackLabel(po.tracking, po.carrier) }; });
     // Dec 29 2026 (Jeff): the name typed next to the PO number prints as the Customer (a Business Partner PO already has its own)
     const typed = [...document.querySelectorAll("[data-poname]")].find(i => i.dataset.poname === po.po_number)?.value, name = String(typed ?? window.PPUPoName?.get(po.po_number) ?? "").trim();
-    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf, who: who || (name ? window.PPUBizPartnersOwner?.findName?.(name) || { name } : null) }); // with an address it prints "Ship to" too: the supplier drop ships (Jeff)
+    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf, who: who || whoFor(name) }); // with an address it prints "Ship to" too: the supplier drop ships (Jeff)
   }
   let poHost = null, pos = [];
   async function poPane(el) {
@@ -284,9 +301,9 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     if (!vendors.length) vendors = (await db().from("vendors").select("id,company_name").order("company_name")).data || [];
     let lines = (po.lines || []).map(l => ({ ...l }));
     const who = bizNo(po) ? await window.PPUBizPartnersOwner?.findNo(bizNo(po)).catch(() => null) : null; // loaded now so Print stays inside the tap
-    if (!bizNo(po)) await window.PPUBizPartnersOwner?.ready?.().catch(() => P.toast("Couldn't load Business Partner details, so this PO prints with the name only.")); // same reason
+    if (!bizNo(po)) await Promise.all([window.PPUBizPartnersOwner?.ready?.(), loadShipBook(), window.PPUPoName?.load()]).catch(() => P.toast("Couldn't load everyone's addresses. Open this PO again before you print.")); // same reason
     if (bizNo(po) && !who) P.toast("Couldn't load the partner's info for this PO. Open it again before you print.");
-    const w = P.sheet(`<form class="pmform" data-poform novalidate><div class="ponw"><h2 class="serif">${esc(po.po_number)} ${poChip(po)}</h2>${window.PPUPoName ? PPUPoName.box(po.po_number) : ""}</div><p class="muted small">Purchase order · ordered ${esc(dDay(po.ordered_at))}${po.shipped_at ? ` · shipped ${esc(P.fmtDate(po.shipped_at))}` : ""}${po.arrived_at ? ` · arrived ${esc(P.fmtDate(po.arrived_at))}` : ""}</p>
+    const w = P.sheet(`<form class="pmform" data-poform novalidate><div class="ponw"><h2 class="serif">${esc(po.po_number)} ${poChip(po)}</h2>${window.PPUPoName ? PPUPoName.box(po.po_number) : ""}</div>${bizNo(po) ? "" : `<p class="small" data-powho style="margin:6px 0 0">${esc(whoLine(window.PPUPoName?.get(po.po_number)))}</p>`}<p class="muted small">Purchase order · ordered ${esc(dDay(po.ordered_at))}${po.shipped_at ? ` · shipped ${esc(P.fmtDate(po.shipped_at))}` : ""}${po.arrived_at ? ` · arrived ${esc(P.fmtDate(po.arrived_at))}` : ""}</p>
 <label>Supplier<select name="vendor"><option value="">Not set</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === po.vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>
 <div class="gob" data-polines></div>
 <div class="pm2"><label>Shipping &amp; fees ($)<input name="shipping" type="number" min="0" step="0.01" inputmode="decimal" value="${Number(po.shipping || 0) ? Number(po.shipping).toFixed(2) : ""}"></label></div>
@@ -298,7 +315,7 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     const drawLines = () => { const tmp = { lines, shipping: Number(f.shipping.value || 0) };
       $("[data-polines]", w).innerHTML = `<div style="margin:10px 0">${lines.map((l, i) => `<div class="r"><span><b>${esc(l.name)} ${esc(l.amount || "")}</b><small>${esc(l.sku || "no SKU")} · <span data-pounits="${i}">${units(l, l.kits)}</span></small></span>${bizNo(po) ? `<label class="small" style="display:grid;gap:3px;flex:none">Qty<input type="number" min="0" step="1" inputmode="numeric" data-pokits="${i}" value="${Number(l.kits || 0)}" style="width:60px"></label>` : ""}<label class="small" style="display:grid;gap:3px;flex:none">${packOf(l) <= 1 ? "$ each" : "$ per kit"}<input type="number" min="0" step="0.01" inputmode="decimal" data-pocost="${i}" value="${l.kit_cost != null ? Number(l.kit_cost).toFixed(2) : ""}" placeholder="—" style="width:84px"></label></div>`).join("")}<div class="r"><span data-pocount>Total (${poKits(tmp)} items)</span><b data-posum>${money(poTotal(tmp))}</b></div></div>`; };
     drawLines();
-    f.addEventListener("input", e => { const c = e.target.closest("[data-pocost]"); if (c) { const v = c.value === "" ? null : Math.round(Number(c.value) * 100) / 100; lines[Number(c.dataset.pocost)].kit_cost = v; }
+    f.addEventListener("input", e => { if (e.target.matches("[data-poname]") && !bizNo(po)) $("[data-powho]", w).textContent = whoLine(e.target.value); const c = e.target.closest("[data-pocost]"); if (c) { const v = c.value === "" ? null : Math.round(Number(c.value) * 100) / 100; lines[Number(c.dataset.pocost)].kit_cost = v; }
       const k = e.target.closest("[data-pokits]"); if (k) { const i = Number(k.dataset.pokits); lines[i].kits = Math.max(0, Math.floor(Number(k.value) || 0)); $(`[data-pounits="${i}"]`, w).textContent = units(lines[i], lines[i].kits); }
       if (c || k || e.target.name === "shipping") { const tmp = { lines, shipping: Number(f.shipping.value || 0) }; $("[data-pocount]", w).textContent = `Total (${poKits(tmp)} items)`; $("[data-posum]", w).textContent = money(poTotal(tmp)); } });
     f.vendor.addEventListener("change", async () => { const c = await costsFor(f.vendor.value, lines.map(l => l.sku).filter(Boolean)); lines = lines.map(l => ({ ...l, kit_cost: c[String(l.sku).toUpperCase()] ?? null })); drawLines(); st.textContent = f.vendor.value ? "Costs filled from this supplier's price list. Save to keep them." : ""; st.className = "status"; });

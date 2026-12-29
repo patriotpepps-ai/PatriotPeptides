@@ -110,7 +110,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const pos = poRows.data || [];
     const storeLinked = await loadStorePOs(id);
     const linked = await loadLinked(id);
-    board = { g, po: pos[0] || null, pos, storePos: storeLinked, linked, extra: linked.flatMap(o => o.lines), members: m.data || [], lines: (l.data || []).map(x => ({ ...x, pr: x.ppu_partner_prices || {} })), orders: o, costs: {} };
+    board = { g, po: pos[0] || null, pos, storePos: storeLinked, cat: [], linked, extra: linked.flatMap(o => o.lines), members: m.data || [], lines: (l.data || []).map(x => ({ ...x, pr: x.ppu_partner_prices || {} })), orders: o };
     await loadCosts(g.supplier_vendor_id);
   }
   // linked orders (ppu_group_linked): partner orders placed on their own that ride with this group; their kits join the combined PO
@@ -118,7 +118,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     return { qty: Number(i.quantity || 0), pr: { sku: String(i.product_key || "").replace(/^PTR-/i, ""), name: i.product_name, amount: (isPack ? parts.slice(0, -1) : parts).join(" · "), price: Number(i.unit_price || 0), pack: /^each$/i.test(last) ? 1 : Number((last.match(/kit of (\d+)/i) || [])[1] || 10) } }; };
   async function loadLinked(id) {
     const { data: ln } = await db().from("ppu_group_linked").select("order_id").eq("group_id", id); const ids = (ln || []).map(x => x.order_id); if (!ids.length) return [];
-    const [o, it] = await Promise.all([db().from("orders").select("id,order_number,total,payment_status,order_status,status,shipping_name,customer_email,customer_id,user_id,created_at").in("id", ids),
+    const [o, it] = await Promise.all([db().from("orders").select("id,order_number,total,shipping,payment_status,order_status,status,shipping_name,customer_email,customer_id,user_id,created_at").in("id", ids),
       db().from("order_items").select("order_id,product_key,product_name,product_strength,quantity,unit_price").in("order_id", ids)]);
     return (o.data || []).map(x => ({ ...x, lines: (it.data || []).filter(i => i.order_id === x.id).map(fromItem) }));
   }
@@ -147,19 +147,33 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
       if (error) { b.disabled = false; return P.toast(/duplicate|unique/i.test(error.message) ? "That order is already linked to a group order." : error.message); }
       P.closeSheet(); P.toast("Linked"); openBoard(g.id); });
   }
+  // your cost for one item on the chosen supplier's list: by item number (and strength when they reuse a number), then by the same name and strength
+  const shown = n => String(n || "").replace(/\bbac water\b/gi, "PP-BAC-W"); // old orders carry the old name
+  const amt = a => String(a || "").toLowerCase().split(/[\/*]/)[0].replace(/\s+/g, ""), nm = n => String(n || "").toLowerCase().replace(/\bacetate\b/g, "").split(/[^a-z0-9]+/).filter(w => w && w !== "pp").join("");
+  const one = rows => new Set(rows.map(r => Number(r.kit_cost))).size === 1 ? rows[0] : null;
+  function findCost(x) {
+    const cat = (board.cat || []).filter(r => r.kit_cost != null), sku = String(x?.sku || "").toUpperCase(), same = r => amt(r.strength) === amt(x.amount);
+    const byNo = sku ? cat.filter(r => String(r.vendor_item_number || "").toUpperCase() === sku) : [];
+    return one(byNo) || one(byNo.filter(same)) || one(cat.filter(r => same(r) && nm(r.product_name) === nm(x.name)));
+  }
+  const costOf = x => { const h = findCost(x); return h ? Number(h.kit_cost) : null; };
   async function loadCosts(vid) {
-    board.costs = {};
-    // custom order items carry no item number: find it on the chosen supplier's list by exact name and strength
+    board.cat = [];
+    // custom order items carry no item number: it comes from the chosen supplier's list
     const bare = (board.extra || []).filter(l => l.pr.bare || !l.pr.sku); bare.forEach(l => { l.pr.bare = true; l.pr.sku = ""; });
     if (!vid) return;
-    if (bare.length) {
-      const nm = (n, a) => `${n || ""}|${a || ""}`.toLowerCase().replace(/^pp-/, "").replace(/\s+/g, "");
-      const { data } = await db().from("pst_vendor_catalog_items").select("vendor_item_number,product_name,strength").eq("vendor_id", vid).in("strength", [...new Set(bare.map(l => l.pr.amount).filter(Boolean))]);
-      bare.forEach(l => { const hit = [...new Set((data || []).filter(r => r.vendor_item_number && nm(r.product_name, r.strength) === nm(l.pr.name, l.pr.amount)).map(r => r.vendor_item_number))]; if (hit.length === 1) l.pr.sku = hit[0]; });
-    }
-    const skus = [...new Set(board.lines.concat(board.extra || []).map(l => l.pr.sku).filter(Boolean))]; if (!skus.length) return;
-    const { data } = await db().from("pst_vendor_catalog_items").select("vendor_item_number,kit_cost,kit_size").eq("vendor_id", vid).in("vendor_item_number", skus);
-    (data || []).forEach(r => { if (r.kit_cost != null) board.costs[String(r.vendor_item_number).toUpperCase()] = Number(r.kit_cost); });
+    const { data, error } = await db().from("pst_vendor_catalog_items").select("vendor_item_number,product_name,strength,kit_cost,kit_size").eq("vendor_id", vid).limit(1000);
+    if (error) P.toast(error.message);
+    board.cat = data || [];
+    bare.forEach(l => { l.pr.sku = findCost(l.pr)?.vendor_item_number || ""; });
+  }
+  // Dec 29 2026 (Jeff): what the partner pays, what it costs him, and what's left, on each order
+  function moneyBox(lines, paid, shipping) {
+    if (!board.g.supplier_vendor_id) return `<p class="gbmeta" style="margin:8px 0 0">Choose a supplier to see your cost.</p>`;
+    const rows = lines.map(l => { const c = costOf(l.pr), q = Number(l.qty || 0); return { l, q, pay: Number(l.pr.price || 0) * q, cost: c == null ? null : c * q }; });
+    const none = rows.filter(x => x.cost == null), cost = rows.reduce((s, x) => s + (x.cost || 0), 0), td = (v, b) => `<span style="text-align:right;white-space:nowrap;${b ? "color:var(--ink)" : ""}">${v}</span>`;
+    return `<div class="gbsum" data-gmoney style="flex-basis:100%;margin:0 0 12px"><div style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px 14px;font-size:13px;padding:0"><span></span>${td("<small>They pay</small>")}${td("<small>Your cost</small>")}${rows.map(x => `<span style="min-width:0;overflow-wrap:anywhere">${x.q} × ${esc(shown(x.l.pr.name))} ${esc(x.l.pr.amount)}</span>${td(money(x.pay), 1)}${td(x.cost == null ? `<span class="short">No cost</span>` : money(x.cost), 1)}`).join("")}</div>
+<div style="margin-top:8px;border-top:1px solid var(--line);padding-top:8px"><span>They pay</span><b>${money(paid)}</b></div><div><span>Your cost</span><b>−${money(cost)}</b></div><div class="tot"><span>${none.length ? "Left so far" : "You keep"}</span><b data-gkeep>${money(paid - cost)}</b></div>${none.length ? `<small class="short">${none.length} item${none.length === 1 ? " has" : "s have"} no cost on this supplier's list, so it isn't subtracted.</small>` : ""}${shipping ? `<small>The ${money(shipping)} shipping they paid isn't counted.</small>` : ""}</div>`;
   }
   async function openBoard(id) {
     cur = id; host.innerHTML = `<p class="muted small">Loading…</p>`;
@@ -180,7 +194,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
   }
   function byProduct() {
     const map = {};
-    board.lines.concat(board.extra || []).forEach(l => { const k = String(l.pr.sku || `${l.pr.name} ${l.pr.amount}`).toUpperCase(); const x = map[k] ||= { sku: l.pr.sku || "", name: l.pr.name, amount: l.pr.amount || "", pack: packOf(l.pr), kits: 0, sales: 0 }; x.kits += l.qty; x.sales += Number(l.pr.price || 0) * l.qty; });
+    board.lines.concat(board.extra || []).forEach(l => { const k = `${l.pr.sku || l.pr.name} ${amt(l.pr.amount)}`.toUpperCase(); const x = map[k] ||= { sku: l.pr.sku || "", name: l.pr.name, amount: l.pr.amount || "", pack: packOf(l.pr), kits: 0, sales: 0 }; x.kits += l.qty; x.sales += Number(l.pr.price || 0) * l.qty; });
     return Object.values(map).sort((a, b) => a.name.localeCompare(b.name) || a.amount.localeCompare(b.amount));
   }
   // v7 (Nov 21 2026): board redesign. One header, a cutoff countdown, equal-size actions, cards per section.
@@ -199,8 +213,9 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const open = g.status === "open", rows = byPartner(), inRows = rows.filter(r => r.n || r.lk.length), outRows = rows.filter(r => !r.n && !r.lk.length), prods = byProduct();
     const lk = board.linked || [], lkKits = (board.extra || []).reduce((s, l) => s + l.qty, 0), lkSales = lk.reduce((s, o) => s + Number(o.total || 0), 0);
     const tKits = inRows.reduce((s, r) => s + r.n, 0) + lkKits, tSales = inRows.reduce((s, r) => s + r.sub, 0) + lkSales, nOrders = inRows.filter(r => r.n).length + lk.length;
-    const costKnown = prods.every(x => board.costs[String(x.sku).toUpperCase()] != null);
-    const cost = prods.reduce((s, x) => s + (board.costs[String(x.sku).toUpperCase()] || 0) * x.kits, 0), missing = prods.filter(x => board.costs[String(x.sku).toUpperCase()] == null);
+    const costKnown = prods.every(x => costOf(x) != null), lkShip = lk.reduce((s, o) => s + Number(o.shipping || 0), 0), pays = tSales - lkShip;
+    const cost = prods.reduce((s, x) => s + (costOf(x) || 0) * x.kits, 0), missing = prods.filter(x => costOf(x) == null);
+    const supSel = label => `<label class="gbsel"><small>${label}</small><select data-gvendor><option value="">Choose a supplier</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === g.supplier_vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>`;
     const past = new Date(g.cutoff_at) <= new Date(), soon = !past && new Date(g.cutoff_at) - Date.now() < 24 * 36e5;
     const first = n => String(n || "").split(/\s+/)[0] || "there";
     // Dec 22 2026 (Jeff): each partner keeps their part with the group or has the supplier drop ship it; the supplier's quote goes in here (before or after placing, until they pay)
@@ -212,7 +227,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const partnerRow = r => { const wa = waNum(r.p.phone), msg = r.n ? `Hi ${first(r.p.name)}, you're in on the ${day(g.order_date)} group order with ${kits(r.n)}. You can change them until ${when(g.cutoff_at)} Pacific: ${LINK(g.id)}` : `Hi ${first(r.p.name)}, I'm placing a group order for ${day(g.order_date)}. Add your kits by ${when(g.cutoff_at)} Pacific: ${LINK(g.id)}`;
       const lkTxt = r.lk.length ? `Linked order${r.lk.length === 1 ? "" : "s"} ${r.lk.map(o => esc(o.order_number || "")).join(", ")}` : "";
       const detail = !r.n && r.lk.length ? lkTxt : r.n ? [lkTxt, `${r.ls.every(l => packOf(l.pr) > 1) ? kits(r.n) : `${r.n} items`}`, r.m?.payment_method ? `pays by ${esc(r.m.payment_method)}` : "", r.m?.saved_at ? `saved ${esc(when(r.m.saved_at))}` : ""].filter(Boolean).join(" · ") : (r.p.user_id ? "Not in yet" : "Not in yet · hasn't signed in to the portal");
-      return `<div class="gbrow"><span class="gbav t${r.p.tier}">${esc(initials(r.p.name || r.p.email))}</span><span class="gbmain"><b>${esc(r.p.name || r.p.email)}</b> <span class="gbtier">Tier ${r.p.tier}</span><small>${detail}</small>${r.o ? `<small>Order <b>${esc(r.o.order_number)}</b> ${paidTxt(r.o)}</small>` : ""}${shipBit(r)}${r.m?.notes ? `<small class="gbq">“${esc(r.m.notes)}”</small>` : ""}${r.n && open ? minNote(r) : ""}</span><span class="gbend">${r.n ? `<b>${money(r.sub)}</b>` : ""}${open && wa ? `<a class="gbwa" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(r.p.name || "")}">${IC.wa}</a>` : ""}</span></div>`; };
+      return `<div class="gbrow"><span class="gbav t${r.p.tier}">${esc(initials(r.p.name || r.p.email))}</span><span class="gbmain"><b>${esc(r.p.name || r.p.email)}</b> <span class="gbtier">Tier ${r.p.tier}</span><small>${detail}</small>${r.o ? `<small>Order <b>${esc(r.o.order_number)}</b> ${paidTxt(r.o)}</small>` : ""}${shipBit(r)}${r.m?.notes ? `<small class="gbq">“${esc(r.m.notes)}”</small>` : ""}${r.n && open ? minNote(r) : ""}</span><span class="gbend">${r.n ? `<b>${money(r.sub)}</b>` : ""}${open && wa ? `<a class="gbwa" href="https://wa.me/${wa}?text=${encodeURIComponent(msg)}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(r.p.name || "")}">${IC.wa}</a>` : ""}</span></div>${r.n && g.supplier_vendor_id ? moneyBox(r.ls, r.sub, 0) : ""}`; };
     host.innerHTML = `<div class="gb">
 <div class="gbtop"><button class="gback" type="button" data-glist>‹ Group orders</button>${open ? `<button class="gtext" type="button" data-gedit>Edit</button>` : ""}</div>
 <header class="gbhead"><span class="gbdate">${esc(day(g.order_date))}</span><h2 class="serif">${esc(g.title || "Group order")}</h2>${statusChip(g)}</header>
@@ -235,16 +250,16 @@ ${tracksOf(g).length && T ? T.linksHtml(tracksOf(g), { label: "Group shipment", 
 ${g.tracking_updated_at ? `<p class="gbmeta">Updated ${esc(new Date(g.tracking_updated_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</p>` : ""}</form>
 <button class="gtext" type="button" data-gplaced style="margin:4px 0 0">Resend payment emails</button>` : ""}
 <section class="gbsec"><h3>Partners <span>${inRows.length} in${outRows.length ? ` · ${outRows.length} not yet` : ""}</span></h3>${inRows.map(partnerRow).join("")}${outRows.length ? `<details class="gbmore"${inRows.length ? "" : " open"}><summary>${outRows.length} not in yet</summary>${outRows.map(partnerRow).join("")}</details>` : ""}${rows.length ? "" : `<p class="gbempty">No active Partners or Vendors yet.</p>`}</section>
-<section class="gbsec"><h3>Linked orders <span>${lk.length ? `${lk.length} · ${money(lkSales)}` : "none"}</span></h3>${lk.map(o => `<div class="gbrow"><span class="gbav">#</span><span class="gbmain"><b>${esc(o.order_number || "Order")}</b> <span class="gbtier">${esc(o.shipping_name || o.customer_email || "")}</span><small>${o.lines.map(l => `${l.qty} × ${esc(l.pr.name)} ${esc(l.pr.amount)}`).join(", ")}</small><small>${paidTxt(o)}${!shut && g.status !== "cancelled" ? ` <button class="gtext sm" type="button" data-gunlink="${esc(o.id)}">Unlink</button>` : ""}</small></span><span class="gbend"><b>${money(o.total)}</b></span></div>`).join("")}${!shut && g.status !== "cancelled" ? `<button class="gbadd" type="button" data-glink>+ Link an order a partner already placed</button><button class="gbadd" type="button" data-gpolink>+ Link a PO</button>` : ""}</section>
+<section class="gbsec"><h3>Linked orders <span>${lk.length ? `${lk.length} · ${money(lkSales)}` : "none"}</span></h3>${lk.length ? supSel("Supplier (sets your cost)") : ""}${lk.map(o => `<div class="gbrow"><span class="gbav">#</span><span class="gbmain"><b>${esc(o.order_number || "Order")}</b> <span class="gbtier">${esc(o.shipping_name || o.customer_email || "")}</span>${g.supplier_vendor_id ? "" : `<small>${o.lines.map(l => `${l.qty} × ${esc(shown(l.pr.name))} ${esc(l.pr.amount)}`).join(", ")}</small>`}<small>${paidTxt(o)}${!shut && g.status !== "cancelled" ? ` <button class="gtext sm" type="button" data-gunlink="${esc(o.id)}">Unlink</button>` : ""}</small></span><span class="gbend"><b>${money(o.total)}</b></span></div>${moneyBox(o.lines, Number(o.total || 0) - Number(o.shipping || 0), Number(o.shipping || 0))}`).join("")}${!shut && g.status !== "cancelled" ? `<button class="gbadd" type="button" data-glink>+ Link an order a partner already placed</button><button class="gbadd" type="button" data-gpolink>+ Link a PO</button>` : ""}</section>
 <section class="gbsec"><h3>Linked POs <span>${linkedPoCount() ? `${linkedPoCount()} · each keeps its own tracking` : "none"}</span></h3>${groupPos().map(po => { const tr = poTracks(po); return `<div class="gpoitem"><button type="button" class="gcard" data-popen="${esc(po.id)}" style="text-align:left;width:100%;color:inherit;font:inherit"><div><span class="kick">Group buy PO</span><b>${esc(po.po_number)}${window.PPUPoName ? PPUPoName.tag(po.po_number) : ""} · ${esc(po.vendor_name || "Supplier not set")}</b><small>${poKits(po)} items · ${money(poTotal(po))}${tr.length ? ` · ${esc(T ? T.label(tr) : po.tracking)}` : " · no tracking yet"}</small></div>${poChip(po)}</button>${tr.length && T ? T.linksHtml(tr, { label: po.po_number, box: tr.length > 1 }) : ""}${!shut && g.status !== "cancelled" ? `<button class="gtext sm" type="button" data-gpounlink="${esc(po.id)}">Unlink this PO</button>` : ""}</div>`; }).join("")}${storePos().map(po => { const tr = poTracks(po); return `<div class="gpoitem"><div class="gcard" style="text-align:left;width:100%"><div><span class="kick">Store PO</span><b>${esc(po.po_number)}${window.PPUPoName ? PPUPoName.tag(po.po_number) : ""} · ${esc(po.vendor_name || "Supplier not set")}</b><small>${po.lines} line${po.lines === 1 ? "" : "s"} · ${po.qty} vials${tr.length ? ` · ${esc(T ? T.label(tr) : po.tracking_number)}` : " · no tracking yet"}</small></div></div>${tr.length && T ? T.linksHtml(tr, { label: po.po_number, box: tr.length > 1 }) : ""}${!shut && g.status !== "cancelled" ? `<button class="gtext sm" type="button" data-gstoreunlink="${esc(po.po_number)}">Unlink this PO</button>` : ""}</div>`; }).join("")}${!linkedPoCount() ? `<p class="gbempty">No POs linked yet. Link a group buy PO or a store PO; each one keeps its own tracking.</p>` : ""}${!shut && g.status !== "cancelled" ? `<button class="gbadd" type="button" data-gpolink>+ Link a PO</button>${g.status === "submitted" ? `<button class="gbadd" type="button" data-gsavepo>+ Save another group buy PO</button>` : ""}` : ""}</section>
-<section class="gbsec"><h3>By product <span>${tKits} kit${tKits === 1 ? "" : "s"}</span></h3>${prods.length ? `<label class="gbsel"><small>Supplier for the combined PO</small><select data-gvendor><option value="">Choose a supplier</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === g.supplier_vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>
-${prods.map(x => { const c = board.costs[String(x.sku).toUpperCase()]; return `<div class="gbrow"><span class="gbmain"><b>${esc(x.name)} ${esc(x.amount)}</b><small>${esc(x.sku || "no SKU")}${g.supplier_vendor_id ? c != null ? ` · ${money(c)}/${packOf(x) <= 1 ? "ea" : "kit"}` : ` · <span class="short">not on this supplier's list</span>` : ""}</small></span><span class="gbend"><b>${units(x, x.kits)}</b></span></div>`; }).join("")}
-${g.supplier_vendor_id ? `<div class="gbsum"><div><span>Supplier cost${costKnown ? "" : " (known items)"}</span><b>${money(cost)}</b></div><div><span>Partner total</span><b>${money(tSales)}</b></div>${costKnown ? `<div class="tot"><span>Margin</span><b>${money(tSales - cost)}</b></div>` : ""}</div>${missing.length ? `<p class="gbmeta">Not on this supplier's list: ${missing.map(x => esc(x.sku || x.name)).join(", ")}</p>` : ""}${g.status === "open" ? `<button class="btn ghost wide" type="button" data-gpo>Print a draft supplier PO</button><p class="gbmeta center">The final PO saves to Group POs when you place the order.</p>` : ""}` : ""}` : `<p class="gbempty">Nothing added yet.</p>`}</section>
+<section class="gbsec"><h3>By product <span>${tKits} kit${tKits === 1 ? "" : "s"}</span></h3>${prods.length ? `${supSel("Supplier for the combined PO")}
+${prods.map(x => { const c = costOf(x); return `<div class="gbrow"><span class="gbmain"><b>${esc(shown(x.name))} ${esc(x.amount)}</b><small>${esc(x.sku || "no SKU")}${g.supplier_vendor_id ? c != null ? ` · ${money(c)}/${packOf(x) <= 1 ? "ea" : "kit"}` : ` · <span class="short">not on this supplier's list</span>` : ""}</small></span><span class="gbend"><b>${units(x, x.kits)}</b></span></div>`; }).join("")}
+${g.supplier_vendor_id ? `<div class="gbsum"><div><span>Supplier cost${costKnown ? "" : " (known items)"}</span><b>${money(cost)}</b></div><div><span>Partner total${lkShip ? " (without shipping)" : ""}</span><b>${money(pays)}</b></div>${costKnown ? `<div class="tot"><span>You keep</span><b>${money(pays - cost)}</b></div>` : ""}</div>${missing.length ? `<p class="gbmeta">Not on this supplier's list: ${missing.map(x => esc(`${shown(x.name)} ${x.amount}`.trim())).join(", ")}</p>` : ""}${g.status === "open" ? `<button class="btn ghost wide" type="button" data-gpo>Print a draft supplier PO</button><p class="gbmeta center">The final PO saves to Group POs when you place the order.</p>` : ""}` : ""}` : `<p class="gbempty">Nothing added yet.</p>`}</section>
 ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this group order</button>` : ""}${g.status === "submitted" ? `<button class="btn ghost wide" type="button" data-gclose style="margin-top:16px">Close out this group order</button><p class="gbmeta center">Moves it to Closed. Nobody is notified, and you can reopen it.</p>` : ""}</div>`;
   }
   function printPO() {
     const g = board.g, v = vendors.find(x => x.id === g.supplier_vendor_id), at = new Date().toISOString(), skus = {};
-    const rows = byProduct().map((x, i) => { const c = board.costs[String(x.sku).toUpperCase()] || 0, id = `g${i}`; skus[id] = x.sku || "—";
+    const rows = byProduct().map((x, i) => { const c = costOf(x) || 0, id = `g${i}`; skus[id] = x.sku || "—";
       return { id, product_name: `${x.name} ${x.amount}`.trim(), ordered_quantity: x.kits * x.pack, kit_vial_count: x.pack, kit_cost: c, shipping_cost: 0, total_cost: c * x.kits, status: "ordered", ordered_at: g.order_date ? `${g.order_date}T12:00:00Z` : at, vendor_name: v?.company_name || "" }; });
     if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
     PSTOps3.poPrint(`GO-${String(g.order_date).replace(/-/g, "")}`, rows, skus);
@@ -267,7 +282,7 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     const v = vendors.find(x => x.id === g.supplier_vendor_id), base = `GB-${String(g.order_date).replace(/-/g, "")}`;
     const { data: taken } = await db().from("ppu_group_pos").select("po_number").like("po_number", `${base}%`);
     let no = base, i = 2; while ((taken || []).some(x => x.po_number === no)) no = `${base}-${i++}`;
-    const lines = byProduct().map(x => ({ sku: x.sku, name: x.name, amount: x.amount, pack: x.pack, kits: x.kits, kit_cost: board.costs[String(x.sku).toUpperCase()] ?? null }));
+    const lines = byProduct().map(x => ({ sku: x.sku, name: x.name, amount: x.amount, pack: x.pack, kits: x.kits, kit_cost: costOf(x) }));
     const u = await P.getUser().catch(() => null);
     const first = !linkedPoCount(), inherit = first ? poStore(tracksOf(g)) : { tracking: null, carrier: null };
     const { data, error } = await db().from("ppu_group_pos").insert({ group_id: g.id, po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, tracking: inherit.tracking, carrier: inherit.carrier, ordered_at: new Date().toLocaleDateString("en-CA", { timeZone: TZ }), created_by: u?.id || null }).select("*").single();

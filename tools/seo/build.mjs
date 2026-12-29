@@ -21,10 +21,17 @@ const CORE = readFileSync(ROOT + "js/pst-core.js", "utf8");
 const SB = (CORE.match(/https:\/\/[a-z0-9]+\.supabase\.co/) || [])[0], KEY = (CORE.match(/sb_publishable_[A-Za-z0-9_-]+/) || [])[0];
 if (!SB || !KEY) throw new Error("Couldn't find the Supabase address / publishable key in js/pst-core.js");
 const MARK = "<!-- ppu-seo-page -->";
-// Jeff's code names for the compounds kept out of search: PP-2-TZ tirzepatide, PP-3-RT retatrutide, PP-TESA tesamorelin,
+// Jeff's code names for the compounds kept out of search: PP-1-SM (GLP-1), PP-2-TZ tirzepatide, PP-3-RT retatrutide, PP-TESA tesamorelin,
 // PP-PT-141, PP-SS-31 (+ the compound names, in case he renames). Pages exist, noindex. Add new codes here.
-const NOINDEX = /^(pp-2-tz|pp-3-rt|pp-tesa|pp-pt-141|pp-ss-31|tirzepatide|retatrutide|semaglutide|cagrilintide|survodutide|tesamorelin|pt-141|ss-31|hcg|oxytocin)$/i;
+const NOINDEX = /^(pp-1-sm|pp-2-tz|pp-3-rt|pp-tesa|pp-pt-141|pp-ss-31|tirzepatide|retatrutide|semaglutide|cagrilintide|survodutide|tesamorelin|pt-141|ss-31|hcg|oxytocin)$/i;
 const hiddenP = p => NOINDEX.test(String(p?.display_name || "").trim()) || /^supply$/i.test(String(p?.category || "").trim());
+// Dec 29 2026 (Jeff): the names people search for, next to his code names, in titles, descriptions, the A–Z page and article links.
+// Only codes that don't already show the name. Compounds on the NOINDEX list are left out on purpose. [short name, longer form if different]
+const PLAIN = { "pp-5am-1mq": ["5-Amino-1MQ"], "pp-aod": ["AOD-9604"], "pp-cjc-no dac": ["CJC-1295 No DAC"], "pp-cjc+ipa": ["CJC-1295 + Ipamorelin"], "pp-crtlx": ["Cartalax"], "pp-eptln": ["Epitalon", "Epitalon (Epithalon)"],
+  "pp-gluta": ["Glutathione"], "pp-glw": ["GLOW Blend", "the GLOW blend: GHK-Cu, BPC-157 and TB-500"], "pp-igf1-lr3": ["IGF-1 LR3"], "pp-ipa": ["Ipamorelin"], "pp-kiss": ["Kisspeptin"], "pp-klw": ["KLOW Blend", "the KLOW blend: GHK-Cu, BPC-157, TB-500 and KPV"],
+  "pp-mltn-2": ["Melanotan II"], "pp-mltn-i": ["Melanotan I"], "pp-mts-c": ["MOTS-c"], "pp-pinln": ["Pinealon"], "pp-serm": ["Sermorelin"], "pp-slnk": ["Selank"], "pp-smx": ["Semax"], "pp-ta-1": ["Thymosin Alpha-1"] };
+const plainOf = n => PLAIN[String(n || "").trim().toLowerCase()] || null;
+const withPlain = n => { const x = plainOf(n); return x ? `${n} (${x[0]})` : n; };
 const AZ = "research-peptides-a-z.html";
 const MAIN = ["", "catalog.html", "research-library.html", "testing.html", "about.html", "faq.html", "shipping.html", "contact.html", "rewards.html", "bulk-request.html", "wholesale-apply.html", "terms.html", "privacy.html"];
 
@@ -67,7 +74,7 @@ function fromTemplate({ title, desc, canonical, robots, ogImage, jsonld, bodyAtt
 }
 
 // Nov 17 2026: research notes that go with a product page (and back). Every product page also links the COA and storage guides.
-const ART_FOR = { "pp-mk-677": ["buy-mk-677-research-compound"], "pp-cjc-ipa": ["cjc-1295-ipamorelin-research-blend-standards"], "pp-cjc-no-dac": ["cjc-1295-ipamorelin-research-blend-standards"],
+const ART_FOR = { "pp-mk-677": ["buy-mk-677-research-compound"], "pp-cjc-ipa": ["cjc-1295-ipamorelin-research-blend-standards"], "pp-cjc-plusipa": ["cjc-1295-ipamorelin-research-blend-standards"], "pp-cjc-no-dac": ["cjc-1295-ipamorelin-research-blend-standards"],
   "pp-ipa": ["cjc-1295-ipamorelin-research-blend-standards"], "pp-eptln": ["epithalon-peptide-research-supplier"], "pp-igf1-lr3": ["igf-1-lr3-research-material-quality-checks"], "pp-mltn-i": ["melanotan-i-research-peptide-quality-review"] };
 const ART_ALL = ["how-to-read-peptide-coa", "how-to-store-lyophilized-peptides", "peptide-identity-versus-purity"];
 const artTitle = f => { try { return stripTags((readFileSync(ROOT + `research/${f}.html`, "utf8").match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]) || ""; } catch { return ""; } };
@@ -89,12 +96,13 @@ function productPage(group, slug, labKeys) {
   const hasCoa = !!gsa || g.some(p => labKeys.has(p.product_key) || (p.coa_url && !/pending/i.test(p.coa_url)) || p.coa_file || p.coa_image);
   const noindex = g.some(hiddenP), canonical = `${SITE}/${slug}.html`;
   const kind = supply ? "Lab Supply" : blend ? "Research Blend" : "Research Peptide";
-  const title = `${full} ${kind}${strengths.length ? ` ${strengths.slice(0, 4).join(" · ")}` : kitTxt ? " 10-Vial Kit" : ""} | ${BRAND}`;
-  const desc = `${full} ${kind.toLowerCase()}${strengths.length || kitTxt ? ` in ${strengths.join(", ")}${kitTxt}` : ""}${hasCoa ? ", third-party lab tested" : ""}. ${anyStock ? "In stock" : "Restocking soon"}. Ships across the USA, free over $200. Research use only.`;
+  const plain = noindex ? null : plainOf(full), shown = plain ? `${full} (${plain[0]})` : full;
+  const title = `${shown}${plain ? "" : ` ${kind}`}${strengths.length ? ` ${strengths.slice(0, plain ? 2 : 4).join(" · ")}` : kitTxt ? " 10-Vial Kit" : ""} | ${BRAND}`;
+  const desc = `${shown} ${kind.toLowerCase()}${strengths.length || kitTxt ? ` in ${strengths.join(", ")}${kitTxt}` : ""}${hasCoa ? ", third-party lab tested" : ""}. ${anyStock ? "In stock" : "Restocking soon"}. Ships across the USA, free over $200. Research use only.`;
   const img = p0.bottle_url || `${SITE}/img/og/og-catalog.jpg`;
   const offers = g.map(p => ({ "@type": "Offer", sku: p.product_key, name: `${full} ${p.strength || ""}`.trim(), price: unitPrice(p).toFixed(2), priceCurrency: "USD", availability: inStock(p) ? "https://schema.org/InStock" : "https://schema.org/OutOfStock", url: `${canonical}?key=${encodeURIComponent(p.product_key)}`, seller: { "@id": `${SITE}/#org` }, areaServed: "US" }));
   const jsonld = { "@context": "https://schema.org", "@graph": [ORG,
-    { "@type": "Product", name: full, sku: p0.product_key, category: supply ? "Lab supply" : blend ? "Research peptide blend" : "Research peptide", image: img, description: `${full} for laboratory research.${hasCoa ? " Third-party certificate of analysis on file." : ""} ${RUO}`, brand: { "@type": "Brand", name: BRAND }, offers },
+    { "@type": "Product", name: full, ...(plain ? { alternateName: plain[0] } : {}), sku: p0.product_key, category: supply ? "Lab supply" : blend ? "Research peptide blend" : "Research peptide", image: img, description: `${full} for laboratory research.${hasCoa ? " Third-party certificate of analysis on file." : ""} ${RUO}`, brand: { "@type": "Brand", name: BRAND }, offers },
     crumbs(["Home", `${SITE}/`], ["Collection", `${SITE}/catalog.html`], [name, canonical])] };
   const rows = g.map(p => `<tr><td>${esc(p.strength || "Standard")}</td><td>${money(unitPrice(p))}</td><td>${inStock(p) ? "In stock" : "Restocking"}</td></tr>`).join("");
   const summary = p0.research_summary ? `<p>${esc(p0.research_summary)}</p>` : "";
@@ -108,7 +116,8 @@ ${supply ? "" : `<h2>Lab report</h2><p>${gsa ? `Verified by Gold Standard Analyt
 <p><a href="catalog.html">Browse the full collection</a> · <a href="${AZ}">Research peptides A–Z</a> · <a href="research-library.html">Research notes</a></p></div>`;
   // outside [data-pdp], so it stays on the page after the shop script draws the product (Google reads the drawn page)
   const reading = supply ? [] : readingFor(slug);
-  const after = reading.length ? `<section class="wrap pad pdrel" aria-labelledby="pdrel-h"><h2 class="serif" id="pdrel-h">Related research notes</h2><ul>${reading.map(([f, t]) => `<li><a href="research/${f}.html">${esc(t)}</a></li>`).join("")}</ul><p><a href="research/what-are-peptides.html">New to peptides? Start here</a> · <a href="${AZ}">Research peptides A–Z</a> · <a href="testing.html">How we test</a> · <a href="research-library.html">All research notes</a></p></section>` : `<section class="wrap pad pdrel"><p><a href="research/what-are-peptides.html">New to peptides? Start here</a> · <a href="${AZ}">Research peptides A–Z</a> · <a href="testing.html">How we test</a></p></section>`;
+  const aka = plain ? `<p>${esc(full)} is also known as ${esc(plain[1] || plain[0])}. Sold for laboratory research use only.</p>` : "";
+  const after = reading.length ? `<section class="wrap pad pdrel" aria-labelledby="pdrel-h">${aka}<h2 class="serif" id="pdrel-h">Related research notes</h2><ul>${reading.map(([f, t]) => `<li><a href="research/${f}.html">${esc(t)}</a></li>`).join("")}</ul><p><a href="research/what-are-peptides.html">New to peptides? Start here</a> · <a href="${AZ}">Research peptides A–Z</a> · <a href="testing.html">How we test</a> · <a href="research-library.html">All research notes</a></p></section>` : `<section class="wrap pad pdrel"><p><a href="research/what-are-peptides.html">New to peptides? Start here</a> · <a href="${AZ}">Research peptides A–Z</a> · <a href="testing.html">How we test</a></p></section>`;
   const html = fromTemplate({ title, desc, canonical, robots: noindex ? "noindex,follow" : "", ogImage: img, jsonld, bodyAttrs: `data-page="product" data-key="${esc(p0.product_key)}"`, inner, after });
   return { html, noindex, keys: g.map(p => p.product_key), def: p0.product_key };
 }
@@ -121,7 +130,7 @@ function azIndex(groups, map) {
   const desc = `A–Z list of the ${singles.length} research peptides${blends.length ? ` and ${blends.length} multi-peptide blends` : ""} sold by ${BRAND}: strengths, stock and lab reports. Research use only.`;
   const item = g => { const g2 = [...g].sort((a, b) => strengthNum(a.strength) - strengthNum(b.strength));
     const strs = [...new Set(g2.filter(p => !kitOf(p)).map(p => tidyStr(p.strength)).filter(Boolean))].join(", ") + (g2.some(kitOf) ? (g2.some(p => !kitOf(p)) ? ", 10-vial kits" : "10-vial kits") : "");
-    return `<li><a href="${map[g2[0].product_key]}"><b>${esc(g2[0].display_name)}</b></a>${strs ? ` · ${esc(strs)}` : ""} · ${g2.some(inStock) ? "in stock" : "restocking"}</li>`; };
+    return `<li><a href="${map[g2[0].product_key]}"><b>${esc(withPlain(g2[0].display_name))}</b></a>${strs ? ` · ${esc(strs)}` : ""} · ${g2.some(inStock) ? "in stock" : "restocking"}</li>`; };
   const jsonld = { "@context": "https://schema.org", "@graph": [ORG,
     { "@type": "CollectionPage", name: title, url: canonical, description: desc, publisher: { "@id": `${SITE}/#org` },
       mainEntity: { "@type": "ItemList", numberOfItems: shown.length, itemListElement: [...singles, ...blends].map((g, i) => ({ "@type": "ListItem", position: i + 1, name: g[0].display_name, url: `${SITE}/${map[g[0].product_key]}` })) } },
@@ -190,7 +199,7 @@ for (const f of articles) {
   const h1 = stripTags((src.match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]), date = (src.match(/<p class="muted">(\d{4}-\d{2}-\d{2})/) || [])[1];
   const desc = (src.match(/<meta name="description" content="([^"]*)"/) || [])[1] || "", url = `${SITE}/research/${f}`;
   const mine = words(f), rel = articles.filter(x => x !== f).map(x => [x, [...words(x)].filter(w => mine.has(w)).length]).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([x]) => x);
-  const prods = (PROD_FOR[base] || []).map(sl => [`${sl}.html`, pageName(`${sl}.html`)]), extra = EXTRA[base] || [];
+  const prods = (PROD_FOR[base] || []).map(sl => [`${sl}.html`, withPlain(pageName(`${sl}.html`))]), extra = EXTRA[base] || [];
   const ld = { "@context": "https://schema.org", "@graph": [ORG, { "@type": "Article", headline: h1, description: stripTags(desc), ...(date ? { datePublished: date } : {}), author: { "@id": `${SITE}/#org` }, publisher: { "@id": `${SITE}/#org` }, mainEntityOfPage: url, image: `${SITE}/img/og/og-home.jpg` },
     crumbs(["Home", `${SITE}/`], ["Research notes", `${SITE}/research-library.html`], [h1, url])] };
   const head = `<!-- ppu-art --><script type="application/ld+json">${JSON.stringify(ld).replace(/</g, "\\u003c")}</script><!-- /ppu-art -->`;

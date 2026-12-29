@@ -61,7 +61,7 @@ async function accountAdminRecordForUser(user) {
   ];
   const results = await Promise.allSettled(checks);
   const rows = results.filter(result => result.status === "fulfilled" && result.value?.data).map(result => result.value.data);
-  return rows.find(row => row && (row.is_active === true || row.active === true || row.is_admin === true || row.email === user.email)) || null;
+  return rows.find(row => row && (row.is_active === true)) || null;
 }
 function billingAddressFromProfile(profile) {
   if (!profile) return "—";
@@ -177,7 +177,7 @@ async function loadAccount() {
   pstRenderLoyaltyStatus().catch(error=>console.warn('Rewards card unavailable',error));
   const adminRecord=await accountAdminRecordForUser(user);
   document.getElementById("accountAdminLink")?.remove();
-  const isAdmin=!!adminRecord&&(adminRecord.is_active===true||adminRecord.active===true||adminRecord.is_admin===true||adminRecord.email===user.email);
+  const isAdmin=!!adminRecord&&(adminRecord.is_active === true);
   if(isAdmin){const nav=document.querySelector(".pst-customer-header .main-nav");if(nav){const adminLink=document.createElement("a");adminLink.href="admin.html";adminLink.id="accountAdminLink";adminLink.textContent="ADMIN";const cartLink=nav.querySelector(".cart-link");nav.insertBefore(adminLink,cartLink||null);}}
   const {data:profile,error:profileError}=await pstAccountSupabase.from("customer_profiles").select("*").eq("user_id",user.id).maybeSingle();
   if(profileError) setStatus("Could not load your profile details. "+pstEsc(profileError.message),"error");

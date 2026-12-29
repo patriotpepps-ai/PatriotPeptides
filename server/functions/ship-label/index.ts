@@ -1,4 +1,4 @@
-// ship-label (Nov 2026, Jeff; installed Nov 19 by Mike with two fixes: order fields that exist on Patriot, owner check by account ID only): owner-only. Gets live label rates from Shippo for an order, buys the label the owner picks,
+// ship-label (Nov 2026, Jeff; installed Nov 19 with two fixes: order fields that exist on Patriot, owner check by account ID only): owner-only. Gets live label rates from Shippo for an order, buys the label the owner picks,
 // and voids unused labels. The Shippo key never leaves the server.
 // v3 (Nov 19): action "file" returns a bought label's PDF so the owner app can open the print dialog directly.
 // v2 (Nov 19): from email defaults to the shop address (Shippo requires it to buy); overseas-carrier notes hidden from the rates list.
@@ -13,11 +13,12 @@
 // POST { action: "buy", order_id, rate_id, shipment_id, package, allow_another? } -> { ok, label }
 // POST { action: "void", label_id }                           -> { ok, status }
 // POST { action: "file", label_id }                           -> the label PDF
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const SUPABASE_SERVICE_ROLE_KEY = serviceKey();
 const SHIPPO_API_KEY = Deno.env.get("SHIPPO_API_KEY") || "";
 const SHIPPO = "https://api.goshippo.com";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -37,7 +38,7 @@ async function requireAdmin(req: Request) {
   const ur = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: authorization } });
   const user = await ur.json().catch(() => null);
   if (!ur.ok || !user?.id) throw new Error("Your sign-in expired. Sign in again.");
-  // Nov 19 2026 (Mike): match the signed-in account ID only (a loose email pattern could match a look-alike address)
+  // Nov 19 2026: match the signed-in account ID only (a loose email pattern could match a look-alike address)
   if (!/^[0-9a-f-]{36}$/i.test(String(user.id))) throw new Error("Owner sign-in required.");
   const q = new URLSearchParams({ select: "user_id,is_active", is_active: "eq.true", user_id: `eq.${user.id}`, limit: "1" });
   const admins = await rest(`admin_users?${q.toString()}`);

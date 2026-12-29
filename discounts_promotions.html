@@ -613,7 +613,7 @@ async function checkAdminAccess() {
     .filter(result => result.status === "fulfilled" && result.value?.data)
     .map(result => result.value.data);
 
-  const admin = adminRows.find(row => row && (row.is_active === true || row.active === true || row.is_admin === true || row.email === currentUser.email));
+  const admin = adminRows.find(row => row && (row.is_active === true));
 
   if (!admin) {
     setStatus("Access denied. This login is not listed as an active Patriot Peptides USA admin.", "bad");

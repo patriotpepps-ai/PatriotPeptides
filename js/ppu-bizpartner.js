@@ -18,7 +18,9 @@
   const local = { get(k) { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return null; } }, set(k, v) { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch { /* private mode */ } } };
 
   /* ---------- sign up / log in ---------- */
+  // Dec 22 2026 (Jeff: "make it simple"): one log-in form, one sign-up form, no choices about which site. A code is only emailed when a password can't do it.
   let newPw = null; // the password typed at sign-up, in memory only until the code is entered. Never saved on the device
+  const LAST = "ppu-last-email", lastEmail = () => { try { return localStorage.getItem(LAST) || ""; } catch { return ""; } }, remember = e => { try { localStorage.setItem(LAST, e); } catch { /* private mode */ } };
   const pwBox = (name, label, id, neu) => `<label class="pw">${label}<input id="${id}" name="${name}" type="password" ${neu ? 'minlength="8" autocomplete="new-password"' : 'autocomplete="current-password"'} maxlength="72" required><button type="button" data-pw="${id}" aria-label="Show password">Show</button></label>`;
   const pwErr = e => /different from the old|same.?password/i.test(e.message) ? "That's already your password. Choose a new one." : /reauth|nonce|not.*recent|session/i.test(e.message) ? "To change your password, log out, log in with an emailed code, then try again." : e.message;
   async function setPw(pw) { // others = signs out anywhere else that was logged in
@@ -26,10 +28,10 @@
     const { data: d, error } = await P.client().auth.updateUser({ password: pw, data: { bp_password: true } }); if (error) throw new Error(pwErr(error));
     user = d?.user || user; await P.client().auth.signOut({ scope: "others" }).catch(() => {});
   }
-  const hasPw = () => !!user?.user_metadata?.bp_password;
+  let typedPw = false; // logged in with a password just now, so they have one
+  const hasPw = () => typedPw || !!user?.user_metadata?.bp_password;
   const pwNudge = () => hasPw() ? "" : `<div class="authcard" data-pwnudge style="margin:14px 0"><p style="margin:0 0 10px"><b>Create a password</b><br><span class="muted small">Then you can log in without waiting on an emailed code.</span></p><button type="button" class="btn ghost" data-password>Create a password</button></div>`;
-  const pwForm = back => `<form class="form" data-f="password"${back ? " data-first" : ""}><input type="email" autocomplete="username" value="${esc(user.email || "")}" hidden readonly>${pwBox("password", "New password", "np", true)}<p class="muted small" style="margin:0">At least 8 characters. If you also have a shop account with this email, this is your password there too.</p><button class="btn primary wide" type="submit">Save password</button><p class="notice" data-msg hidden role="status"></p></form>`;
-  function choosePw() { window.__holdReload = true; el().innerHTML = `${head()}<div class="authcard" style="margin-top:20px"><h1 class="serif">Choose your password</h1><p class="authsub">You'll use it with <b>${esc(user.email || "")}</b> to log in here.</p>${pwForm(true)}<p class="codealt"><button type="button" class="linkish" data-pwskip>Skip for now</button></p></div>`; }
+  const pwForm = () => `<form class="form" data-f="password"><input type="email" autocomplete="username" value="${esc(user.email || "")}" hidden readonly>${pwBox("password", "New password", "np", true)}<p class="muted small" style="margin:0">At least 8 characters. If you also have a shop account with this email, this is your password there too.</p><button class="btn primary wide" type="submit">Save password</button><p class="notice" data-msg hidden role="status"></p></form>`;
   const fields = (m = {}, email = true) => `<label>Name<input name="name" autocomplete="name" maxlength="200" required value="${esc(m.name || "")}"></label>
 ${email ? `<label>Email<input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" maxlength="200" required value="${esc(m.email || "")}"></label>` : ""}
 <label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="40" required value="${esc(m.phone || "")}"></label>
@@ -40,69 +42,87 @@ ${email ? `<label>Email<input name="email" type="email" autocomplete="email" inp
 <label>ZIP<input name="zip" autocomplete="shipping postal-code" inputmode="numeric" maxlength="20" required value="${esc(m.zip || "")}"></label>`;
   const read = f => Object.fromEntries([...new FormData(f)].map(([k, v]) => [k, String(v).trim()]));
 
-  function welcome(view = "login") {
-    const up = view === "signup";
-    el().innerHTML = `${head(page.page_intro)}<div class="authcard" style="margin-top:20px"><div data-where style="margin:0 0 20px;padding:0 0 6px;border-bottom:1px solid var(--line)"><p class="muted small" style="margin:0">Where are you logging in?</p><div class="oseg two"><button type="button" data-shoplogin>Regular site</button><button type="button" class="on" aria-current="page">Business Partners</button></div></div><div class="oseg two" role="tablist"><button type="button" role="tab" aria-selected="${!up}" class="${up ? "" : "on"}" data-view="login">Log in</button><button type="button" role="tab" aria-selected="${up}" class="${up ? "on" : ""}" data-view="signup">Sign up</button></div>
-${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}${pwBox("password", "Create a password (at least 8 characters)", "sp", true)}<button class="btn primary wide" type="submit">Sign up</button><p class="notice" data-msg hidden role="status"></p></form>`
-      : `<form class="form" data-f="login"><label>Email<input name="email" type="email" autocomplete="email" inputmode="email" autocapitalize="none" required value="${esc(local.get(WAIT)?.email || "")}"></label>${pwBox("password", "Password", "lp")}<button class="btn primary wide" type="submit">Log in</button><p class="notice" data-msg hidden role="status"></p><button class="btn ghost wide" type="button" data-codelogin>Email me a login code instead</button><p class="authhelp"><button type="button" class="linkish" data-forgot>Forgot or never made a password?</button></p></form>`}</div>`;
+  const top = () => window.scrollTo(0, 0); // a new screen starts at the top, not where the last one was scrolled to
+  const USED = "That email link was already used or expired. Log in below, or get a new code.";
+  function welcome(view = "login", note = "") {
+    const up = view === "signup", w = local.get(WAIT), known = esc(w?.email || lastEmail());
+    el().innerHTML = `${head(page.page_intro)}<div class="authcard" style="margin-top:20px"><h2 class="serif" style="margin:0 0 14px">${up ? "Create your account" : "Log in"}</h2>
+${up ? `<form class="form" data-f="signup">${fields(w?.form || { email: w?.email || "" })}${pwBox("password", "Create a password (at least 8 characters)", "sp", true)}<button class="btn primary wide" type="submit">Create my account</button><p class="notice" data-msg hidden role="status"></p></form><p class="codealt" style="margin-top:16px"><span>Already have an account?</span><button type="button" class="linkish" data-view="login">Log in</button></p>`
+      : `<form class="form" data-f="login"><label>Email<input name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false" required value="${known}"></label>${pwBox("password", "Password", "lp")}<button class="btn primary wide" type="submit">Log in</button><p class="notice" data-msg hidden role="status"></p><p class="codealt"><button type="button" class="linkish" data-codelogin>Forgot your password? Email me a code</button></p></form>
+<div class="ordiv"><span>New here?</span></div><button type="button" class="btn ghost wide" data-view="signup">Create an account</button>`}</div>
+<p class="muted small" style="text-align:center;margin:16px 0 0">Not a Business Partner? <button type="button" class="linkish" data-shoplogin>Go to the regular shop login</button></p>`;
+    if (note) say($("[data-msg]"), note);
+    top();
   }
-  function codeStep(email) {
+  function codeStep(email, why = "") {
     window.__holdReload = true; // don't swap in a new site version while someone is waiting on a code
-    el().innerHTML = `${head()}<div class="authcard" style="margin-top:20px"><h1 class="serif">Check your email</h1><p class="authsub">We sent a code to <b>${esc(email)}</b>. Type it below.</p>
+    el().innerHTML = `${head()}<div class="authcard" style="margin-top:20px"><h1 class="serif">Check your email</h1><p class="authsub">${why ? `${why}<br><br>` : ""}Type in the 6-digit code we just sent to <b>${esc(email)}</b>This page will wait for you.</p>
 <form class="form" data-f="code" data-email="${esc(email)}"><label>Login code<input name="code" class="codein" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="8" required></label><button class="btn primary wide" type="submit">Log in</button><p class="notice" data-msg hidden role="status"></p>
-<p class="codealt"><button type="button" class="linkish" data-resend>Send a new code</button><button type="button" class="linkish" data-view="login">Use a different email</button></p></form></div>`;
+<p class="codealt"><button type="button" class="linkish" data-resend>Send a new code</button><button type="button" class="linkish" data-view="login">Back to log in</button></p><p class="authhelp">Not in your inbox? Check spam or junk.</p></form></div>`; top();
     $("[name=code]")?.focus();
   }
   async function sendCode(email) {
     const r = await fetch(`${P.CFG.url}/functions/v1/login-code`, { method: "POST", headers: { "Content-Type": "application/json", apikey: P.CFG.key, Authorization: `Bearer ${P.CFG.key}` }, body: JSON.stringify({ email, next: PAGE }) });
     const d = await r.json().catch(() => ({})); if (d.ok) return;
-    throw new Error(d.reason === "no_account" ? "No account uses that email. Check the spelling, or tap Sign up." : d.reason === "too_many" ? "Too many codes sent. Use the newest one in your email, or wait 15 minutes." : d.reason === "bad_email" ? "That doesn't look like an email address." : "Couldn't send the code. Try again.");
+    throw new Error(d.reason === "no_account" ? "No account uses that email. Check the spelling, or create an account below." : d.reason === "too_many" ? "Too many codes sent. Use the newest one in your email, or wait 15 minutes." : d.reason === "bad_email" ? "That doesn't look like an email address." : "Couldn't send the code. Try again.");
   }
-  async function emailCode(email, pw) { await sendCode(email); local.set(WAIT, { email, t: Date.now(), ...(pw ? { pw: true } : {}) }); codeStep(email); } // pw = choose a password once the code is in
+  async function emailCode(email) { await sendCode(email); local.set(WAIT, { email, t: Date.now() }); codeStep(email); }
   async function login(email, password) {
     const { error } = await P.client().auth.signInWithPassword({ email, password });
-    if (!error) return boot(true);
+    if (!error) return boot(true, true);
     if (/not confirmed/i.test(error.message)) return emailCode(email);
-    throw new Error(/invalid/i.test(error.message) ? "That email and password don't match. Try again, or have a login code emailed to you." : error.message);
+    throw new Error(/invalid/i.test(error.message) ? "That email and password don't match. Try again, or tap Email me a code below." : error.message);
   }
   async function signup({ password: pw, ...form }) {
     const email = form.email.toLowerCase(); if (pw.length < 8) throw new Error("Use a password with at least 8 characters.");
-    local.set(WAIT, { email, form, pw: true, t: Date.now() }); // kept until the code is entered, even if they leave to check email
+    local.set(WAIT, { email, form, t: Date.now() }); // kept until the code is entered, even if they leave to check email
     const [first_name, ...rest] = form.name.split(/\s+/);
     const { data: su, error } = await P.client().auth.signUp({ email, password: pw, options: { emailRedirectTo: new URL(PAGE, location.href).href, data: { first_name, last_name: rest.join(" "), marketing_opt_in: "business_partner", bp_password: true } } });
     // ^ on purpose not true/false: the shop's sign-up trigger (ppu_profile_from_signup) then skips making a shop customer profile, so no WELCOME10 or other shop promotions. Nothing in the shop had to change.
     if (error && !/already|registered|exists/i.test(error.message)) throw error;
-    if (su?.session) { local.set(WAIT, { email, form, t: Date.now() }); return boot(true); }
-    newPw = !error && su?.user?.identities?.length ? { email, pw } : null; // brand-new account only: a shop account's password is never changed without asking
-    await sendCode(email); codeStep(email); // already has a shop account (or must confirm the email first): the code proves it's theirs
+    if (su?.session) return boot(true, true);
+    // they already have an account with us (usually from the shop). If they typed that account's password they're in, no code needed
+    if (error) { const again = await P.client().auth.signInWithPassword({ email, password: pw }); if (!again.error) return boot(true, true); }
+    newPw = { email, pw }; // otherwise the emailed code proves it's theirs, and the password they just typed becomes the account's password (the code screen says so)
+    await sendCode(email); codeStep(email, error ? "You already have an account with us, so we just need to check it's you. The password you just made will be your password on the regular shop too." : "");
   }
   async function verify(f) {
     const email = f.dataset.email, token = f.code.value.replace(/\D/g, "");
     let { error } = await P.client().auth.verifyOtp({ email, token, type: "email" });
     if (error) ({ error } = await P.client().auth.verifyOtp({ email, token, type: "magiclink" }));
     if (error) throw new Error(/expired|invalid/i.test(error.message) ? "That code didn't work. Use the newest email, or send a new code." : error.message);
-    window.__holdReload = false; await boot(true);
+    window.__holdReload = false;
+    if (newPw?.email === email) await P.client().auth.updateUser({ password: newPw.pw, data: { bp_password: true } }).catch(() => {}); // a same-as-before password comes back as an error, which is fine
+    newPw = null; await boot(true);
   }
 
   /* ---------- load ---------- */
-  async function boot(fresh) {
+  async function boot(fresh, pw) {
     page = (await rpc("bp_page")) || page;
     user = await P.getUser(fresh);
-    if (!user) { const w = local.get(WAIT); return w && Date.now() - w.t < 20 * 60000 ? codeStep(w.email) : welcome(); }
+    if (!user) { const w = local.get(WAIT); const used = window.__linkUsed; window.__linkUsed = false;
+      if (w && !used && Date.now() - w.t < 20 * 60000) return codeStep(w.email);
+      return welcome(P.params.get("new") && !used ? "signup" : "login", used ? USED : ""); }
+    remember(String(user.email || "").toLowerCase());
+    if (pw && !hasPw()) { typedPw = true; P.client().auth.updateUser({ data: { bp_password: true } }).catch(() => {}); } // stops the "Create a password" reminder for good
     data = await rpc("bp_me");
     const w = local.get(WAIT), mine = w?.form && w.email === String(user.email || "").toLowerCase();
     if (!data.member && mine) data = await rpc("bp_save_me", { p: w.form });
     local.set(WAIT, null);
-    if (w?.pw && w.email === String(user.email || "").toLowerCase()) { const n = newPw?.email === w.email ? newPw.pw : null; newPw = null;
-      if (!n) return choosePw();
-      await setPw(n).catch(() => {}); } // already saved at sign-up; this makes sure of it
-    show();
+    show(); if (fresh) top();
   }
+  // waiting for approval: look again every 20 seconds and whenever they come back to the page, so it opens by itself
+  let waiting = 0;
+  async function recheck() { if (document.hidden || busy || data?.member?.status !== "pending") return; const d = await rpc("bp_me").catch(() => null); if (d?.member && d.member.status !== "pending") { data = d; show(); } }
+  document.addEventListener("visibilitychange", recheck);
   function show() {
+    clearInterval(waiting); if (data.member?.status === "pending") waiting = setInterval(recheck, 20000);
+    if (["approved", "pending"].includes(data.member?.status)) P.store.set("ppu-bp-home", localStorage.getItem("pst-is-owner") ? 0 : 1); // the Home Screen app opens here from now on (appLaunch in the shop code); not for the store owner
     const m = data.member, who = `<p class="muted small">Logged in as <b>${esc(user.email || "")}</b> · <button type="button" class="linkish" data-password>Password</button> · <button type="button" class="linkish" data-logout>Log out</button></p>`;
-    if (!m) { el().innerHTML = `${head("Finish signing up so we know where to ship your orders.")}${who}<form class="form authcard" data-f="finish">${fields({}, false)}<button class="btn primary wide" type="submit">Sign up</button><p class="notice" data-msg hidden role="status"></p></form>`; return; }
+    if (!m) { const u = user.user_metadata || {}, had = { name: [u.first_name, u.last_name].filter(x => x && x !== "-").join(" "), phone: u.phone, address1: u.shipping_address, city: u.shipping_city, state: u.shipping_state, zip: u.shipping_zip }; // what the shop account already knows
+      el().innerHTML = `${head("One last step: check your details so we know where to ship your orders.")}${who}<form class="form authcard" data-f="finish">${fields(had, false)}<button class="btn primary wide" type="submit">Finish</button><p class="notice" data-msg hidden role="status"></p></form>`; return; }
     if (m.status !== "approved") {
-      el().innerHTML = `${head()}<div class="mgate">${P.icon(m.status === "pending" ? "check" : "lock", 28)}<h2 class="serif">${m.status === "pending" ? "You're signed up" : "Account paused"}</h2><p class="muted">${m.status === "pending" ? "We'll review your sign-up and email you when your account is ready. Then log in here to see the list and order." : "Your Business Partner account is paused right now."}</p><a class="btn ghost" href="contact.html">Contact us</a></div>${pwNudge()}${who}`; return; }
+      el().innerHTML = `${head()}<div class="mgate">${P.icon(m.status === "pending" ? "check" : "lock", 28)}<h2 class="serif">${m.status === "pending" ? "You're all signed up" : "Account paused"}</h2><p class="muted">${m.status === "pending" ? "There's nothing else for you to do. We just need to approve your account. You're already logged in, and this page opens by itself as soon as we do. We'll email you too." : "Your Business Partner account is paused right now."}</p><a class="btn ghost" href="contact.html">Contact us</a></div>${pwNudge()}${who}`; return; }
     pick(); draw(); loadTests();
   }
   function pick() { // the open order, or a new one from what they'd started
@@ -133,7 +153,8 @@ ${up ? `<form class="form" data-f="signup">${fields(local.get(WAIT)?.form)}${pwB
     const s = data.pay || {}, v = String(s.pay_venmo || "").replace(/^@/, ""), c = String(s.pay_cashapp || "").replace(/^\$/, ""), w = s.pay_crypto, amt = Number(o.due).toFixed(2), copy = x => `<button type="button" class="pccopy" data-copyval="${esc(x)}">Copy</button>`;
     if (o.status === "cancelled" || !(v || c || w)) return "";
     if (!(o.due > 0)) return o.paid > 0 ? `<p class="notice ok">Paid${o.shipping_quote == null ? " so far. Shipping is still being quoted." : " in full. Thank you!"}</p>` : "";
-    return `<div class="paycard paycard2" data-pay style="margin:14px 0"><div class="vh"><div><b>Pay ${money(o.due)}</b><span>${o.shipping_quote == null ? "Shipping isn't in this amount yet. You can pay for the kits now and the shipping once it's quoted, or wait and pay it all together." : "Shipping is included."}</span></div></div>
+    if (o.shipping_quote == null) return `<p class="notice" data-noship><b>Can't finalize order until shipping is updated.</b><br>You'll be able to pay here once we add your shipping cost.</p>`;
+    return `<div class="paycard paycard2" data-pay style="margin:14px 0"><div class="vh"><div><b>Pay ${money(o.due)}</b><span>Shipping is included.</span></div></div>
 <p class="pcnote">Put only your order number in the payment note: <code>${esc(o.order_number)}</code></p>
 ${v ? `<a class="btn venmo wide" target="_blank" rel="noopener" href="https://venmo.com/${encodeURIComponent(v)}?txn=pay&amp;amount=${amt}&amp;note=${encodeURIComponent(o.order_number)}">Pay with Venmo · @${esc(v)}</a>` : ""}
 ${c ? `<a class="btn wide" style="margin-top:8px;background:#00D632;color:#05230d" target="_blank" rel="noopener" href="https://cash.app/$${encodeURIComponent(c)}/${amt}">Pay with Cash App · $${esc(c)}</a>` : ""}
@@ -145,8 +166,9 @@ ${w ? `<div style="margin-top:12px"><b>Pay with crypto · ${esc(s.pay_crypto_coi
 ${o.message ? `<p class="notice" style="white-space:pre-line;margin-top:12px">${esc(o.message)}</p>` : ""}
 <div class="oitems">${o.items.map(i => `<div class="oline"><span>${esc(i.name)} ${esc(i.strength || "")} × ${i.qty}</span><b>${money(i.qty * i.unit_price)}</b></div>`).join("")}
 <div><span class="muted">Shipping</span><span>${o.shipping_quote != null ? money(o.shipping_quote) : "Quote coming"}</span></div><div><b>${o.shipping_quote != null ? "Total" : "Total before shipping"}</b><b>${money(o.total)}</b></div>${o.paid > 0 ? `<div><span class="muted">Paid</span><span>${money(o.paid)}</span></div>` : ""}
-${o.tracking_number ? `<div><span class="muted">Tracking</span><a class="linkish" target="_blank" rel="noopener" style="overflow-wrap:anywhere" href="${esc(P.trackLink(o.tracking_number, o.tracking_carrier))}">${esc([o.tracking_carrier, o.tracking_number].filter(Boolean).join(" "))}</a></div>` : ""}
+
 <div><span class="muted">Ships to</span><span style="text-align:right">${esc([o.name, o.address1, o.address2, `${o.city}, ${o.state} ${o.zip}`].filter(Boolean).join(", "))}</span></div></div>
+${PPUTracks.linksHtml(PPUTracks.fromGroup(o), { box: true })}
 ${payHtml(o)}
 <p class="muted small">${o.status === "open" ? "You can add or remove items below until we place this order." : o.status === "placed" ? "Placed with Honey Pot, so it can't be changed." : ""}</p>
 <div class="oacts"><button class="btn ghost sm" type="button" data-print>Print</button><button class="btn ghost sm" type="button" data-pdf>Save as PDF</button>${o.status === "open" ? `${o.confirm_sent_at ? "" : `<button class="btn ghost sm" type="button" data-mail>Email me a copy</button>`}<button class="btn danger sm" type="button" data-cancel>Cancel order</button>` : ""}</div></div></details>`;
@@ -154,11 +176,14 @@ ${payHtml(o)}
   /* ---------- lab tests ---------- */
   const shortDay = d => new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
   const joinBy = t => new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  // Dec 24 2026 (Jeff): one block with an "Open tests" button. The list only shows after they tap it
+  let testsOpen = false;
   function testsHtml() {
     if (!tests) return "";
-    return `<section class="vtests"><h2 class="serif" style="margin:22px 0 6px">Join a test</h2><p class="muted small">When you join a test, you'll receive a payment link for it once the test is initiated. The payment link is also where you'll submit your information for the COA.</p>${tests.length ? "" : `<p class="muted small">No tests are open to join right now.</p>`}${tests.map(t => `<div class="vtest${t.joined ? " in" : ""}" data-test="${esc(t.id)}"><div><b>${esc(t.title)}</b>${t.tests ? `<small>${esc(t.tests)}</small>` : ""}<small>${esc([`Week of ${shortDay(t.test_week)}`, t.open && t.join_by ? `join by ${joinBy(t.join_by)}` : ""].filter(Boolean).join(" · "))}</small>${/^https:\/\//i.test(t.results_url || "") ? `<a class="btn ghost sm" style="margin-top:6px" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
-${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" data-testjoin="0">You're in · Leave</button>` : t.joined ? `<span class="gchip ok">You're in</span>` : t.full ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-testjoin="1">Join</button>`}</div>`).join("")}
-<p class="muted small" style="margin:14px 0 8px">Want something tested that isn't listed? Send a request and we'll schedule it.${asked.length ? ` <b>Waiting to be scheduled:</b> ${esc(asked.map(r => [r.product, r.strength].filter(Boolean).join(" ")).join(", "))}` : ""}</p><button class="btn ghost sm" type="button" data-testask>Request a test</button></section>`;
+    const can = tests.filter(t => t.open && !t.joined && !t.full).length, inN = tests.filter(t => t.joined).length;
+    return `<section class="vtests"><div class="vtest" style="padding:14px 16px"><div><b style="font-size:17px">Lab tests</b><small>${esc([can ? `${can} open to join` : "None open to join right now", inN ? `you're in ${inN}` : ""].filter(Boolean).join(" · "))}</small></div><button class="btn ${testsOpen ? "ghost" : "primary"} sm" type="button" data-testsopen aria-expanded="${testsOpen}">${testsOpen ? "Close tests" : "Open tests"}</button></div>${!testsOpen ? "" : `<p class="muted small">When you join a test, you'll receive a payment link for it once the test is initiated. The payment link is also where you'll submit your information for the COA.</p>${tests.some(t => t.open || t.joined) ? "" : `<p class="muted small">No tests are open to join right now.</p>`}${tests.map(t => `<div class="vtest${t.joined ? " in" : ""}" data-test="${esc(t.id)}"><div><b>${esc(t.title)}</b>${t.tests ? `<small>${esc(t.tests)}</small>` : ""}<small>${esc([`Week of ${shortDay(t.test_week)}`, t.open && t.join_by ? `join by ${joinBy(t.join_by)}` : "", t.people ? `${t.people} ${t.people === 1 ? "person" : "people"} in${t.owner_in ? ", including the owner" : ""}` : ""].filter(Boolean).join(" · "))}</small>${/^https:\/\//i.test(t.results_url || "") ? `<a class="btn ghost sm" style="margin-top:6px" href="${esc(t.results_url)}" target="_blank" rel="noopener">View results</a>` : ""}</div>
+${t.open && t.joined && !t.locked ? `<div style="text-align:right;flex:none;white-space:nowrap"><span class="gchip ok">You're in</span><br><button class="linkish" type="button" data-testjoin="0" style="margin-top:8px;padding:8px 0;min-height:40px;font-size:13px">Leave test</button></div>` : t.joined ? `<span class="gchip ok">You're in</span>` : !t.open ? `<span class="gchip">Joining closed</span>` : t.full ? `<span class="gchip">Full</span>` : `<button class="btn primary sm" type="button" data-testjoin="1">Join</button>`}</div>`).join("")}
+<p class="muted small" style="margin:14px 0 8px">Want something tested that isn't listed? Send a request and we'll schedule it.${asked.length ? ` <b>Waiting to be scheduled:</b> ${esc(asked.map(r => [r.product, r.strength].filter(Boolean).join(" ")).join(", "))}` : ""}</p><button class="btn ghost sm" type="button" data-testask>Request a test</button>`}</section>`;
   }
   const drawTests = () => { const n = $("[data-tests]"); if (n) n.innerHTML = testsHtml(); };
   async function loadTests() { try { [tests, asked] = (await Promise.all([rpc("bp_tests"), rpc("bp_test_request")])).map(x => x || []); } catch { tests = null; } drawTests(); } // ordering still works if this doesn't load
@@ -166,7 +191,7 @@ ${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" 
     P.sheet(`<h2 class="serif">Request a test</h2><form class="form" data-f="testask"><label>Peptide you want tested<input name="product" maxlength="80" required placeholder="e.g. BPC-157"></label><label>Strength<input name="strength" maxlength="40" placeholder="e.g. 10mg"></label><label>Anything we should know? (optional)<textarea name="note" rows="3" maxlength="500"></textarea></label><button class="btn primary wide" type="submit">Send request</button><p class="notice" data-msg hidden role="status"></p></form>`, { label: "Request a test" });
   }
   async function joinTest(b) {
-    const id = b.closest("[data-test]").dataset.test, on = b.dataset.testjoin === "1"; if (!on && !confirm("Leave this test?")) return;
+    const id = b.closest("[data-test]").dataset.test, on = b.dataset.testjoin === "1"; if (!on && !confirm("You're in this test. Do you want to leave it?\n\nOK takes you off. Cancel keeps you in.")) return;
     b.disabled = true;
     try { tests = (await rpc("bp_test_join", { p_test: id, p_join: on })) || []; drawTests(); P.toast(on ? "You're in. Results will show here when they're back." : "You're off this test."); }
     catch (e) { P.toast(oops(e)); await loadTests(); }
@@ -174,8 +199,8 @@ ${t.open && t.joined && !t.locked ? `<button class="btn ghost sm" type="button" 
   function draw() {
     const m = data.member;
     el().innerHTML = `${head()}<p class="muted small">Hi ${esc(m.name.split(/\s+/)[0])} · <button type="button" class="linkish" data-details>My details</button> · <button type="button" class="linkish" data-password>Password</button> · <button type="button" class="linkish" data-logout>Log out</button></p>${pwNudge()}
-${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</h2>${data.orders.map(card).join("")}` : ""}
 <div data-tests>${testsHtml()}</div>
+${data.orders.length ? `<h2 class="serif" style="margin:22px 0 10px">My orders</h2>${data.orders.map(card).join("")}` : ""}
 <h2 class="serif" style="margin:26px 0 6px">${cur ? `Change order ${esc(cur.order_number)}` : "New order"}</h2><p class="muted small" style="white-space:pre-line">${esc(data.list_note)}</p>
 <input class="psearch" type="search" data-search value="${esc(q)}" placeholder="Search ${data.products.length} items" aria-label="Search the Honey Pot list"><div class="vlist" data-list></div><div data-vbar></div>`;
     list(); bar();
@@ -222,13 +247,14 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
   }
 
   /* ---------- events ---------- */
+  let codeT = 0;
   document.addEventListener("submit", async e => {
     const f = e.target.closest("[data-f]"); if (!f) return; e.preventDefault(); if (busy) return; busy = true;
     const b = f.querySelector("[type=submit]"), t = b.textContent, msg = $("[data-msg]", f), v = read(f); b.disabled = true; b.textContent = "One moment…"; say(msg, "");
     try {
       if (f.password) v.password = f.password.value; // exactly as typed, spaces included
       if (f.dataset.f === "login") await login(v.email.toLowerCase(), v.password);
-      else if (f.dataset.f === "password") { await setPw(v.password); if (f.dataset.first !== undefined) { window.__holdReload = false; show(); } else { P.closeSheet(); $("[data-pwnudge]")?.remove(); } P.toast("Password saved"); }
+      else if (f.dataset.f === "password") { await setPw(v.password); P.closeSheet(); $("[data-pwnudge]")?.remove(); P.toast("Password saved"); }
       else if (f.dataset.f === "signup") await signup(v);
       else if (f.dataset.f === "code") await verify(f);
       else if (f.dataset.f === "testask") { asked = (await rpc("bp_test_request", { p: v })) || []; P.closeSheet(); drawTests(); P.toast("Request sent. It'll show here once it's scheduled."); }
@@ -239,16 +265,16 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
   document.addEventListener("click", e => { const b = e.target.closest("[data-pw]"), i = b && document.getElementById(b.dataset.pw); if (!i) return; const on = i.type === "password"; i.type = on ? "text" : "password"; b.textContent = on ? "Hide" : "Show"; b.setAttribute("aria-label", on ? "Hide password" : "Show password"); });
   document.addEventListener("click", async e => {
     const hit = s => e.target.closest(s); if (!hit("[data-bp]")) return;
-    const v = hit("[data-view]"); if (v) { local.set(WAIT, null); window.__holdReload = false; return welcome(v.dataset.view); }
-    if (hit("[data-logout]")) { local.set(BAG, null); await P.client().auth.signOut(); location.reload(); return; }
+    const v = hit("[data-view]"); if (v) { const f = v.closest(".authcard")?.querySelector("[name=email]"), had = local.get(WAIT), em = f?.value.trim() || had?.email; local.set(WAIT, em || had?.form ? { email: em, form: had?.form, t: 0 } : null); window.__holdReload = false; return welcome(v.dataset.view); } // keeps what they typed
+    if (hit("[data-logout]")) { local.set(BAG, null); await P.client().auth.signOut({ scope: "local" }); location.href = PAGE; return; } // this device only: their phone or app stays logged in
     if (hit("[data-resend]")) { const f = hit("form"), msg = $("[data-msg]", f); try { await sendCode(f.dataset.email); say(msg, "New code sent. Use the newest one.", "ok"); } catch (err) { say(msg, oops(err)); } return; }
-    if (hit("[data-codelogin]") || hit("[data-forgot]")) { const f = hit("form"), msg = $("[data-msg]", f), b = hit("button"); if (busy || !f.email.reportValidity()) return; busy = b.disabled = true; say(msg, ""); try { await emailCode(f.email.value.trim().toLowerCase(), !!hit("[data-forgot]")); } catch (err) { say(msg, oops(err)); } busy = b.disabled = false; return; }
-    if (hit("[data-shoplogin]")) { location.href = "login.html"; return; }
-    if (hit("[data-pwskip]")) { window.__holdReload = false; return show(); }
+    if (hit("[data-codelogin]")) { const f = hit("form"), msg = $("[data-msg]", f), b = hit("button"); if (busy || !f.email.reportValidity()) return; busy = b.disabled = true; say(msg, ""); try { await emailCode(f.email.value.trim().toLowerCase()); } catch (err) { say(msg, oops(err)); } busy = b.disabled = false; return; }
+    if (hit("[data-shoplogin]")) { P.store.set("ppu-bp-home", 0); location.href = "login.html?site=shop"; return; }
     if (hit("[data-password]")) return P.sheet(`<h2 class="serif">${hasPw() ? "Change password" : "Create a password"}</h2>${pwForm()}`, { label: "Password" });
     if (hit("[data-details]")) return details();
     if (hit("[data-review]")) return review();
     if (hit("[data-testask]")) return askTest();
+    if (hit("[data-testsopen]")) { testsOpen = !testsOpen; drawTests(); return $("[data-testsopen]").focus({ preventScroll: true }); }
     const tj = hit("[data-testjoin]"); if (tj) return joinTest(tj);
     const st = hit("[data-step]"); if (st) { const k = st.closest("[data-k]").dataset.k; return setQty(k, (qty[k] || 0) + Number(st.dataset.step)); }
     const o = data?.orders?.find(x => x.id === hit("[data-oid]")?.dataset.oid); if (!o) return;
@@ -258,7 +284,8 @@ ${cur ? "" : `<p class="small muted">Ships to ${esc([m.name, m.address1, m.addre
     if (hit("[data-cancel]") && !busy && confirm(`Cancel order ${o.order_number}?`)) { busy = true; try { data = await rpc("bp_cancel_order", { p_order: o.id }); pick(); draw(); P.toast("Order cancelled"); } catch (err) { P.toast(oops(err)); } busy = false; }
   });
   document.addEventListener("input", e => {
-    if (e.target.matches("[data-search]")) { q = e.target.value.trim(); list(); }
+    if (e.target.matches("[data-bp] [name=code]")) { const c = e.target; c.value = c.value.replace(/\D/g, "").slice(0, 8); clearTimeout(codeT); if (c.value.length >= 6) codeT = setTimeout(() => c.form?.requestSubmit(), c.value.length === 8 ? 0 : 600); } // logs in by itself once the code is typed or pasted
+    else if (e.target.matches("[data-search]")) { q = e.target.value.trim(); list(); }
     else if (e.target.matches("[data-bp] [data-qty]")) setQty(e.target.closest("[data-k]").dataset.k, e.target.value, true);
   });
   document.addEventListener("change", e => { if (e.target.matches("[data-bp] [data-qty]")) setQty(e.target.closest("[data-k]").dataset.k, e.target.value); });

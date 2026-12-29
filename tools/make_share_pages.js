@@ -56,12 +56,12 @@ h1{margin:26px 0 0;font-weight:900;font-size:${x.name.length <= 10 ? 92 : x.name
 </style></head><body><div class="bg"></div><div class="fade"></div><div class="glow"></div>
 <div class="bar top"><i class="r"></i><i class="w"></i><i class="n"></i></div><div class="bar bot"><i class="r"></i><i class="w"></i><i class="n"></i></div>
 <div class="txt"><div class="kick"><img src="${emblem}">Patriot Peptides USA</div><h1>${esc(x.name)}</h1>${x.strength ? `<span class="str">${esc(x.strength)}</span>` : ""}
-<div class="sub">${bac ? "Bacteriostatic water for research" : "Research peptide · Third-party tested"}</div><div class="sub2">Kit savings · Free shipping over $200</div></div>
+<div class="sub">${bac ? "For laboratory research only" : "Research peptide · Third-party tested"}</div><div class="sub2">Kit savings · Free shipping over $200</div></div>
 <div class="url">patriotpeptides-usa.com</div><img class="vial" src="${x.vial}"></body></html>`, { waitUntil: "networkidle" });
     await card.waitForTimeout(150);
     await card.screenshot({ path: path.join(OUT, "img/share", x.slug + ".jpg"), type: "jpeg", quality: 84 });
     const title = `${x.name}${x.strength ? " " + x.strength : ""} | Patriot Peptides USA`;
-    const desc = `${x.name}${x.strength ? " " + x.strength : ""} ${bac ? "bacteriostatic water" : "research peptide"} from Patriot Peptides USA. Third-party lab report on file, kit savings, free shipping over $200 and one-tap Venmo checkout. For research use only.`;
+    const desc = `${x.name}${x.strength ? " " + x.strength : ""} ${bac ? "" : "research peptide "}from Patriot Peptides USA. Third-party lab report on file, kit savings, free shipping over $200 and one-tap Venmo checkout. For research use only.`;
     const img = `${SITE}/img/share/${x.slug}.jpg`, dest = `${SEO_MAP[x.key] || "product.html"}?key=${encodeURIComponent(x.key)}`; // the product's own SEO page when tools/seo/build.mjs has made one
     fs.writeFileSync(path.join(OUT, x.slug + ".html"), `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

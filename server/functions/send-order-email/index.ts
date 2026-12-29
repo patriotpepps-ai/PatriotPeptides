@@ -1,4 +1,5 @@
 // PST_EDGE_FUNCTION_PATCH_V7_EMAIL_BRAND_REFRESH
+// v70 (Dec 24, 2026, Patriot): "custom_payment" email for the owner's custom orders: every payment method that is switched on, with the amount and pay buttons.
 // v69 (Dec 22, 2026, Patriot): locked. Only the owner or a database hook can choose what is sent and to whom. Customers get their own order confirmation and
 //   welcome email, once each, to their login email, with the contents read from the database (server/sql/99ae_order_email_lock.sql).
 // v68 (Dec 22, 2026, Patriot): the "You earned $10 store credit" referral email is back; v67 was started from a copy without it.
@@ -13,6 +14,7 @@
 // v52 (owner app 5.8): adds the owner's "Promos in emails" block (pst_email_promos) above the footer of customer emails.
 // Everything else is unchanged from v51. A promo problem never stops an email: on any error the block is left out.
 // On the staging project (STAGING below) it never emails or texts anyone; on the live project STAGING is false.
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
@@ -22,7 +24,7 @@ const SITE_URL = Deno.env.get("SITE_URL") || "https://www.patriotpeptides-usa.co
 const ASSET_URL = (Deno.env.get("ASSET_URL") || "https://www.patriotpeptides-usa.com").replace(/\/$/, ""); // email images live with the site build; this host keeps working before and after the domain switch
 const LOGO_URL = `${ASSET_URL}/img/email/emblem-96.png`;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const SUPABASE_SERVICE_ROLE_KEY = serviceKey();
 const ADMIN_ALERT_EMAILS = Deno.env.get("ADMIN_ALERT_EMAILS") || "";
 const STAGING = (Deno.env.get("STAGING") ?? "") === "1";
 
@@ -128,6 +130,10 @@ function cfg(type:string, orderNo:string){
     order_placed:["Order placed","Thanks for your order",`Order received${o}`,"We've got it. Send payment below and we'll get it moving.",BLUE,false,true,1,"full","Send payment to get it moving."],
     order_received:["Order received","Thanks for your order",`Order received${o}`,"We've got it. Send payment below and we'll get it moving.",BLUE,false,true,1,"full","Send payment to get it moving."],
     awaiting_payment:["Payment needed","Payment needed",`Payment needed${o}`,"Your order is waiting on payment. It only takes a minute.",WARNING,false,true,1,"full","Your order is waiting on payment."],
+    hand_requested:["Approval needed","We got your order",`Approval needed${o}`,"We've got it. Please don't pay yet. Jeff has to approve orders from his stock first, and we'll email you how to pay once he does. If it has to be shipped, he'll add shipping to your total.",BLUE,false,false,1,"full","Please don't pay yet. Your order needs approval."],
+    hand_approved:["Approved","Your order is approved",`Order approved, ready to pay${o}`,"Jeff approved your order, with no shipping charge. Send payment below and we'll get it moving.",SUCCESS,false,true,1,"full","Send payment to get it moving."],
+    shipping_added:["Shipping added","Your order is approved, with shipping",`Order approved with shipping, ready to pay${o}`,"Jeff approved your order. It has to be shipped, so shipping was added. Your new total is below. Send payment and we'll get it moving.",BLUE,false,true,1,"full","Your new total is ready to pay."],
+    custom_payment:["Payment needed","Here's your order",`Your order${o}`,"Here's your order. Pick how you'd like to pay below.",BLUE,false,true,1,"full","Pick how you'd like to pay."],
     payment_accepted:["Payment received","Payment received",`Payment received${o}`,"Thank you. Your order is in line to be packed.",SUCCESS,false,false,2,"list","Your order is in line to be packed."],
     payment_declined:["Payment declined","We couldn't accept that payment",`Payment declined${o}`,"Reply to this email and we'll help you sort it out.",DANGER,false,false,1,"none","Reply and we'll help sort it out."],
     payment_issue:["Payment question","Quick question about your payment",`Quick payment question${o}`,"Reply to this email and we'll get it squared away.",WARNING,false,false,1,"none","We need to check one thing on your payment."],
@@ -166,7 +172,7 @@ const isMerchKey=(k:string)=>/^PPM\d+$/i.test(k);
 function vialSrc(i:Rec){const k=first(i.product_key,i.productKey); if(!k||/^PTR-/i.test(k))return ""; if(isMerchKey(k))return SUPABASE_URL?`${SUPABASE_URL}/storage/v1/object/public/merch-photos/email/${encodeURIComponent(k)}.jpg`:""; return `${ASSET_URL}/img/email/vials/${encodeURIComponent(k)}.png`;}
 function itemList(rows:Rec[], prices:boolean){if(!rows.length)return ""; return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;border-top:1px solid ${LINE}">${rows.map(i=>{const img=vialSrc(i); return `<tr><td width="40" style="width:40px;padding:10px 12px 10px 0;border-bottom:1px solid ${LINE};vertical-align:middle">${img?(isMerchKey(first(i.product_key,i.productKey))?`<img src="${esc(img)}" alt="" width="40" height="40" style="display:block;width:40px;height:40px;border:0;border-radius:6px">`:`<img src="${esc(img)}" alt="" width="28" height="64" style="display:block;width:28px;height:64px;border:0">`):""}</td><td style="padding:10px 0;border-bottom:1px solid ${LINE};vertical-align:middle;font-size:15px;line-height:1.35;color:${INK}"><b style="font-weight:700">${esc(lineName(i))}</b><br><span style="font-size:13px;color:#6b7385">Qty ${esc(itemQty(i))}</span></td>${prices?`<td align="right" style="padding:10px 0 10px 8px;border-bottom:1px solid ${LINE};vertical-align:middle;font-size:15px;font-weight:600;white-space:nowrap">${money(itemTotal(i))}</td>`:""}</tr>`;}).join("")}</table>`;}
 function totalRows(a:any){const r=(l:string,v:string,st="")=>`<tr><td style="padding:4px 0;font-size:14px;color:#6b7385;${st}">${l}</td><td align="right" style="padding:4px 0;font-size:14px;white-space:nowrap;${st}">${v}</td></tr>`;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 0">${r("Subtotal",money(a.subtotal))}${a.discount?r("Kit savings","&minus;"+money(a.discount),`color:${SUCCESS}`):""}${r("Shipping",a.shippingLabel?esc(a.shippingLabel):a.shipping?money(a.shipping):"Free")}${a.tax?r("Tax",money(a.tax)):""}<tr><td style="padding:10px 0 0;border-top:1px solid ${LINE};font-size:17px;font-weight:800;color:${NAVY_DEEP}">Total</td><td align="right" style="padding:10px 0 0;border-top:1px solid ${LINE};font-size:17px;font-weight:800;color:${NAVY_DEEP};white-space:nowrap">${money(a.total)}</td></tr></table>`;}
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:12px 0 0">${r("Subtotal",money(a.subtotal))}${a.discount?r(a.discountLabel?esc(a.discountLabel):"Kit savings","&minus;"+money(a.discount),`color:${SUCCESS}`):""}${r("Shipping",a.shippingLabel?esc(a.shippingLabel):a.shipping?money(a.shipping):"Free")}${a.tax?r("Tax",money(a.tax)):""}<tr><td style="padding:10px 0 0;border-top:1px solid ${LINE};font-size:17px;font-weight:800;color:${NAVY_DEEP}">Total</td><td align="right" style="padding:10px 0 0;border-top:1px solid ${LINE};font-size:17px;font-weight:800;color:${NAVY_DEEP};white-space:nowrap">${money(a.total)}</td></tr></table>`;}
 function card(inner:string,bg="#f6f8fb",bd="#e3e8ef"){return `<div style="margin:20px 0 0;padding:18px;border-radius:12px;background:${bg};border:1px solid ${bd}">${inner}</div>`;}
 // "Other method": the owner turned it on for this customer. No pay instructions; the team reaches out.
 const isOtherPay=(m:any)=>/^other( method)?$/i.test(String(m||"").trim());
@@ -175,9 +181,17 @@ function payCard(p:any, orderNo:string, total:number){if(!p.show)return "";
   if(isOtherPay(p.method))return card(`<p style="margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${NAVY_DEEP}">Payment</p><p style="margin:0 0 6px;font-size:16px;line-height:1.5;color:${INK}"><b>${money(total)}</b> · Other method</p><p style="margin:0;font-size:14px;line-height:1.55;color:#4a5563">${OTHER_NOTE} There's nothing you need to send right now.</p>`,"#f4f6fb","#d9deea");
   const to=p.accountValue?`<p style="margin:0 0 4px;font-size:15px;color:${INK}">Send <b>${money(total)}</b> by <b>${esc(p.method||"your payment app")}</b> to</p><p style="margin:0 0 12px;font-size:22px;font-weight:800;color:${NAVY_DEEP};word-break:break-all">${esc(p.accountValue)}</p>`:`<p style="margin:0 0 12px;font-size:15px">Send <b>${money(total)}</b>${p.method?` by <b>${esc(p.method)}</b>`:""}.</p>`;
   return card(`<p style="margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${RED}">How to pay</p>${to}<p style="margin:0;font-size:14px;line-height:1.5;color:#4a5563">In the payment note, put only <b style="color:${INK}">${esc(orderNo||"your order number")}</b>. Please don't list any product names.</p>${p.instructions&&!/order (number|#)|PP-O/i.test(p.instructions)?`<p style="margin:8px 0 0;font-size:13px;line-height:1.45;color:#6b7385;white-space:pre-line">${esc(p.instructions)}</p>`:""}${p.qrCodeUrl?`<p style="margin:14px 0 0;text-align:center"><img src="${esc(p.qrCodeUrl)}" alt="Scan to pay" width="160" style="width:160px;max-width:60%;height:auto;border-radius:8px;border:1px solid ${LINE};background:#fff;padding:6px"></p>`:""}`,"#fff7f8","#f6d3d9");}
+// custom orders: every method the owner has switched on. The price is final, so a method's own "% off" line is left out.
+const methodNote=(m:any)=>stripQrText(m.instructions).split(/(?<=[.!?])\s+/).filter(x=>!/%\s*off/i.test(x)&&!/order (number|#)|PP-O/i.test(x)).join(" ").trim();
+const methodAccount=(m:any)=>first(m.account,m.handle,m.wallet);
+function payLink(m:any,orderNo:string,total:number){const id=`${m.id||""} ${m.label||""}`.toLowerCase(), a=methodAccount(m);
+  if(!a)return ""; if(id.includes("venmo"))return `https://venmo.com/${encodeURIComponent(a.replace(/^@/,""))}?txn=pay&amount=${total.toFixed(2)}&note=${encodeURIComponent(orderNo)}`;
+  if(/cash ?app/.test(id))return `https://cash.app/$${encodeURIComponent(a.replace(/^\$/,""))}/${total.toFixed(2)}`; return "";}
+function payChoices(methods:any[], orderNo:string, total:number){const ms=methods.filter(m=>first(m.label)&&methodAccount(m)); if(!ms.length)return "";
+  return card(`<p style="margin:0 0 10px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${RED}">How to pay</p><p style="margin:0 0 6px;font-size:15px;color:${INK}">Send <b>${money(total)}</b> one of these ways:</p>${ms.map(m=>{const u=payLink(m,orderNo,total), n=methodNote(m), qr=first(m.qrUrl,m.qr_url); return `<div style="margin:12px 0 0;padding:14px;border-radius:10px;background:#ffffff;border:1px solid ${LINE}"><p style="margin:0 0 4px;font-size:16px;font-weight:800;color:${NAVY_DEEP}">${esc(m.label)}</p><p style="margin:0;font-size:13px;color:#6b7385">${esc(first(m.accountLabel,"Send to"))}</p><p style="margin:2px 0 0;font-size:17px;font-weight:700;color:${INK};word-break:break-all">${esc(methodAccount(m))}</p>${n?`<p style="margin:8px 0 0;font-size:13px;line-height:1.45;color:#6b7385">${esc(n)}</p>`:""}${/^https:\/\//.test(qr)?`<p style="margin:12px 0 0;text-align:center"><img src="${esc(qr)}" alt="Scan to pay" width="160" style="width:160px;height:auto"></p>`:""}${u?btn(u,`Pay ${money(total)} with ${m.label}`,NAVY_DEEP):""}</div>`;}).join("")}<p style="margin:14px 0 0;font-size:14px;line-height:1.5;color:#4a5563">In the payment note, put only <b style="color:${INK}">${esc(orderNo||"your order number")}</b>. Please don't list any product names.</p>`,"#fff7f8","#f6d3d9");}
 function trackCard(a:any){if(!(a.trackingNumber||a.trackingUrl))return ""; return card(`<p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:${SUCCESS}">Tracking${a.carrier?` · ${esc(a.carrier)}`:""}</p>${a.trackingNumber?`<p style="margin:0;font-size:16px;font-weight:700;letter-spacing:.02em;color:${INK};word-break:break-all">${esc(a.trackingNumber)}</p>`:""}${a.trackingUrl?btn(a.trackingUrl,"Track package",SUCCESS):""}`,"#f1faf4","#cfe9d8");}
 function customerEmail(args:any){
-  const c=cfg(args.type,args.orderNo), account=args.type==="account_created", inquiry=args.type==="inquiry_received";
+  const c=cfg(args.type,args.orderNo), account=args.type==="account_created", inquiry=args.type==="inquiry_received", custom=args.type==="custom_payment", choices=custom&&Array.isArray(args.payMethods)?args.payMethods:[];
   if(c.showPayment&&isOtherPay(args.payment?.method)){c.intro=args.type==="awaiting_payment"?"Your order is ready to go. We'll be in touch shortly about payment.":"We've got it. We'll be in touch shortly about payment.";c.pre="A team member will contact you about payment.";}
   const items=Array.isArray(args.items)?args.items:[], rest=Array.isArray(args.remainingItems)?args.remainingItems:[];
   const pill=`<span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${c.tone}1a;color:${c.tone};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">${esc(c.label)}</span>`;
@@ -187,30 +201,31 @@ function customerEmail(args:any){
   // v66 (Dec 21 2026): package check emails also list what went out in earlier boxes
   const earlier=Array.isArray(args.earlierItems)&&args.earlierItems.length?card(`<p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7385">Already sent to you earlier</p>${args.earlierItems.map((i:Rec)=>`<p style="margin:3px 0;font-size:14px">${esc(itemQty(i))}× ${esc(lineName(i))}</p>`).join("")}`,"#f2fbf4","#cfe9d6"):"";
   const pending=rest.length?card(`<p style="margin:0 0 6px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7385">Still to come</p>${rest.map((i:Rec)=>`<p style="margin:3px 0;font-size:14px">${esc(itemQty(i))}× ${esc(lineName(i))}</p>`).join("")}`):"";
-  const cta=account?btn(`${SITE_URL}/login.html`,"Start shopping"):inquiry?"":btn(`${SITE_URL}/account.html#orders`,"View your order",NAVY_DEEP);
+  const cta=account?btn(`${SITE_URL}/login.html`,"Start shopping"):inquiry||custom?"":btn(`${SITE_URL}/account.html#orders`,"View your order",NAVY_DEEP);
   const hi=args.name?`Hi ${esc(args.name)}, ${esc(c.intro.charAt(0).toLowerCase()+c.intro.slice(1))}`:esc(c.intro);
   // v64 (Nov 17 2026): "Rate your order" box on Delivered emails, only when the sender asks for it (payload.rate / rateUrl), so it can be tried on the test site first.
   const rateHref=args.rateUrl&&args.orderNo&&/delivered/.test(String(args.type))?`${args.rateUrl}?order=${encodeURIComponent(args.orderNo)}`:"";
   const rate=rateHref?card(`<p style="margin:0;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7385">How did we do?</p><p style="margin:6px 0 2px;font-size:30px;line-height:1;letter-spacing:4px"><a href="${esc(rateHref)}" style="color:#E8B23A;text-decoration:none">&#9733;&#9733;&#9733;&#9733;</a></p><p style="margin:6px 0 12px;font-size:14px;line-height:1.5;color:#3a4356">Rate this order on accuracy, shipping speed, packaging and communication. Four taps, about 20 seconds.</p>${btn(rateHref,"Rate your order",NAVY_DEEP)}`,"#fffaf0","#f1e2bd"):"";
-  const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}">${pill}<h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(c.heading)}</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.5;color:#3a4356">${hi}</p>${meta}${progress(c.step)}${c.showPayment?payCard(args.payment,args.orderNo,args.total):""}${c.showTracking?trackCard(args):""}${note}${rate}${list}${earlier}${pending}${cta}${args.promoHtml||""}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
+  const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}">${pill}<h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(c.heading)}</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.5;color:#3a4356">${hi}</p>${meta}${progress(c.step)}${custom&&args.message?card(`<p style="margin:0;font-size:15px;line-height:1.55;color:${INK};white-space:pre-line">${esc(args.message)}</p>`):""}${custom?payChoices(choices,args.orderNo,args.total):c.showPayment?payCard(args.payment,args.orderNo,args.total):""}${c.showTracking?trackCard(args):""}${note}${rate}${list}${earlier}${pending}${cta}${args.promoHtml||""}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
   const t=[c.heading+(args.orderNo?` · ${args.orderNo}`:""),"",args.name?`Hi ${args.name}, ${c.intro.charAt(0).toLowerCase()+c.intro.slice(1)}`:c.intro];
-  if(c.showPayment&&isOtherPay(args.payment?.method))t.push("",`Payment: ${money(args.total)} by other method. ${OTHER_NOTE}`);
+  if(custom)t.push(...(args.message?["",String(args.message)]:[]),"",`Send ${money(args.total)} one of these ways:`,...choices.filter((m:any)=>first(m.label)&&methodAccount(m)).map((m:any)=>[`${m.label}: ${methodAccount(m)}`,methodNote(m),payLink(m,args.orderNo,args.total)].filter(Boolean).join("\n")),`Put only ${args.orderNo||"your order number"} in the payment note.`);
+  else if(c.showPayment&&isOtherPay(args.payment?.method))t.push("",`Payment: ${money(args.total)} by other method. ${OTHER_NOTE}`);
   else if(c.showPayment&&args.payment?.show)t.push("",`Send ${money(args.total)}${args.payment.method?` by ${args.payment.method}`:""}${args.payment.accountValue?` to ${args.payment.accountValue}`:""}.`,`Put only ${args.orderNo||"your order number"} in the payment note.`);
   if(c.showTracking&&args.trackingNumber)t.push("",`Tracking${args.carrier?` (${args.carrier})`:""}: ${args.trackingNumber}`,args.trackingUrl||"");
   if(args.rejectionReason)t.push("",args.rejectionReason);
   if(rateHref)t.push("","How did we do? Rate this order (about 20 seconds):",rateHref);
   if(c.items!=="none"&&items.length)t.push("",...items.map((i:Rec)=>`${itemQty(i)}x ${lineName(i)}${c.items==="full"?` ${money(itemTotal(i))}`:""}`));
-  if(c.items==="full")t.push(`Total: ${money(args.total)}`);
+  if(c.items==="full")t.push(...(custom?[`Shipping: ${args.shippingLabel||(args.shipping?money(args.shipping):"Free")}`,...(args.discount?[`Discount: -${money(args.discount)}`]:[])]:[]),`Total: ${money(args.total)}`);
   if(Array.isArray(args.earlierItems)&&args.earlierItems.length)t.push("","Already sent to you earlier:",...args.earlierItems.map((i:Rec)=>`${itemQty(i)}x ${lineName(i)}`));
   if(rest.length)t.push("","Still to come:",...rest.map((i:Rec)=>`${itemQty(i)}x ${lineName(i)}`));
-  if(!inquiry)t.push("",account?`${SITE_URL}/login.html`:`View your order: ${SITE_URL}/account.html#orders`);
+  if(!inquiry&&!custom)t.push("",account?`${SITE_URL}/login.html`:`View your order: ${SITE_URL}/account.html#orders`);
   if(args.promoText)t.push("",args.promoText);
   t.push("","Questions? Just reply to this email.");
   return {subject:c.subject,html:shell(inner,c.pre),text:t.filter((x,i,a)=>x!==""||a[i-1]!=="").join("\n"),label:c.label};
 }
 function adminHtml(a:any){
   const inquiry=a.inquiry===true;
-  const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${RED}1a;color:${RED};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">${inquiry?"New request":"New order"}</span><h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(a.orderNo||"")}${!inquiry?` · ${money(a.total)}`:""}</h1><p style="margin:8px 0 0;font-size:16px;color:#3a4356">${esc(a.name||"Customer")} · <a href="mailto:${esc(a.email)}" style="color:${BLUE}">${esc(a.email)}</a></p>${!inquiry&&a.payment?.method?`<p style="margin:6px 0 0;font-size:14px;color:#6b7385">${isOtherPay(a.payment.method)?`<b style="color:${INK}">Other method</b> · contact the customer to arrange payment`:`Paying by ${esc(a.payment.method)} · ${esc(a.payment.status||"Pending")}`}</p>`:""}${itemList(a.items||[],!inquiry)}${!inquiry?totalRows(a):""}${btn(`${SITE_URL}/owner.html#orders`,"Open in the owner app",NAVY_DEEP)}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
+  const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${RED}1a;color:${RED};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">${inquiry?"New request":"New order"}</span><h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(a.orderNo||"")}${!inquiry?` · ${money(a.total)}`:""}</h1><p style="margin:8px 0 0;font-size:16px;color:#3a4356">${esc(a.name||"Customer")} · <a href="mailto:${esc(a.email)}" style="color:${BLUE}">${esc(a.email)}</a></p>${!inquiry&&a.payment?.method?`<p style="margin:6px 0 0;font-size:14px;color:#6b7385">${isOtherPay(a.payment.method)?`<b style="color:${INK}">Other method</b> · contact the customer to arrange payment`:`Paying by ${esc(a.payment.method)} · ${esc(a.payment.status||"Pending")}`}</p>`:""}${a.waitOk?card(`<p style="margin:0;font-size:15px;line-height:1.5;color:${INK}"><b>This is from your stock, with no shipping charged.</b><br>They can't pay until you open the order and approve it or add shipping.</p>`,"#fff7f8","#f6d3d9"):""}${itemList(a.items||[],!inquiry)}${!inquiry?totalRows(a):""}${btn(`${SITE_URL}/owner.html#orders`,"Open in the owner app",NAVY_DEEP)}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
   return shell(inner, inquiry?"New request in your owner app.":`New order ${a.orderNo||""} · ${money(a.total)}`);
 }
 
@@ -229,11 +244,11 @@ async function sbPost(path:string, body:Rec){
 async function sendReferralCredit(payload:Rec){
   const orderId=first(payload.order_id,payload.orderId,payload.id,payload.order?.id);
   if(!orderId) return {ok:false,error:"Missing order id for referral credit email."};
-  const orders=await sbGet(`orders?select=id,order_number,ppu_code,payment_status,customer_email,customer_name&id=eq.${encodeURIComponent(orderId)}&limit=1`);
+  const orders=await sbGet(`orders?select=id,order_number,ppu_code,payment_status,customer_email,shipping_name&id=eq.${encodeURIComponent(orderId)}&limit=1`);
   const order=orders[0]||{};
   const code=String(order.ppu_code||payload.ppu_code||payload.code||"").trim().toUpperCase();
   if(!/^REF/.test(code)) return {ok:true,skipped:true,reason:"not a referral order"};
-  if(String(order.payment_status||"")!=="paid") return {ok:true,skipped:true,reason:"order not paid"};
+  if(!["paid","completed","confirmed"].includes(String(order.payment_status||"").toLowerCase())) return {ok:true,skipped:true,reason:"order not paid"};
   const already=await sbGet(`ppu_referral_credit_emails?select=order_id&order_id=eq.${encodeURIComponent(orderId)}&limit=1`);
   if(already[0]) return {ok:true,skipped:true,reason:"already sent"};
   let referrerId="", referrerEmail="", referrerName="";
@@ -252,7 +267,7 @@ async function sendReferralCredit(payload:Rec){
   if(!referrerEmail) return {ok:true,skipped:true,reason:"referrer email not found"};
   const rewards=`${SITE_URL}/account.html#refer`;
   const hi=referrerName?`Hi ${esc(referrerName)},`:"Hi,";
-  const friend=first(order.customer_name,"A friend");
+  const friend=first(order.shipping_name,"A friend");
   const orderNo=first(order.order_number,orderId);
   const subject="You earned $10 store credit";
   const html=shell(`<tr><td style="padding:26px 22px 8px;font-family:${BODY_FONT}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;background:${SUCCESS}1a;color:${SUCCESS};font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase">Referral credit</span><h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">You earned $10 store credit</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.5;color:#3a4356">${hi} ${esc(friend)} paid for their first order with your referral code. $10 store credit is now on your account.</p>${btn(rewards,"See my Rewards",NAVY_DEEP)}<p style="margin:14px 0 0;font-size:14px;color:#6b7385">Order ${esc(orderNo)} · code ${esc(code)}</p><div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`,"Your $10 referral credit is ready.");
@@ -303,17 +318,21 @@ serve(async(req)=>{
     }
 
     const order=payload.order||payload.orderData||payload.savedOrder||payload;
-    const type=first(payload.type,payload.email_type,payload.emailType,"order_received");
+    let type=first(payload.type,payload.email_type,payload.emailType,"order_received");
     const preview=payload.preview_only===true||payload.previewOnly===true||payload.mode==="preview";
     if(!preview&&!STAGING&&!RESEND_API_KEY)throw new Error("Missing RESEND_API_KEY environment variable.");
     const email=first(payload.to,payload.email,payload.customer_email,payload.customerEmail,order.customer_email,order.customerEmail,order.email,order.shipping_email,order.contact_email,order.billing_email);
     if(!email)throw new Error("Missing customer email for order email.");
     const orderNo=first(payload.order_number,payload.orderNumber,payload.order_id,payload.orderId,payload.id,order.order_number,order.orderNumber,order.order_id,order.id);
+    // Dec 24 2026 (Jeff): a partner's order from his stock waits for his OK. Until then no email says how to pay (server/sql/99av_hand_delivery_approval.sql).
+    const asks=["order_received","order_placed","awaiting_payment"].includes(String(type)), placedNow=asks&&type!=="awaiting_payment";
+    const waitOk=asks&&/^[\w-]{1,60}$/.test(String(orderNo))&&/^Delivery: HAND DELIVERY.*APPROVAL NEEDED/m.test(String((await sbGet(`orders?select=customer_notes&order_number=eq.${encodeURIComponent(String(orderNo))}&limit=1`))[0]?.customer_notes||""));
+    if(waitOk)type="hand_requested";
     const prof=await profileFor(email,payload,order);
     const name=customerName(payload,order,prof);
     const customerNumberRaw=first(payload.customerNumber,payload.customer_number,order.customerNumber,order.customer_number,prof.customer_number);
     const customerNumber=customerNumberRaw?String(customerNumberRaw).startsWith("PP-C")?String(customerNumberRaw):`PP-C${customerNumberRaw}`:"";
-    const its=await enrichEmailItems(items(payload));
+    const its=payload.custom===true?items(payload):await enrichEmailItems(items(payload)); // custom orders keep the names the owner typed
     const subtotal=num(first(payload.subtotal,order.subtotal,payload.order_subtotal,order.order_subtotal,"0"));
     const discount=num(first(payload.discount_total,payload.discountTotal,payload.discount,order.discount_total,"0"));
     const shipping=num(first(payload.shipping_total,payload.shippingTotal,payload.shipping,order.shipping_total,order.shipping,"0"));
@@ -336,10 +355,12 @@ serve(async(req)=>{
       paymentAccount:selectedMethod.account||selectedMethod.handle||selectedMethod.wallet||"",
       paymentAccountLabel:selectedMethod.accountLabel||"Send payment to"
     }:{})});
-    const promos=await loadPromos(String(type),preview&&Array.isArray(payload.promos_override)?payload.promos_override:null);
-    const shippingLabel=first(payload.shippingLabel,payload.shipping_label);
+    const payMethods=type==="custom_payment"?await configuredPaymentMethods():[];
+    if(type==="custom_payment"&&!payMethods.some((m:any)=>methodAccount(m)))throw new Error("No payment methods are switched on.");
+    const promos=type==="custom_payment"?[]:await loadPromos(String(type),preview&&Array.isArray(payload.promos_override)?payload.promos_override:null);
+    const shippingLabel=waitOk&&!shipping?"No charge":first(payload.shippingLabel,payload.shipping_label);
     const rateUrl=payload.rateUrl&&/^https:\/\/www\.patriotpeptides-usa\.com\/(staging\/)?rate\.html$/.test(String(payload.rateUrl))?String(payload.rateUrl):payload.rate===true?`${SITE_URL}/rate.html`:"";
-    const built=customerEmail({rateUrl,shippingLabel,promoHtml:promoHtml(promos,String(type)),promoText:promoText(promos,String(type)),type,name,email,customerNumber,orderNo,items:its,subtotal,discount,shipping,tax,total,payment:pay,carrier,trackingNumber,trackingUrl:turl,remainingItems:Array.isArray(payload.remainingItems)?payload.remainingItems:[],earlierItems:Array.isArray(payload.earlierItems)?payload.earlierItems:[],rejectionReason:first(payload.rejectionReason,payload.rejection_reason,order.rejection_reason)});
+    const built=customerEmail({rateUrl,shippingLabel,payMethods,message:first(payload.customMessage),discountLabel:payload.custom===true?"Discount":"",promoHtml:promoHtml(promos,String(type)),promoText:promoText(promos,String(type)),type,name,email,customerNumber,orderNo,items:its,subtotal,discount,shipping,tax,total,payment:pay,carrier,trackingNumber,trackingUrl:turl,remainingItems:Array.isArray(payload.remainingItems)?payload.remainingItems:[],earlierItems:Array.isArray(payload.earlierItems)?payload.earlierItems:[],rejectionReason:first(payload.rejectionReason,payload.rejection_reason,order.rejection_reason)});
     if(preview)return new Response(JSON.stringify({ok:true,preview_only:true,preview:{type,label:built.label,to:email,subject:built.subject,html:built.html,text:built.text}}),{status:200,headers:{...corsHeaders,"Content-Type":"application/json"}});
     const result=await sendMail([email],built.subject,built.html,built.text);
     if(!result.ok&&claim){await sbRpc("ppu_email_release",{p_kind:claim.kind,p_claim:claim.id}).catch(()=>{}); claim=null;}
@@ -347,15 +368,16 @@ serve(async(req)=>{
     if(!result.ok)return new Response(JSON.stringify({ok:false,error:result.data?.message||result.data?.error||"Customer email failed.",resend:result.data}),{status:result.status,headers:{...corsHeaders,"Content-Type":"application/json"}});
     let admin:any={ok:true,skipped:true,data:{}};
     let recipients:string[]=[];
-    if(["order_received","order_placed","inquiry_received"].includes(String(type))){
+    if(placedNow||["order_received","order_placed","inquiry_received"].includes(String(type))){
       recipients=await adminEmails();
       if(recipients.length){
         const inquiry=String(type)==="inquiry_received";
-        const html=adminHtml({shippingLabel,orderNo,name,email,items:its,subtotal,discount,shipping,tax,total,payment:pay,inquiry});
-        const subject=inquiry?`New request${orderNo?` · ${orderNo}`:""}`:`New order${orderNo?` · ${orderNo}`:""} · ${money(total)} · ${name||email}`;
+        const html=adminHtml({waitOk,shippingLabel,orderNo,name,email,items:its,subtotal,discount,shipping,tax,total,payment:pay,inquiry});
+        const subject=inquiry?`New request${orderNo?` · ${orderNo}`:""}`:`${waitOk?"Needs your OK: stock order":"New order"}${orderNo?` · ${orderNo}`:""} · ${money(total)} · ${name||email}`;
         const textParts=[subject,`Customer: ${name}`,`Email: ${email}`];
         if(!inquiry)textParts.push(`Total: ${money(total)}`);
         if(!inquiry&&isOtherPay(pay.method))textParts.push("Other method: contact the customer to arrange payment.");
+        if(waitOk)textParts.push("This is from your stock, with no shipping charged. They can't pay until you approve it or add shipping.");
         textParts.push(`Owner app: ${SITE_URL}/owner.html#orders`);
         admin=await sendMail(recipients,subject,html,textParts.join("\n"));
       }

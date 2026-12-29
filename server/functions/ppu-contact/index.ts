@@ -2,11 +2,12 @@
 // (ppu-owner-push, pst_notify_prefs.messages), emails the owners a copy with Reply-To set to the customer, and sends the customer a
 // short "we got your message". Spam guards: hidden honeypot field, at least 3 s on the page, 3 per hour per email or IP, 40 per hour overall.
 // Owner copies go to ADMIN_ALERT_EMAILS if set, else every active admin_users email. Deploy with verify_jwt off (public form).
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { brandedShell } from "../_shared/ppu-email.ts";
 
 type Rec = Record<string, any>;
-const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const SB = Deno.env.get("SUPABASE_URL") || "", SR = serviceKey(), ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const RESEND = Deno.env.get("RESEND_API_KEY") || "", FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>";
 const REPLY = Deno.env.get("REPLY_TO_EMAIL") || "", SITE = (Deno.env.get("SITE_URL") || "https://www.patriotpeptides-usa.com").replace(/\/$/, "");
 const ASSET = (Deno.env.get("ASSET_URL") || "https://www.patriotpeptides-usa.com").replace(/\/$/, "");

@@ -14,7 +14,9 @@
   const labelUrl = l => `labels.html?lot=${encodeURIComponent(l.lot_number)}`;
 
   /* Case labels (Dec 22 2026, js/ppu-case-label.js). Phone: opens print-labels.html, which prints over Bluetooth at 2.2 x 1.2 in; on
-     iPhone that page opens in the free Bluefy browser (Safari has no Bluetooth for websites). Computer: the normal print dialog. */
+     iPhone that page opens in the free Bluefy browser (Safari has no Bluetooth for websites). Computer (Dec 29 2026, Jeff): Chrome and
+     Edge print over Bluetooth right from the sheet too. A label printer added to the computer itself has no working driver, so the
+     print window sends it pages it can't read and nothing comes out. The print window stays as the second button. */
   const isPhone = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const BF = "ppu_bluefy_ok", bluefyOk = v => { try { if (v) localStorage.setItem(BF, "1"); else if (v === false) localStorage.removeItem(BF); return localStorage.getItem(BF) === "1"; } catch { return false; } };
   function openBluefy(url, onMiss) { // the page goes to the background when Bluefy opens; if it doesn't, Bluefy isn't there
@@ -33,12 +35,15 @@
     if (!st) { btn.insertAdjacentHTML("beforebegin", `<p class="status" data-lst role="status"></p><label class="small" data-lall style="display:none"><input type="checkbox"> Show every Bluetooth device</label>`); st = box.querySelector("[data-lst]"); }
     const all = box.querySelector("[data-lall]"), old = btn.textContent; btn.disabled = true;
     try { await L.print(list, { ...L.adjust(), all: all.firstElementChild.checked }, t => { st.textContent = t; }); all.style.display = "none"; all.firstElementChild.checked = false; }
-    catch (e) { all.style.display = ""; st.textContent = e?.name === "NotFoundError" ? "No printer picked. Close the label app, turn the printer off and on, then tap Print." : e?.message || "Couldn't print. Try again."; }
+    catch (e) { all.style.display = ""; st.textContent = e?.name === "NotFoundError" ? isPhone() ? "No printer picked. Close the label app, turn the printer off and on, then tap Print." : "No printer picked. If yours wasn't listed: close Bluefy and the label app on your phone, remove the printer from this computer's Bluetooth settings, turn it off and on, then tap Print." : e?.message || "Couldn't print. Try again."; }
     btn.disabled = false; btn.textContent = old;
   }
-  async function printLabels(list, btn) { // list = [[lot, copies], …]
+  async function printLabels(list, btn, win) { // list = [[lot, copies], …]; win = use the computer's print window
     const L = window.PPUCaseLabel; if (!list.length) return P.toast("Pick at least one label."); if (!L) return P.toast("The label tool didn't load. Reload and try again.");
-    if (navigator.bluetooth && isPhone()) return printHere(list, btn);
+    if (navigator.bluetooth && !win) {
+      if (isPhone() || await navigator.bluetooth.getAvailability?.().catch(() => true) !== false) return printHere(list, btn);
+      return P.toast("Bluetooth is off on this computer. Turn it on, then tap Print.");
+    }
     if (isPhone()) { const url = L.link(list); if (bluefyOk()) openBluefy(url, () => setupSheet(url)); else setupSheet(url); return; }
     const old = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = "Making labels…"; }
     try {
@@ -55,9 +60,9 @@
     const L = window.PPUCaseLabel, act = from || rows.filter(l => l.status === "active"), key = l => l.po_number || "No PO", pos = [...new Set(act.map(key))];
     if (!pos.length) return P.toast("No active lots to print."); if (!L) return P.toast("The label tool didn't load. Reload and try again.");
     await Promise.all([L.fonts(), window.PPUPoName?.load()]); const who = p => window.PPUPoName?.get(p) ? `${p} · ${PPUPoName.get(p)}` : p; let po = pos.includes(at) ? at : pos[0], picked = null; const shown = () => act.filter(l => from || key(l) === po);
-    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(who(po))}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option value="${esc(p)}"${p === po ? " selected" : ""}>${esc(who(p))}</option>`).join("")}</select></label>`}<p class="muted small">Set how many of each. Tap a label to change what it says.</p><button class="btn ghost wide" type="button" data-lpadd style="margin:0 0 10px">+ Add a product</button><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button></div></div>`, "Print case labels");
+    const w = P.sheet(`<div class="osheet"><h2 class="serif">Print case labels</h2>${from ? `<p style="margin:0"><b>${esc(who(po))}</b></p>` : `<label>PO<select data-lpo>${pos.map(p => `<option value="${esc(p)}"${p === po ? " selected" : ""}>${esc(who(p))}</option>`).join("")}</select></label>`}<p class="muted small">Set how many of each. Tap a label to change what it says.</p><button class="btn ghost wide" type="button" data-lpadd style="margin:0 0 10px">+ Add a product</button><div data-lpl></div><div class="obar"><button class="btn primary wide" type="button" data-lpgo>Print</button>${isPhone() ? "" : navigator.bluetooth ? `<button class="btn ghost wide" type="button" data-lpwin>Use the computer's print window</button>` : `<p class="muted small" style="margin:8px 0 0">For the D450 label printer, open this page in Chrome. This browser can't reach it.</p>`}</div></div>`, "Print case labels");
     const go = w.querySelector("[data-lpgo]"), fill = () => { picked = L.rows(w.querySelector("[data-lpl]"), shown().map(l => [l, l._n ?? 1]), n => { go.textContent = `Print ${n} label${n === 1 ? "" : "s"}`; go.disabled = !n; }); };
-    const pick = w.querySelector("[data-lpo]"); if (pick) pick.onchange = e => { po = e.target.value; fill(); }; go.onclick = () => printLabels(picked(), go); fill();
+    const pick = w.querySelector("[data-lpo]"); if (pick) pick.onchange = e => { po = e.target.value; fill(); }; go.onclick = () => printLabels(picked(), go); fill(); const wb = w.querySelector("[data-lpwin]"); if (wb) wb.onclick = () => printLabels(picked(), wb, true);
     w.querySelector("[data-lpadd]").onclick = () => { // the counts and edits made so far come back with the new product
       const keep = shown().map((l, i) => ({ ...l, ...picked.items[i].l, _n: picked.items[i].n })), l0 = keep[0];
       l0.po_number ? addToPo(l0.po_number, l => printAll([l, ...keep]), () => printAll(keep)) : add();

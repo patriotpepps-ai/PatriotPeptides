@@ -3,7 +3,8 @@
 // START / UNSTOP / YES                                -> texts back on (they texted us to restart).
 // The request must carry a valid X-Twilio-Signature made with TWILIO_AUTH_TOKEN, otherwise it is ignored.
 // Set in Twilio: Messaging Service -> Integration -> "Send a webhook" -> https://<project>.supabase.co/functions/v1/sms-inbound
-const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", TOK = Deno.env.get("TWILIO_AUTH_TOKEN") || "";
+import { serviceKey } from "../_shared/keys.ts";
+const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = serviceKey(), TOK = Deno.env.get("TWILIO_AUTH_TOKEN") || "";
 const PUBLIC_URL = Deno.env.get("SMS_INBOUND_URL") || `${URL_BASE}/functions/v1/sms-inbound`;
 const twiml = (s = 200) => new Response(`<?xml version="1.0" encoding="UTF-8"?><Response/>`, { status: s, headers: { "Content-Type": "text/xml" } });
 const svc = { apikey: SRK, Authorization: `Bearer ${SRK}`, "Content-Type": "application/json" };

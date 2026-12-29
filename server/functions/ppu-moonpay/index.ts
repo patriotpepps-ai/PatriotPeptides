@@ -5,9 +5,10 @@
 // Secrets (Supabase Edge Function secrets, never in the repo): MOONPAY_PUBLISHABLE_KEY (pk_live_/pk_test_), MOONPAY_SECRET_KEY (sk_...).
 // pk_test_ keys use MoonPay's sandbox. Stablecoins are bought by crypto amount (vendor gets the PO total, fees on top); other coins by
 // dollar amount. Each link is logged in ppu_po_crypto_payments. Deploy with verify_jwt off (checks the owner itself).
+import { serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
-const SB = Deno.env.get("SUPABASE_URL") || "", SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+const SB = Deno.env.get("SUPABASE_URL") || "", SR = serviceKey(), ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const PK = Deno.env.get("MOONPAY_PUBLISHABLE_KEY") || "", SK = Deno.env.get("MOONPAY_SECRET_KEY") || "";
 const SITE = Deno.env.get("SITE_URL") || "https://www.patriotpeptides-usa.com";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type", "Access-Control-Allow-Methods": "POST, OPTIONS" };

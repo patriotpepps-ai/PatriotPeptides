@@ -1,8 +1,9 @@
 // ppu-review-ask (Nov 17 2026): one-time "How did we do?" email asking past customers to rate a delivered order (rate.html).
 // POST {key, orders:["PP-O…"], dry?:true}. key must match pst_app_secrets.review_ask_key. Only delivered orders are emailed.
+import { serviceKey } from "../_shared/keys.ts";
 import { brandedShell, esc } from "../_shared/ppu-email.ts";
 
-const SB = Deno.env.get("SUPABASE_URL")!, SR = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const SB = Deno.env.get("SUPABASE_URL")!, SR = serviceKey();
 const RESEND = Deno.env.get("RESEND_API_KEY") || "", FROM = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>", REPLY = Deno.env.get("REPLY_TO_EMAIL") || "info@patriotpeptides-usa.com";
 const H = { apikey: SR, Authorization: `Bearer ${SR}` };
 const mask = (e: string) => e.replace(/^(.).*(@.*)$/, "$1***$2");

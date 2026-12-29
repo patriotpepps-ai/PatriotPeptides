@@ -1,4 +1,5 @@
-// pst-push · Patriot Peptides USA web push (v8, Oct 26 2026: owners hear when an update is published; v7: problem reports alert Mike by push + email; v6: a "Hand Delivered" shipment means delivered). Deploy with verify_jwt = false (it checks callers itself).
+// pst-push · Patriot Peptides USA web push (v8, Oct 26 2026: owners hear when an update is published; v7: problem reports alert the publisher by push + email; v6: a "Hand Delivered" shipment means delivered). Deploy with verify_jwt = false (it checks callers itself).
+import { serviceKey } from "../_shared/keys.ts";
 import { brandedShell } from "../_shared/ppu-email.ts";
 //   GET                                   -> { publicKey }   (VAPID keys are created on first use, kept in pst_app_secrets)
 //   POST {subscribe, role, ua} + user JWT -> saves this device (role "owner" only for active admin_users)
@@ -9,7 +10,7 @@ import { brandedShell } from "../_shared/ppu-email.ts";
 //   POST {event:"reminders"}            + x-hook-key -> customers: "Running low on KLOW 80mg?" (daily cron)
 //   POST {paid_notice: order_id} + user JWT        -> owners: "Jane says she paid · $175.50" (customer tapped "I've sent payment")
 //   POST {event:"owner_event", kind, ref}   + x-hook-key -> owners: new account / availability or bulk request / sold out
-//   POST {event:"ticket", kind:"new"|"followup", ref} + x-hook-key -> publishers (Mike): "Jeff reported a problem · #5" (push + email)
+//   POST {event:"ticket", kind:"new"|"followup", ref} + x-hook-key -> publishers: "Jeff reported a problem · #5" (push + email)
 //   POST {event:"release", ref: release_id} + x-hook-key -> Jeff + report filers, not the publisher: "Update 5.10 is live · fixed your reports #2–#5"
 //   POST {payments:[…]} + x-pay-key   -> Venmo payments reported by the Gmail helper script: match to the open order, alert owner
 // v5: Venmo payment matching. Never marks an order paid; the owner confirms with one tap.
@@ -29,7 +30,7 @@ const money = (n: unknown) => Number(n || 0).toLocaleString("en-US", { style: "c
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 type Row = Record<string, any>;
 
-const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false } });
 
 async function secret(key: string) { const { data } = await admin.from("pst_app_secrets").select("value").eq("key", key).maybeSingle(); return data?.value as string | undefined; }
 async function vapid() {
@@ -205,9 +206,9 @@ async function ownerEvent(kind: string, ref: string) {
   return { skipped: "unknown kind" };
 }
 
-// v7: problem reports (owner app → Report a problem). Alerts go to the publishers (PUBLISHERS env, default Mike) by push and
+// v7: problem reports (owner app → Report a problem). Alerts go to the publishers (PUBLISHERS below) by push and
 // email, never to the person who filed it, and not into the shared owner bell. Fired by the pst_ticket_hook database trigger.
-const PUBLISHERS = (Deno.env.get("PUBLISHERS") ?? "mike.weaver2013@gmail.com").toLowerCase().split(",").map(s => s.trim()).filter(Boolean);
+const PUBLISHERS = ["patriotpepps@gmail.com"]; // Dec 23 2026: only the shop owner (fixed here, the old PUBLISHERS setting is ignored)
 const STAGING = (Deno.env.get("STAGING") ?? "") === "1";
 const escH = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 async function ticketEvent(kind: string, id: string) {

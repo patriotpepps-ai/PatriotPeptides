@@ -50,7 +50,7 @@
 <link rel="manifest" href="owner.webmanifest">
 <meta name="theme-color" content="#bd0000"><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="auth-guard.js?v=1"></script>
-  <script defer src="js/ppu-tracks.js?v=2"></script>
+  <script defer src="js/ppu-tracks.js?v=3"></script>
 <style>
 :root {
   --blue:#003f9e; --dark:#101820; --line:#e6e6e6; --soft:#f7f9fc; --muted:#596579;
@@ -3046,7 +3046,7 @@ function shortLoggedInUserName() {
     const parts = full.split(/\s+/).filter(Boolean);
     if (parts.length >= 2) return `${parts[0].charAt(0).toUpperCase()}.${titleCaseName(parts[parts.length - 1])}`;
   }
-  if (email === "owner@patriotpeptides-usa.com") return "J.Weaver";
+  if (email === "owner@patriotpeptides-usa.com") return "Jeff";
   const local = email.split("@")[0] || "Admin";
   return local;
 }
@@ -3959,7 +3959,7 @@ async function checkAdmin() {
   const admin = byUser.data || byEmail.data;
   currentAdminRecord = admin || null;
 
-  if (!admin || !(admin.is_active === true || admin.active === true || admin.is_admin === true || admin.email === currentUser.email)) {
+  if (!admin || !(admin.is_active === true)) {
     setStatus("Access denied. This account is not listed as an active admin.", "bad");
     return false;
   }

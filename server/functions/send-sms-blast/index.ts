@@ -5,7 +5,8 @@
 // Rules: only customers who opted in themselves (customer_profiles.sms_opt_in), one text per number, "Reply STOP to opt out"
 // added, no blasts outside 9am–8pm Pacific, at most 4 promo texts per number in 30 days, and no second blast while one is sending.
 // actions: status | save_test_phone {phone} | test {body} | send {body, user_ids?}
-const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "", ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
+import { serviceKey } from "../_shared/keys.ts";
+const URL_BASE = Deno.env.get("SUPABASE_URL") || "", SRK = serviceKey(), ANON = Deno.env.get("SUPABASE_ANON_KEY") || "";
 const SID = Deno.env.get("TWILIO_ACCOUNT_SID") || "", TOK = Deno.env.get("TWILIO_AUTH_TOKEN") || "";
 const MSID = Deno.env.get("TWILIO_MESSAGING_SERVICE_SID") || "", FROM = Deno.env.get("TWILIO_FROM") || "";
 const PRACTICE = (Deno.env.get("STAGING") ?? "") === "1" || Deno.env.get("SMS_PRACTICE") === "1";
@@ -37,7 +38,7 @@ Deno.serve(async req => {
     const ur = await fetch(`${URL_BASE}/auth/v1/user`, { headers: { apikey: ANON || SRK, Authorization: auth } }); const u = await ur.json().catch(() => null);
     if (!ur.ok || !u?.id) return json(401, { error: "Your session expired. Sign in again." });
     const email = String(u.email || "").toLowerCase();
-    const adm = await rest(`admin_users?select=user_id&is_active=eq.true&or=(user_id.eq.${u.id},email.ilike.${encodeURIComponent(email)})&limit=1`);
+    const adm = await rest(`admin_users?select=user_id&is_active=eq.true&user_id=eq.${u.id}&limit=1`);
     if (!adm?.length) return json(403, { error: "Owners only." });
     const b = await req.json().catch(() => ({})), action = String(b.action || "status");
     const settings = (await rest(`pst_sms_settings?select=*&id=eq.1`))?.[0] || {};

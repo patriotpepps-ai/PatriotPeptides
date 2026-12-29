@@ -195,28 +195,16 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
   /* Dec 18 2026 (Jeff): the owner app saved to an iPhone home screen ignores window.print(), so there Print and
      Download PDF make the PDF and hand it to the phone's share sheet (Print, AirPrint, Save to Files, Messages…). */
   const iosApp = () => navigator.standalone === true;
-  function sharePdf(doc, name) {
-    let file = null;
-    try { file = new File([doc.output("blob")], name, { type: "application/pdf" }); } catch {}
-    if (!file || !(navigator.canShare && navigator.canShare({ files: [file] }))) { doc.save(name); return; }
-    document.getElementById("ppushare")?.remove();
-    const w = document.createElement("div"); w.id = "ppushare";
-    w.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(10,20,40,.55);display:grid;place-items:center;padding:20px";
-    w.innerHTML = `<div style="background:#fff;border-radius:12px;padding:22px;max-width:340px;width:100%;text-align:center;color:#24303b"><b style="display:block;font-size:17px;margin-bottom:6px">Your PDF is ready</b><p style="margin:0 0 16px;font-size:14px;color:#66717d">Tap <b>Print or share</b>, then choose <b>Print</b>. You can also save it or send it.</p><button type="button" data-go class="btn wide" style="width:100%;margin-bottom:8px">Print or share</button><button type="button" data-x class="btn ghost wide" style="width:100%">Close</button></div>`;
-    w.addEventListener("click", async e => {
-      if (e.target.closest("[data-go]")) { try { await navigator.share({ files: [file], title: name }); } catch (err) { if (err?.name !== "AbortError") doc.save(name); } w.remove(); }
-      else if (e.target.closest("[data-x]") || e.target === w) w.remove();
-    });
-    document.body.appendChild(w);
-  }
+  const sharePdf = (doc, name) => window.PPUOrderPrint ? PPUOrderPrint.sharePdf(doc, name) : doc.save(name); // same print step as orders (ppu-order-print.js)
+  const within = (job, ms, soft) => window.PPUOrderPrint ? PPUOrderPrint.within(job, ms, soft) : job;
   async function poPdf(d, po) {
     d.classList.add("pdfmode");
     try {
-      P.toast("Making the PDF…");
-      await pdfLibs();
-      await Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
-      try { await document.fonts?.ready; } catch {}
-      const c = await window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false });
+      P.toast(iosApp() ? "Getting it ready to print…" : "Making the PDF…");
+      await within(pdfLibs(), 15000);
+      await within(Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), 5000, true);
+      await within(document.fonts?.ready, 2000, true);
+      const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000 }), 20000);
       const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), W = 612 - 80, H = 792 - 80, pxPerPt = c.width / W, pageH = Math.floor(H * pxPerPt);
       for (let y = 0, n = 0; y < c.height; y += pageH, n++) { // long POs run onto more pages
         const part = document.createElement("canvas"); part.width = c.width; part.height = Math.min(pageH, c.height - y);
@@ -228,7 +216,19 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
     } catch (err) { P.toast(err.message || "Couldn't make the PDF."); }
     finally { d.classList.remove("pdfmode"); }
   }
+  // Dec 24 2026 (Jeff): a PO made from a Business Partner order also shows who it's for and where it ships
+  const partnerBoxes = o => { const e = P.esc, sp = v => v ? `<span>${e(v)}</span>` : "";
+    if (!o.address1) return `<section class="ppm" style="grid-template-columns:1fr"><div class="ppc"><small>Customer</small><b>${e(o.name)}</b>${sp(o.email)}${sp(o.phone)}</div></section>`; // only a name to show
+    return `<section class="ppm" style="grid-template-columns:1fr 1fr"><div class="ppc"><small>Customer</small><b>${e(o.name)}</b>${sp(o.email)}${sp(o.phone)}</div><div class="ppc"><small>Ship to</small><b>${e(o.name)}</b>${sp(o.address1)}${sp(o.address2)}${sp(`${o.city}, ${o.state} ${o.zip}`)}</div></section>`; };
+  /* Dec 27 2026 (Jeff): POs show our address. It's the ship-from address in Shipping label settings, so it's changed in one place.
+     Loaded ahead of the tap, because Safari only prints inside the tap. */
+  let buyer = null;
+  const loadBuyer = () => P.client().from("ppu_ship_settings").select("from_street1,from_street2,from_city,from_state,from_zip,po_email").eq("id", 1).maybeSingle().then(r => { if (r.data) buyer = r.data; }, () => {});
+  const buyerLines = () => !buyer?.from_street1 ? "" : [buyer.from_street1, buyer.from_street2, `${buyer.from_city || ""}, ${buyer.from_state || ""} ${buyer.from_zip || ""}`].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join("");
+  const buyerEmail = () => esc(buyer?.po_email || P.CFG?.support || "info@patriotpeptides-usa.com");
+  setTimeout(() => { loadBuyer(); }, 3000);
   function poPrint(po, rows, skus = {}, opts = {}) {
+    if (!buyer && !opts.asked && (opts.pdf || iosApp())) { loadBuyer().then(() => poPrint(po, rows, skus, { ...opts, asked: true })); return; }
     const f = rows[0] || {}, live = rows.filter(r => !["cancelled", "canceled", "removed"].includes(String(r.status || "").toLowerCase()) && Number(r.ordered_quantity || 0) > 0); // cancelled or removed lines stay off the PO
     const nm = r => String(r.product_name || "Product").replace(/\s*[—-]\s*PSTP\d+\s*$/i, "");
     const kitsOf = r => Number(r.ordered_quantity || 0) / Number(r.kit_vial_count || KIT || 10);
@@ -243,12 +243,12 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
     const vend = f.vendor_name || f.supplier_name || "Not set";
     d.innerHTML = `<div class="ppw"><header class="pph"><img class="pplogo" src="img/po-lockup.jpg" alt="Patriot Peptides USA"><div class="ppt"><h1>Purchase Order</h1><div class="ppno"><small>PO number</small><b>${esc(po)}</b></div></div></header>
 <div class="ppstripe"><i></i><i></i><i></i></div>
-<section class="ppm"><div class="ppc"><small>Vendor</small><b>${esc(vend)}</b></div><div class="ppc"><small>Buyer</small><b>Patriot Peptides USA</b><span>${esc(P.CFG?.support || "info@patriotpeptides-usa.com")}</span><span>patriotpeptides-usa.com</span></div><div class="ppc ppd"><small>Order details</small><dl><dt>Order date</dt><dd>${P.fmtDate(f.ordered_at)}</dd>${f.expected_arrival_date ? `<dt>Expected</dt><dd>${P.fmtDate(f.expected_arrival_date)}</dd>` : ""}${f.tracking_number ? `<dt>Tracking</dt><dd>${esc(window.PPUTracks ? PPUTracks.display(f.tracking_number) : f.tracking_number)}</dd>` : ""}<dt>Status</dt><dd><em class="pps ${stx.toLowerCase()}">${stx}</em></dd></dl></div></section>
-<table class="ppl"><thead><tr><th>#</th><th>Vendor SKU</th><th>Item</th><th>Vials</th><th>Kits</th><th>Kit price</th><th>Amount</th></tr></thead><tbody>${live.length ? "" : `<tr><td colspan="7" style="text-align:center;color:#888;padding:16px">Every line on this order was cancelled.</td></tr>`}${live.map((r, i) => { const cx = false; return `<tr><td class="n">${i + 1}</td><td class="sku">${esc(skus[r.id] || "—")}</td><td><b>${esc(nm(r))}</b>${cx ? "<small>Cancelled</small>" : String(r.status || "").toLowerCase() === "received" ? "<small>Received</small>" : ""}</td><td>${Number(r.ordered_quantity || 0)}</td><td>${kfmt(kitsOf(r))}</td><td>${usd(r.kit_cost)}</td><td>${cx ? "—" : usd(amt(r))}</td></tr>`; }).join("")}</tbody></table>
-<div class="ppbot"><div class="ppnote"><small>Notes &amp; terms</small><ul><li>Please put PO number <b>${esc(po)}</b> on your invoice and packing slip.</li><li>Follow Patriot Peptides USA: facebook.com/share/1ESatDqV3b · instagram.com/inkfreak_69</li><li>Kits are 10 vials each. Prices are per kit in US dollars.</li><li>Send a tracking number as soon as the order ships.</li><li>Questions: ${esc(P.CFG?.support || "info@patriotpeptides-usa.com")}</li></ul></div>
+<section class="ppm"><div class="ppc"><small>Vendor</small><b>${esc(vend)}</b></div><div class="ppc"><small>Buyer</small><b>PP USA</b>${buyerLines()}<span>${buyerEmail()}</span></div><div class="ppc ppd"><small>Order details</small><dl><dt>Order date</dt><dd>${P.fmtDate(f.ordered_at)}</dd>${f.expected_arrival_date ? `<dt>Expected</dt><dd>${P.fmtDate(f.expected_arrival_date)}</dd>` : ""}${f.tracking_number ? `<dt>Tracking</dt><dd>${esc(window.PPUTracks ? PPUTracks.display(f.tracking_number) : f.tracking_number)}</dd>` : ""}<dt>Status</dt><dd><em class="pps ${stx.toLowerCase()}">${stx}</em></dd></dl></div></section>
+${opts.who ? partnerBoxes(opts.who) : ""}<table class="ppl"><thead><tr><th>#</th><th>Vendor SKU</th><th>Item</th><th>Vials</th><th>Kits</th><th>Kit price</th><th>Amount</th></tr></thead><tbody>${live.length ? "" : `<tr><td colspan="7" style="text-align:center;color:#888;padding:16px">Every line on this order was cancelled.</td></tr>`}${live.map((r, i) => { const cx = false; return `<tr><td class="n">${i + 1}</td><td class="sku">${esc(skus[r.id] || "—")}</td><td><b>${esc(nm(r))}</b>${cx ? "<small>Cancelled</small>" : String(r.status || "").toLowerCase() === "received" ? "<small>Received</small>" : ""}</td><td>${Number(r.ordered_quantity || 0)}</td><td>${kfmt(kitsOf(r))}</td><td>${usd(r.kit_cost)}</td><td>${cx ? "—" : usd(amt(r))}</td></tr>`; }).join("")}</tbody></table>
+<div class="ppbot"><div class="ppnote"><small>Notes &amp; terms</small><ul><li>Please put PO number <b>${esc(po)}</b> on your invoice and packing slip.</li><li>Follow Patriot Peptides USA: facebook.com/share/1ESatDqV3b · instagram.com/inkfreak_69</li><li>Kits are 10 vials each. Prices are per kit in US dollars.</li><li>Send a tracking number as soon as the order ships.</li><li>Questions: ${buyerEmail()}</li></ul></div>
 <table class="ppx"><tr><td>Subtotal <small>${vials} vials</small></td><td>${usd(sub)}</td></tr>${ship > 0.004 ? `<tr><td>Shipping &amp; fees</td><td>${usd(ship)}</td></tr>` : ""}${disc > 0.004 ? `<tr><td>Discount</td><td>−${usd(disc)}</td></tr>` : ""}<tr class="g"><td>Total due</td><td>${usd(tot)}</td></tr></table></div>
 <div class="ppsig"><div><i></i><small>Authorized by · Patriot Peptides USA</small></div><div><i></i><small>Date</small></div></div>
-<footer class="ppf"><span>Patriot Peptides USA · patriotpeptides-usa.com</span><span>${esc(po)} · Printed ${new Date().toLocaleDateString()}</span></footer></div>`;
+<footer class="ppf"><span>Patriot Peptides USA</span><span>${esc(po)} · Printed ${new Date().toLocaleDateString()}</span></footer></div>`;
     document.body.appendChild(d);
     if (opts.pdf || iosApp()) return poPdf(d, po); // iPhone app: print() does nothing there
     const prevTitle = document.title; document.title = `${po} · Patriot Peptides USA`; // the PDF's file name
@@ -305,6 +305,7 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
     const { data } = await P.client().from("incoming_inventory").select("*").ilike("po_number", po).order("created_at").order("product_name");
     const rows = data || [], op = rows.filter(open); if (!rows.length) return;
     const linked = r => !!(r.product_id || r.product_key);
+    loadBuyer(); // our address, in case it was just changed
     pdfLibs().catch(() => {}); // ready before "Download PDF" is tapped
     const cryptoP = Promise.all([P.client().from("ppu_po_crypto_payments").select("*").ilike("po_number", po).order("created_at", { ascending: false }), rows[0].vendor_id ? P.client().from("vendors").select("id,company_name,crypto_wallet,crypto_currency,crypto_note").eq("id", rows.find(r => r.vendor_id)?.vendor_id || rows[0].vendor_id).maybeSingle() : Promise.resolve({ data: null })]).catch(() => [{ data: [] }, { data: null }]);
     let skus = {}; const skuP = poSkus(rows).then(m => { skus = m; Object.entries(m).forEach(([id, v]) => { const el = document.querySelector(`[data-posku="${CSS.escape(id)}"]`); if (el) el.textContent = `SKU ${v} · `; }); }).catch(() => {});

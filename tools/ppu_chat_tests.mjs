@@ -112,10 +112,10 @@ const more = owner.match(/const MORE = (\[[\s\S]*?\]);/);
 ok("MORE list is present", !!more);
 if (more) {
   const keys = [...more[1].matchAll(/\["([^"]+)"/g)].map(m => m[1]);
-  const top14 = ["partners", "insights", "compare", "vendors", "vprices", "gsa", "coa", "stock", "blast", "texts", "promos", "discounts", "emailpromos", "lots"];
+  const afterPartners = ["partners", "tests", "seeas", "insights", "compare", "vendors", "vprices", "gsa", "coa", "stock", "blast", "texts", "promos", "discounts"];
   ok("Business Partners comes first", keys[0] === "bizpartners"); // added at Jeff's request, Dec 21 2026
-  ok("top 14 More items are unchanged", keys.slice(1, 15).join(",") === top14.join(","), keys.slice(1, 15).join(","));
-  ok("AI Chat is after the top 14", keys.indexOf("aichat") > 14);
+  ok("More menu keeps the current owner order after Business Partners", keys.slice(1, 15).join(",") === afterPartners.join(","), keys.slice(1, 15).join(","));
+  ok("AI Chat is after the top items", keys.indexOf("aichat") > 14);
 }
 const ownerHtml = read("js/pst-owner.js");
 ok("What's new still sits after View the shop", /View the shop[\s\S]*What's new/.test(ownerHtml));

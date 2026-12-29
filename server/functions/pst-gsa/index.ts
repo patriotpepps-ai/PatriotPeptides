@@ -15,9 +15,10 @@
 // connect is kept in public.pst_app_secrets (key 'gsa_webhook_secret'), like the existing hook key.
 // Deploy with "Verify JWT" OFF: Gold Standard can't send a Supabase login; owner actions check the
 // caller's login against admin_users here instead.
+import { serviceKey } from "../_shared/keys.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
-const SB_URL = Deno.env.get("SUPABASE_URL")!, SRK = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const SB_URL = Deno.env.get("SUPABASE_URL")!, SRK = serviceKey();
 const ENV_KEY = Deno.env.get("GSA_API_KEY") || ""; // else pst_app_secrets.gsa_api_key, read on every call so a new key works right away
 const apiKey = async () => ENV_KEY || await secret("gsa_api_key");
 const GSA = "https://www.goldstandardanalytics.com", API = `${GSA}/api/v1/agent`;
@@ -111,8 +112,40 @@ async function bell(title: string, body: string) {
   if (rows.length) await db.from("pst_inbox").insert(rows);
 }
 
+// Dec 26 2026 (Jeff): the lab reports page reads the lab, lot and purity from the label. The lab's data often has no purity, so it comes from the certificate PDF.
+const purityIn = (text: string) => { // only when every purity figure on the certificate agrees; a blend with several, or none, shows no number
+  const found = [...String(text || "").replace(/\s+/g, " ").matchAll(/\bp ?u ?r ?i ?t ?y\b(?: \((?:hplc|area)[^)]{0,20}\))? ?:? ?(\d{2,3}(?:\.\d{1,3})?) ?%/gi)].map(m => m[1]), one = [...new Set(found)];
+  return one.length === 1 && Number(one[0]) > 0 && Number(one[0]) <= 100 ? one[0] : "";
+};
+async function labelFor(acc: string, lot: string, key: string) {
+  const plain = lotLabel(lot, key); let purity = "", issued = "";
+  try {
+    const j = unwrap(await gsa(`/results/${encodeURIComponent(acc)}`)), r = j.result || j; issued = String(r.issuedAt || r.publishedAt || "").slice(0, 10);
+    if (Number(r.purityPercent) > 0) purity = String(r.purityPercent);
+    else if (/^https:\/\//.test(r.pdfUrl || "")) {
+      const res = await fetch(r.pdfUrl, { signal: AbortSignal.timeout(15000) });
+      if (res.ok) { const { extractText, getDocumentProxy } = await import("npm:unpdf@0.12.1"); const { text } = await extractText(await getDocumentProxy(new Uint8Array(await res.arrayBuffer())), { mergePages: true }); purity = purityIn(text as string); }
+    }
+  } catch (e) { console.error("pst-gsa label", acc, (e as Error).message); }
+  const lotPart = plain.replace(/^View COA(?: · )?/, ""), day = /^\d{4}-\d\d-\d\d$/.test(issued) ? new Date(`${issued}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" }) : "";
+  return ["Gold Standard Analytics", lotPart, day, purity ? `${purity}%` : ""].filter(Boolean).join(" · ");
+}
+
+// Dec 26 2026 (Jeff): labs stay separate. Another lab's report on this product moves to its own card on the lab reports page instead of being replaced or hiding this one.
+async function keepOtherLab(key: string) {
+  const { error: e1 } = await db.from("coa_records").update({ product_key: null, extra_for: key, updated_at: now() }).eq("product_key", key); if (e1) throw e1;
+  const { data: p } = await db.from("product_catalog").select("display_name,strength,coa_url,coa_label").eq("product_key", key).maybeSingle();
+  const url = String((p as any)?.coa_url || "").replace(/^\//, ""), parts = String((p as any)?.coa_label || "").split(/\s*·\s*/).filter(Boolean);
+  if (!/^coa\//.test(url) || /gold standard|GSA-/i.test(`${url} ${parts.join(" ")}`)) return; // only his own saved files; a newer Gold Standard certificate replaces the older one
+  const { data: have } = await db.from("coa_records").select("id").eq("extra_for", key).eq("storage_path", url).limit(1); if (have?.length) return;
+  const pct = parts.find(x => /^\d[\d.]*%$/.test(x)), lotp = parts.find(x => /^lot\b/i.test(x));
+  const { error } = await db.from("coa_records").insert({ peptide_name: (p as any).display_name, strength: (p as any).strength || "", lot_number: lotp ? lotp.replace(/^lot\s*/i, "") : "", storage_path: url, is_published: true, product_key: null, extra_for: key, lab: parts.find(x => !/^lot\b|%$|^view coa$/i.test(x)) || null, purity: pct ? Number(pct.replace("%", "")) : null });
+  if (error) throw error;
+}
+
 async function attach(acc: string, key: string, lot: string, lotId: string | null = null) {
-  const fields = { coa_url: certUrl(acc), coa_label: lotLabel(lot, key), updated_at: now() };
+  const fields = { coa_url: certUrl(acc), coa_label: await labelFor(acc, lot, key), updated_at: now() };
+  await keepOtherLab(key);
   const a = await db.from("product_catalog").update(fields).eq("product_key", key); if (a.error) throw a.error;
   await db.from("product_inventory").update(fields).eq("product_key", key); // the owner app keeps both in step
   await stampLot(key, acc, lotId).catch(e => console.error("pst-gsa stampLot", (e as Error).message));
@@ -184,12 +217,72 @@ async function webhook(req: Request, raw: string) {
   return out({ ok: true });
 }
 
+/* ---------- shared test pools (Dec 26 2026, Jeff) ---------- */
+// Reads need the key's pools:read permission. Nothing here joins or pays for a pool: that happens on Gold Standard's own page.
+const POOL_RX = /GSA-POOL-[A-Z0-9]{3,10}(?:_[0-9a-f]{32})?/i;
+const poolCode = (s: unknown) => (String(s || "").match(POOL_RX) || [""])[0].split("_")[0].toUpperCase();
+const NO_POOLS = "Your Gold Standard key can't read pools yet.";
+const noScope = (e: unknown) => (e as GsaError).status === 403;
+async function readPool(ref: string) { // a private pool's invite code carries its key after the underscore
+  const m = ref.match(POOL_RX)![0], [c, k] = m.split("_");
+  return unwrap(await gsa(`/pools/${encodeURIComponent(c.toUpperCase() + (k ? `_${k}` : ""))}`)).pool;
+}
+async function poolAction(act: string, body: any) {
+  const T = () => db.from("pst_gsa_pools");
+  if (act === "pools") {
+    const got = await T().select("*").order("created_at", { ascending: false }).limit(100); if (got.error) throw got.error;
+    let access = true, error = "", open: any[] = [], mine: any[] = [];
+    const [o, m] = await Promise.allSettled([gsa("/pools?limit=100"), gsa("/pools/mine")]);
+    if (o.status === "fulfilled") open = unwrap(o.value).pools || []; else if (noScope(o.reason)) access = false; else error = (o.reason as Error).message;
+    if (m.status === "fulfilled") mine = unwrap(m.value).pools || []; else if (noScope(m.reason)) access = false; else error ||= (m.reason as Error).message;
+    const live = new Map<string, any>([...open, ...mine].map(p => [p.code, p]));
+    const rows = got.data as any[];
+    if (access && !error) await Promise.all(rows.filter(r => !live.has(r.code) && !["ordered", "expired", "cancelled"].includes(r.pool?.status)).slice(0, 20).map(async r => { // closed or private since: ask for it by itself
+      try { const p = await readPool(r.pool?.inviteCode || r.code); if (p) live.set(p.code, p); } catch { /* keep the last copy */ } }));
+    await Promise.all(rows.filter(r => live.has(r.code)).map(r => { const p = live.get(r.code); r.pool = { ...r.pool, ...p }; return T().update({ pool: r.pool }).eq("code", r.code); }));
+    return out({ access, error, open, mine, saved: rows });
+  }
+  const code = poolCode(body.ref || body.code); if (!code) return out({ error: "That isn't a pool code or invite link. It looks like GSA-POOL-7K2Q." }, 400);
+  const { data: had, error: e0 } = await T().select("*").eq("code", code).maybeSingle(); if (e0) throw e0;
+  let pool = (had as any)?.pool;
+  if (!pool?.code) {
+    try { pool = await readPool(String(body.ref || body.code)); }
+    catch (e) { const g = e as GsaError; return out({ error: g.status === 404 ? "Gold Standard has no pool with that code. A private pool needs the full invite link." : noScope(e) ? NO_POOLS : g.message }, g.status === 404 ? 400 : g.status || 500); }
+    if (!pool?.code) return out({ error: "Gold Standard didn't send that pool. Try again." }, 502);
+  }
+  const row: any = { code, pool, payments: (had as any)?.payments || [], joined: !!(had as any)?.joined, hidden: !!(had as any)?.hidden, updated_at: now() };
+  if (act === "pool_save") { if (typeof body.joined === "boolean") row.joined = body.joined; if (typeof body.hidden === "boolean") row.hidden = body.hidden; }
+  else if (act === "pool_pay") {
+    const who = String(body.who || "").trim().slice(0, 60), cents = Math.round(Number(body.cents)), method = String(body.method || "").trim().slice(0, 30);
+    if (!who) return out({ error: "Enter who paid." }, 400);
+    if (!(cents > 0 && cents <= 1000000)) return out({ error: "Enter the amount that was paid." }, 400);
+    row.payments = [...row.payments, { id: crypto.randomUUID(), who, cents, method, on: now() }].slice(-50); row.joined = true; row.hidden = false;
+  } else if (act === "pool_unpay") row.payments = row.payments.filter((p: any) => p.id !== body.id);
+  else return out({ error: "Unknown action." }, 400);
+  const { error } = await T().upsert(row, { onConflict: "code" }); if (error) throw error;
+  return out({ ok: true });
+}
+
+// Dec 26 2026 (Jeff): paste a new Gold Standard key in the owner app. It has to work, belong to the same account and allow everything the app does before it replaces the old one.
+const NEEDS = ["catalog:read", "quotes:write", "orders:read", "orders:write", "shipments:read", "results:read", "webhooks:read", "webhooks:write", "pools:read"];
+async function setKey(key: string) {
+  if (!/^\S{20,400}$/.test(key)) return out({ error: "That doesn't look like a Gold Standard key. Copy the whole key and paste it again." }, 400);
+  if (ENV_KEY) return out({ error: "The key is set somewhere else on the server (GSA_API_KEY), so it can't be changed here." }, 409);
+  const ask = (path: string) => fetch(API + path, { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" } });
+  const r = await ask("/account"); if (!r.ok) return out({ error: r.status === 401 || r.status === 403 ? "Gold Standard didn't accept that key. Your old key is still in use." : `Gold Standard answered ${r.status}. Try again in a minute.` }, 400);
+  const acct = unwrap(await r.json()), scopes: string[] = (acct.account || acct).key?.scopes || [], miss = NEEDS.filter(n => !scopes.includes(n));
+  if (miss.length) return out({ error: `That key is missing: ${miss.join(", ")}. Make one with those permissions too. Your old key is still in use.` }, 400);
+  const hook = await secret("gsa_webhook_id");
+  if (hook) { const h = await ask("/webhooks"); if (!h.ok) return out({ error: "Couldn't check which account that key is from. Try again in a minute. Your old key is still in use." }, 502); if (!(await h.text()).includes(hook)) return out({ error: "That key is from a different Gold Standard account. Your old key is still in use." }, 400); }
+  const { error } = await setSecret("gsa_api_key", key); if (error) throw error;
+  return out({ ok: true });
+}
+
 /* ---------- owner actions ---------- */
 async function ownerOf(req: Request) {
   const t = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""); if (!t) return null;
   const { data } = await db.auth.getUser(t); const u = data?.user; if (!u) return null;
-  let { data: a } = await db.from("admin_users").select("is_active").eq("user_id", u.id).maybeSingle();
-  if (!a && u.email) ({ data: a } = await db.from("admin_users").select("is_active").eq("email", u.email).maybeSingle());
+  const { data: a } = await db.from("admin_users").select("is_active").eq("user_id", u.id).maybeSingle();
   return a && a.is_active !== false ? u : null;
 }
 
@@ -255,8 +348,26 @@ async function action(req: Request, body: any) {
       return out({ ok: true, reference: ref, paymentUrl: pay.hostedUrl || null, shipping: r.shipping || null, nextAction: r.nextAction || r.shipping?.nextAction || null });
     } catch (e) { const g = e as GsaError; return out({ error: g.message, code: g.code, details: g.details }, g.status || 500); }
   }
-  if (act === "order_detail") { const ref = encodeURIComponent(String(body.reference || "")); const [o, eta] = await Promise.all([gsa(`/orders/${ref}`).then(unwrap), gsa(`/orders/${ref}/eta`).then(unwrap).catch(() => null)]); return out({ order: o, eta }); }
+  if (act === "lab_orders") { // Dec 26 2026 (Jeff): every order on his Gold Standard account, wherever it was placed (their site, a pool, here)
+    const [o, r] = await Promise.all([gsa("/orders?limit=100").then(unwrap), gsa("/results?limit=100").then(unwrap).catch(() => ({ results: [] }))]);
+    const all = (o.orders || []) as any[], live = all.filter(x => x.status !== "cancelled"), certs = (r.results || []) as any[];
+    const same = (a: unknown, b: unknown) => !!norm(a) && norm(a) === norm(b);
+    const rows = await Promise.all(live.slice(0, 15).map(async x => {
+      let d: any = x, partial = false; try { const j = unwrap(await gsa(`/orders/${encodeURIComponent(x.orderNumber)}`)); d = j.order || j; } catch { partial = true; }
+      const mine = certs.filter(c => c.orderId === x.id && !c.superseded), used = new Set<string>();
+      const samples = (d.items || []).map((i: any) => { // a certificate belongs to the sample with its lot number, else the one with its compound
+        const c = mine.find(c => !used.has(c.accessionNumber) && same(c.lotNumber, i.lotNumber) && same(c.compound, i.compoundName)) || mine.find(c => !used.has(c.accessionNumber) && same(c.compound, i.compoundName) && (!i.lotNumber || !c.lotNumber));
+        if (c) used.add(c.accessionNumber); return { compound: i.compoundName, lot: i.lotNumber, count: i.sampleCount || 1, cert: c ? c.accessionNumber : null, certStatus: c?.status || null }; });
+      return { reference: x.orderNumber, status: d.status, created: x.createdAt, received: d.receivedAt || null, cents: x.totalCents, rush: !!x.expedited, pool: /^GSA-POOL-/.test(d.clientReference || "") ? d.clientReference : null, partial, samples, sampleCount: x.sampleCount,
+        tests: (d.tests || []).map((t: any) => t.testName), paid: d.payment ? d.payment.status === "paid" : null, payUrl: d.payment && d.payment.status !== "paid" ? d.payment.hostedUrl || null : null,
+        tracking: d.shipment?.trackingNumber || null, trackingUrl: d.shipment?.trackingUrl || null, carrier: d.shipment?.carrierName || null, labelReady: !!d.shipment?.labelUrl && !d.shipment?.voidedAt };
+    }));
+    return out({ orders: rows, cancelled: all.length - live.length, more: Math.max(0, live.length - rows.length) });
+  }
+  if (act === "order_detail") { const ref = encodeURIComponent(String(body.reference || "")); const [o, eta] = await Promise.all([gsa(`/orders/${ref}`).then(unwrap), gsa(`/orders/${ref}/eta`).then(unwrap).catch(() => null)]); return out({ order: o.order || o, eta: eta?.eta || eta }); }
   if (act === "label") return out(await gsa(`/orders/${encodeURIComponent(String(body.reference || ""))}/shipment/label`));
+  if (act.startsWith("pool")) return await poolAction(act, body);
+  if (act === "set_key") return await setKey(String(body.key || "").trim());
   return out({ error: "Unknown action." }, 400);
 }
 

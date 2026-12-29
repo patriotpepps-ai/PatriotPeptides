@@ -1197,7 +1197,7 @@ td .pill {
         .select("*")
         .or(`user_id.eq.${user.id},email.eq.${user.email}`)
         .maybeSingle();
-      if (adminError || !admin || !(admin.is_active === true || admin.active === true || admin.is_admin === true || admin.email === user.email)) {
+      if (adminError || !admin || !(admin.is_active === true)) {
         setStatus("Admin access is required for this page.", "bad");
         return null;
       }

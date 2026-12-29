@@ -7,13 +7,13 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   "use strict";
   const CFG_STOCK_CLASS = () => { try { if (!CFG.showStock && !/owner\.html|admin|inventory|manual-order/.test(location.pathname)) document.documentElement.classList.add("nostock"); } catch {} };
   const CFG = {
-    showStock: false,                      // Jeff: shoppers never see stock levels (In stock / Low / Limited). Sold out still shows. Counts are still kept for the owner app. Set true for a Jimmie-style stock display.
+    showStock: false,                      // Jeff: shoppers never see stock levels (In stock / Low / Limited). Sold out still shows. Counts are still kept for the owner app. Set true to show them.
     url: "https://aoovvhbjugmqevwvekku.supabase.co",
     key: "sb_publishable_TBBWnARIoBJwvvJQAxJ0ug_Rw23NDsU",
     venmo: "Patriot-peptides-USA",              // Venmo handle for the one-tap pay button
     support: "info@patriotpeptides-usa.com",
     cashapp: "inkfreak69",                 // Cash App cashtag (shown as $inkfreak69)
-    adminEmails: ["patriotpepps@gmail.com", "owner@patriotpeptides-usa.com", "mike.weaver2013@gmail.com"], // order alert emails (same as app.js)
+    adminEmails: ["patriotpepps@gmail.com", "owner@patriotpeptides-usa.com"], // order alert emails (same as app.js)
     shipRate: 20.00, freeShip: 200.00,     // Jeff's WooCommerce zone: flat $20, free over $200
     expressRate: 45.00,                    // Jeff, Nov 2026: Express is a flat $45 (USPS Priority Mail Express). Not offered on wholesale kits.
     labelFn: "ship-label",                 // owner app: Shippo rates + label buying (server/functions/ship-label)
@@ -52,7 +52,9 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   function client() {
     if (sb) return sb;
     if (!window.supabase?.createClient) throw new Error("Couldn't connect. Check your connection and refresh.");
-    sb = window.supabase.createClient(CFG.url, CFG.key);
+    // Dec 22 2026: an email sign-in link tapped twice comes back with #error=...otp_expired, and the library answers that by logging the person OUT. Drop the error first, so whoever is logged in stays logged in.
+    try { if (/[#&]error(_code)?=/.test(location.hash)) { window.__linkUsed = true; history.replaceState(history.state, "", location.pathname + location.search); } else if (/[#&]access_token=/.test(location.hash) && /[#&]type=magiclink\b/.test(location.hash)) window.__linkIn = true; } catch {} // __linkIn: they just signed in from an email link
+    sb =window.supabase.createClient(CFG.url, CFG.key);
     try { sb.auth.onAuthStateChange(ev => { if (ev === "PASSWORD_RECOVERY" && !/reset-password\.html$/.test(location.pathname)) location.href = "reset-password.html"; }); } catch {} // code-style reset links
     return sb;
   }
@@ -74,10 +76,10 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
       client().from("admin_users").select("*").eq("email", user.email).maybeSingle()
     ]);
     const rows = rs.filter(r => r.status === "fulfilled" && r.value?.data).map(r => r.value.data);
-    return rows.some(r => r && (r.is_active === true || r.active === true || r.is_admin === true || r.email === user.email));
+    return rows.some(r => r && r.is_active === true); // Dec 23 2026: a switched-off owner login is not an owner (a matching email used to be enough to open the owner app)
   }
   const customerName = (p = {}, u = {}) => [p.first_name, p.last_name].filter(Boolean).join(" ") || p.full_name || u.user_metadata?.full_name || u.email || "Customer";
-  const firstName = (p = {}, u = {}) => { // a real first name, or a friendly one from the email (mike.weaver2013@ → Mike), never the raw address
+  const firstName = (p = {}, u = {}) => { // a real first name, or a friendly one from the email (jane.doe88@ → Jane), never the raw address
     const n = String(p?.first_name || p?.full_name || u?.user_metadata?.first_name || u?.user_metadata?.full_name || "").trim().split(/\s+/)[0];
     if (n) return n;
     const e = (String(u?.email || "").split("@")[0].split(/[._\-+\d]+/).find(x => x.length > 1) || "");
@@ -184,11 +186,11 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     const name = `${p.display_name} ${p.product_key}`; for (const [re, col] of COLOR_RULES) if (re.test(name)) return col; return "Blue"; };
   const vialHex = p => { const c = vialColorName(p); return /^#/.test(c) ? c : LABEL_COLORS[c.toLowerCase()]; };
   const vialName = p => String(p.label_line_1 || p.display_name || "").replace(/\s*\(.*\)\s*/, "").toUpperCase();
-  const vialStrength = p => { const v = String(p.strength || "").replace(/\s+/g, " ").trim(); return /^b-?12\b/i.test(String(p.display_name || "")) ? v.replace(/\/.*$/, "") : v; }; // B12 label reads "10mg" (Mike's rule)
-  // Mike's rules (Oct 2026): what the liquid below the label looks like. Everything else shows the white powder cake.
+  const vialStrength = p => { const v = String(p.strength || "").replace(/\s+/g, " ").trim(); return /^b-?12\b/i.test(String(p.display_name || "")) ? v.replace(/\/.*$/, "") : v; }; // B12 label reads "10mg"
+  // Oct 2026: what the liquid below the label looks like. Everything else shows the white powder cake.
   const LIQUID = [[/^b-?12\b/i, "#a3122a"], [/ghk(?:-?cu)?|\bglow\b|\bklow\b|\bglw\b|\bklw\b/i, "#3d7fe6"], [/5-?amino/i, "#f0a35e"]]; // Patriot: GHK / GHK-Cu / Glow / GLW / Klow / KLW powders are blue, 5-Amino cream-orange
   const vialLiquid = p => { const s = `${p.display_name || ""} ${p.product_key || ""} ${p.label_line_1 || ""}`; return (LIQUID.find(([re]) => re.test(s)) || [])[1] || ""; };
-  // v112 (Jeff, Nov 19 2026): liquids (BAC water and anything sold by the ml, or a Supply item) show clear water, not the powder cake
+  // v112 (Jeff, Nov 19 2026): liquids (PP-BAC-W and anything sold by the ml, or a Supply item) show as clear liquid, not the powder cake
   const vialWater = p => /\d\s*ml\b/i.test(String(p.strength || "")) || /^supply$/i.test(String(p.category || "")) || /bac[\s-]*w|water/i.test(String(p.display_name || ""));
   const vialSig = p => ["ppu9", p.product_key, vialName(p), vialStrength(p), vialHex(p), vialLiquid(p), vialWater(p) ? "water" : ""].join("|");
   const vialCache = new Map(); let vialAssets = null; const vialByKey = new Map();
@@ -364,7 +366,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   }
   function writeCart(c) { store.set(CFG.cartKey, c); refreshCount(); }
   /* ---------- built-in analytics (no cookies, no third parties; owner-only reports) ---------- */
-  const ANALYTICS_OFF = () => PREVIEW || /^(owner|admin)/.test(document.body?.dataset.page || "") || /admin|owner|inventory|reports|products|customers|discounts|promotions|manual-order|report-writer|vendor|catalog-ads|availability-requests|bulk-requests/.test(location.pathname.split("/").pop() || "");
+  const ANALYTICS_OFF = () => PREVIEW || /^(owner|admin)/.test(document.body?.dataset.page || "") || /admin|owner|inventory|reports|products|customers|discounts|promotions|manual-order|report-writer|vendor(?!\.html)|catalog-ads|availability-requests|bulk-requests/.test(location.pathname.split("/").pop() || "");
   function ids() {
     let v = store.get("pst_vid", ""); if (!v) { v = (crypto.randomUUID?.() || String(Math.random()).slice(2)).replace(/-/g, "").slice(0, 24); store.set("pst_vid", v); }
     let s = null; try { s = JSON.parse(sessionStorage.getItem("pst_sid") || "null"); } catch {}
@@ -384,6 +386,26 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
         ref_host: ref && ref !== location.host ? ref : null, utm_source: s.utm.source || null, utm_medium: s.utm.medium || null, utm_campaign: s.utm.campaign || null, utm_content: s.utm.content || null,
         device: w < 700 ? "mobile" : w < 1100 ? "tablet" : "desktop", app: matchMedia("(display-mode: standalone)").matches || !!navigator.standalone };
       client().rpc("pst_track", { p }).then(() => {}, () => {});
+    } catch {}
+  }
+  // Dec 24 2026 (Jeff): signed-in members check in on load, right after signing in, and every 2 minutes while the page is showing,
+  // so Insights knows who's on now even on pages that sign people in without reloading (ppu_seen).
+  let seenT = 0;
+  function seen() {
+    try {
+      if (document.hidden || Date.now() - seenT < 20e3) return; seenT = Date.now();
+      client().auth.getSession().then(({ data }) => {
+        if (!data?.session) { seenT = 0; return; }
+        const w = innerWidth;
+        client().rpc("ppu_seen", { p: { session: ids().s.id, path: location.pathname.split("/").pop() || "index.html", device: w < 700 ? "mobile" : w < 1100 ? "tablet" : "desktop", app: matchMedia("(display-mode: standalone)").matches } }).then(() => {}, () => {});
+      }, () => {});
+    } catch {}
+  }
+  function watchSeen() {
+    try {
+      if (ANALYTICS_OFF() || window.PST_DEMO || IS_BOT()) return;
+      seen(); setInterval(seen, 120e3); document.addEventListener("visibilitychange", seen);
+      client().auth.onAuthStateChange(ev => { if (ev === "SIGNED_IN") setTimeout(seen, 0); });
     } catch {}
   }
   // Dec 15 2026: carrier tracking page for a number (carrier given, or guessed from the number's shape; anything else → 17TRACK, which covers international mail)
@@ -542,6 +564,8 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     if (isOtherPay(methodLabel)) return `<div class="paycard paycard2 pcother"><div class="vh"><span class="vlogo" style="width:40px;height:40px;border-radius:9px;background:var(--navy,#14213d);display:grid;place-items:center">${icon("chat", 22)}</span><div><b>Paying by other method</b><small class="muted" style="display:block">${money(due)} · order ${esc(orderNo)}</small></div></div>
 <p class="pcins">A Patriot Peptides USA team member will contact you to arrange payment. There's nothing to pay online right now.</p></div>`;
     const all = await paymentMethods().catch(() => []);
+    // Dec 24 2026: an order with no method picked yet (custom orders) shows every way to pay
+    if (!String(methodLabel || "").trim() && all.length) return (await Promise.all(all.map((x, k) => payCard(x.label, due, orderNo, k === all.length - 1 ? orderId : null)))).join("");
     const m = all.find(x => String(x.label).toLowerCase() === String(methodLabel || "").toLowerCase() || String(x.id).toLowerCase() === String(methodLabel || "").toLowerCase()) || { label: methodLabel || "Payment" };
     const isV = /venmo/i.test(m.id || m.label), label = payLabel(m), handle = (m.account || "@" + CFG.venmo).replace(/^@?/, "@");
     const qr = m.qr && /^(https?:|data:image\/|[\w./-]+\.(png|jpe?g|webp|gif)$)/i.test(m.qr) ? m.qr : "";
@@ -560,7 +584,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
   // Patriot kit savings, matched dollar for dollar to his WooCommerce kit prices (checked Oct 27, 2026):
   //   research vials: 3–4 in the bag = 5% off, 5+ = 10% off, and the kit total rounds DOWN to the whole dollar
   //   (3 × BPC-157 5mg $35 = $105 → $99; 5 × $35 = $175 → $157, exactly his "3 Vial Kit" / "5 Vial Kit" prices).
-  //   BAC water: 5+ in the bag = 20% off, rounded down the same way (his 5 and 10 vial BAC kits). 10-vial wholesale kits never count.
+  //   PP-BAC-W: 5+ in the bag = 20% off, rounded down the same way (his 5 and 10 vial BAC kits). 10-vial wholesale kits never count.
   //   Since Nov 10 2026 Jeff sets these in the owner app (More → Build-A-Kit savings): ppu_store_settings.kit_rules. The values below
   //   are the defaults until his settings load (kitCfg); checkout always waits for them.
   let KIT_TIERS = [[5, 0.10], [3, 0.05]], BAC_TIER = [5, 0.20], KIT_ON = true, BAC_ON = true, kitP = null;
@@ -589,7 +613,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     const tiers = KIT_ON ? KIT_TIERS : [], tier = tiers.find(([n]) => vials >= n);
     const pct = tier ? tier[1] : 0, next = tiers.slice().reverse().find(([n]) => vials < n);
     const pa = kitOff(base, pct), ba = kitOff(bb, bpct);
-    const label = [pa ? `${vials} vials · ${Math.round(pct * 100)}%` : "", ba ? `${bv} BAC water · ${Math.round(bpct * 100)}%` : ""].filter(Boolean).join(" + ");
+    const label = [pa ? `${vials} vials · ${Math.round(pct * 100)}%` : "", ba ? `${bv} PP-BAC-W · ${Math.round(bpct * 100)}%` : ""].filter(Boolean).join(" + ");
     return { vials, pct, amount: round(pa + ba), peptideAmount: pa, bacAmount: ba, bacVials: bv, label, nextAt: next ? next[0] : null, nextPct: next ? next[1] : null };
   }
   // Wholesale shipping (Jeff, Oct 30 2026): any 10-vial wholesale kit in the bag ships at a zone rate, no free-shipping threshold.
@@ -606,7 +630,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     return { ship: sub >= CFG.freeShip ? 0 : CFG.shipRate, wholesale: false, speed: "standard" };
   }
   /* Dec 17 2026 (Jeff): no doubling up. A discount code only works on items that aren't already discounted:
-     not on sale, not in a Build-A-Kit tier that's active in this bag, and not BAC water at its kit tier.
+     not on sale, not in a Build-A-Kit tier that's active in this bag, and not PP-BAC-W at its kit tier.
      items: [{p, q, t}] as kitInfo takes them. Returns the dollar amount a code may come off. */
   const kitEligible = p => !!p && !isMerch(p) && !/^suppl|wholesale/i.test(p.category || "") && !/10-vial/i.test(p.strength || "");
   function codeBase(items, discount) {
@@ -1328,6 +1352,7 @@ ${prefs ? `<p class="kick" style="margin:22px 0 6px">What you'll hear about</p><
     if (!isStandalone()) return false;
     const page = document.body.dataset.page || "", first = !sessionStorage.getItem("pst_launched");
     sessionStorage.setItem("pst_launched", "1");
+    if (first && ["home", "catalog"].includes(page) && (page === "home" || params.get("source") === "app") && store.get("ppu-bp-home", 0)) { location.replace("business-partners.html"); return true; } // Business Partners: the app opens on their page (set there, js/ppu-bizpartner.js)
     if (first && page === "home" && !params.get("source")) { location.replace("catalog.html?source=app"); return true; }
     if (params.get("source") === "app" && !["login", "register", "forgot", "reset"].includes(page) && !sessionStorage.getItem("pst_app_guest")) {
       const { data } = await client().auth.getSession().catch(() => ({ data: null })); // local check: works offline too
@@ -1423,7 +1448,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     else if (a === "minibag") miniBag();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("[data-bell]:not([hidden])")) refreshBell(); });
-  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
+  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
 
   // v5.8: the exact words a customer agrees to when they turn on promo texts (saved with their opt-in)
   const SMS_CONSENT = "Text me deals and restocks from Patriot Peptides USA at this number. Up to 4 texts a month. Msg & data rates may apply. Reply STOP to cancel, HELP for help. Consent isn't required to buy.";
@@ -1454,7 +1479,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
       const s = document.createElement("script"); s.src = "js/ppu-chat-widget.js?v=4"; s.defer = true; document.head.appendChild(s);
     } catch {}
   });
-  document.addEventListener("click", async e => { if (!e.target.closest("[data-signout-g]")) return; e.preventDefault(); try { (localStorage.removeItem("pst-shelf-cache"), await client().auth.signOut()); } catch {} location.href = "index.html"; });
+  document.addEventListener("click", async e => { if (!e.target.closest("[data-signout-g]")) return; e.preventDefault(); try { (localStorage.removeItem("pst-shelf-cache"), await client().auth.signOut({ scope: "local" })); } catch {} location.href = "index.html"; }); // local: this device only, their phone or app stays logged in
   // pages with a Build-A-Kit line (homepage) show his current tiers, or hide it when kits are off
   document.addEventListener("DOMContentLoaded", () => { if (!document.querySelector("[data-kittext]")) return;
     kitCfg().then(() => document.querySelectorAll("[data-kittext]").forEach(el => { const t = kitText(); if (t) el.textContent = t; else (el.closest("[data-kitpromo]") || el).hidden = true; })); });

@@ -20,11 +20,8 @@
       : c.includes("usps") ? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${e}` : c.includes("dhl") ? `https://www.dhl.com/us-en/home/tracking/tracking-express.html?submit=1&tracking-id=${e}`
       : `https://t.17track.net/en#nums=${e}`;
   }
-  function track17(num) { return `https://t.17track.net/en#nums=${encodeURIComponent(cleanNum(num))}`; }
-  function track17All(list) {
-    const nums = (list || []).map(t => cleanNum(t && (t.n || t.number || t) || t)).filter(Boolean);
-    return nums.length ? `https://t.17track.net/en#nums=${nums.map(encodeURIComponent).join(",")}` : "";
-  }
+  // Dec 25 2026 (Jeff): a tracking link opens the carrier's own site. 17Track is only for "Other / international" or a number we can't place.
+  function siteName(num, carrier) { const u = trackLink(num, carrier); return /ups\.com/.test(u) ? "UPS" : /fedex\.com/.test(u) ? "FedEx" : /usps\.com/.test(u) ? "USPS" : /dhl\.com/.test(u) ? "DHL" : "17Track"; }
 
   function parseLine(line, fallbackCarrier) {
     const t = String(line || "").trim(); if (!t) return null;
@@ -86,13 +83,12 @@
   }
   function linksHtml(list, opt = {}) {
     const rows = list || []; if (!rows.length) return "";
-    const many = rows.length > 1, oneLabel = opt.label || "Tracking", via17 = opt.via === "17track";
-    const href = t => via17 ? track17(t.n) : trackLink(t.n, t.c);
-    const all = via17 && many ? `<a class="gtrk" href="${esc(track17All(rows))}" target="_blank" rel="noopener"><span>All boxes</span><b>Track all on 17Track</b><i aria-hidden="true">›</i></a>` : "";
+    const many = rows.length > 1, oneLabel = opt.label || "Tracking";
+    const who = t => { if (t.c && t.c !== "Other") return t.c; const s = siteName(t.n, t.c); return s === "17Track" ? "Track" : s; };
     return `<div class="gtrks">${rows.map((t, i) => {
       const lab = many ? (opt.box ? `Box ${i + 1}` : `${oneLabel} ${i + 1}`) : oneLabel;
-      return `<a class="gtrk" href="${esc(href(t))}" target="_blank" rel="noopener"><span>${esc(lab)}</span><b>${esc(t.c || "Track")} · ${esc(t.n)}</b><i aria-hidden="true">›</i></a>`;
-    }).join("")}${all}</div>`;
+      return `<a class="gtrk" href="${esc(trackLink(t.n, t.c))}" target="_blank" rel="noopener"><span>${esc(lab)}</span><b>${esc(who(t))} · ${esc(t.n)}</b><i aria-hidden="true">›</i></a>`;
+    }).join("")}</div>`;
   }
   function shareLines(list, track) {
     const fn = track || trackLink, rows = list || [];
@@ -100,5 +96,5 @@
     return rows.map((t, i) => `Box ${i + 1} · ${t.c && t.c !== "Other" ? t.c + " " : ""}tracking: ${t.n}\n${fn(t.n, t.c)}`).join("\n");
   }
 
-  root.PPUTracks = { CARRIERS, parse, pack, label, display, displayOrRaw, fromGroup, fromPO, store, same, linkedCount, syncsTogether, valid, cleanNum, trackLink, track17, track17All, editorHtml, rowHtml, read, bind, linksHtml, shareLines };
+  root.PPUTracks = { CARRIERS, parse, pack, label, display, displayOrRaw, fromGroup, fromPO, store, same, linkedCount, syncsTogether, valid, cleanNum, trackLink, siteName, editorHtml, rowHtml, read, bind, linksHtml, shareLines };
 })(typeof window !== "undefined" ? window : globalThis);

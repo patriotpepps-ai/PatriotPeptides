@@ -15,12 +15,13 @@
 //   owner's email     GET  ?skip=<id>&t=<signature>               -> skips that week's roundup
 // Uses the same RESEND_API_KEY / FROM_EMAIL / REPLY_TO_EMAIL / SITE_URL / LOGO_URL secrets as send-email-blast,
 // and its unsubscribe links (same signing key), so unsubscribing works exactly as it does for blasts.
+import { linkKey, serviceKey } from "../_shared/keys.ts";
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 import { buildBrandedEmail, firstName } from "../_shared/ppu-email.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") || "";
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
-const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+const SERVICE_KEY = serviceKey();
 const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY") || "";
 const FROM_EMAIL = Deno.env.get("FROM_EMAIL") || "Patriot Peptides USA <onboarding@resend.dev>";
 const REPLY_TO_EMAIL = Deno.env.get("REPLY_TO_EMAIL") || "info@patriotpeptides-usa.com";
@@ -46,7 +47,7 @@ async function rest(path: string, options: RequestInit = {}) {
   return data;
 }
 async function hmac(text: string) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(SERVICE_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(await linkKey()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 const same = (a: string, b: string) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
@@ -145,7 +146,7 @@ async function gatherReferrals(since: Date) {
   const empty = { orders: 0, paid: 0, credits: 0, top: [] as Rec[], flags: 0, flagNotes: [] as string[] };
   try {
     const iso = since.toISOString();
-    const orders = await rest(`orders?select=id,order_number,created_at,payment_status,ppu_code,customer_name,customer_email,customer_phone,shipping_phone,shipping_address,shipping_city,shipping_state,shipping_zip&ppu_code=like.REF*&created_at=gte.${encodeURIComponent(iso)}&order=created_at.desc&limit=500`);
+    const orders = await rest(`orders?select=id,order_number,created_at,payment_status,ppu_code,shipping_name,customer_email,shipping_phone,shipping_address:shipping_address_line1,shipping_city,shipping_state,shipping_zip&ppu_code=like.REF*&created_at=gte.${encodeURIComponent(iso)}&order=created_at.desc&limit=500`);
     const rows = Array.isArray(orders) ? orders : [];
     if (!rows.length) return empty;
     const codes = [...new Set(rows.map((o: Rec) => String(o.ppu_code || "").toUpperCase()).filter(Boolean))];
@@ -364,7 +365,7 @@ async function requireAdmin(req: Request) {
   const auth = req.headers.get("Authorization") || ""; if (!auth.startsWith("Bearer ")) throw new Error("Owner sign-in required.");
   const ur = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_ANON_KEY, Authorization: auth } });
   const user = await ur.json().catch(() => null); if (!ur.ok || !user?.id) throw new Error("Your sign-in expired. Sign in again.");
-  const q = new URLSearchParams({ select: "user_id,email", is_active: "eq.true", limit: "1", or: `(user_id.eq.${user.id},email.ilike.${user.email || ""})` });
+  const q = new URLSearchParams({ select: "user_id,email", is_active: "eq.true", limit: "1", user_id: `eq.${user.id}` });
   const rows = await rest(`admin_users?${q}`); if (!Array.isArray(rows) || !rows.length) throw new Error("Only the shop owner can do that.");
   return user;
 }

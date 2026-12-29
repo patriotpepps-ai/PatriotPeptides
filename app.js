@@ -128,7 +128,7 @@ async function setupHeaderAuthState() {
     });
 
     const admin = await getAdminRecordForUser(user);
-    const isAdmin = !!admin && (admin.is_active === true || admin.active === true || admin.is_admin === true);
+    const isAdmin = !!admin && (admin.is_active === true);
     setHeaderAdminLink(isAdmin);
     placeCustomerHeaderIdentity();
   } catch (error) {
@@ -175,7 +175,7 @@ async function getAdminRecordForUser(user) {
   ];
   const results = await Promise.allSettled(checks);
   const rows = results.filter((result) => result.status === "fulfilled" && result.value?.data).map((result) => result.value.data);
-  return rows.find((row) => row && (row.is_active === true || row.active === true || row.is_admin === true || row.email === user.email)) || null;
+  return rows.find((row) => row && (row.is_active === true)) || null;
 }
 
 function currentPageForRedirect() {
@@ -417,7 +417,7 @@ async function isAdminUser(user) {
   if (!user) return false;
   try {
     const admin = await getAdminRecordForUser(user);
-    return !!admin && (admin.is_active === true || admin.active === true || admin.is_admin === true || admin.email === user.email);
+    return !!admin && (admin.is_active === true);
   } catch (error) {
     console.warn("Admin promotion preview check failed", error);
     return false;

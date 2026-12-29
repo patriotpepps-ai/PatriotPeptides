@@ -222,6 +222,7 @@ export function buildSystemPrompt(knowledge) {
     "Answer only from the STORE FACTS below. If a fact is not listed, say you do not have that detail and offer the Contact page or Jeff.",
     "Keep answers short, plain, and specific. Use catalog names, strengths, and prices from STORE FACTS.",
     "HARD RULES:",
+    "- PP-BAC-W is always called PP-BAC-W, even when the visitor uses another name for it. Never write the word water.",
     "- " + REFUSAL,
     "- Never give human or veterinary dosing, reconstitution for use, injection instructions, consumption advice, medical advice, or disease/treatment claims.",
     "- If asked any of those, reply with the refusal sentence and offer to connect the visitor with Jeff for non-medical store questions.",
@@ -245,7 +246,7 @@ export function staticStoreFacts() {
     "Orders: numbers look like PP-O100123. Customers: PP-C######.",
     "Returns: final sale after the product leaves custody. Wrong/damaged/incorrect orders: contact within 7 calendar days of delivery with order number, description, photos. Email info@patriotpeptides-usa.com.",
     "Cancellations: possible before processing/shipping; after fulfillment it may not be possible.",
-    "Kits: savings are set in store settings and apply automatically in the bag. Wholesale kits and merch do not count as research vials. BAC water has its own multi-vial deal.",
+    "Kits: savings are set in store settings and apply automatically in the bag. Wholesale kits and merch do not count as research vials. PP-BAC-W has its own multi-vial deal.",
     "Rewards: Researcher Rewards is described on rewards.html; launch pending, benefits not yet active. Give $10, Get $10 referral: friend gets $10 off first order, referrer gets $10 store credit after that order is paid.",
     "Contact: contact.html form, or Talk to Jeff from this chat during business hours."
   ].join("\n");

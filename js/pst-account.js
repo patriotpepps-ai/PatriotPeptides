@@ -14,12 +14,13 @@
 
   /* ---------------- ACCOUNT ---------------- */
   let user, profile, orders = [], items = {}, admin = false, mine = [], partner = null;
+  const NEEDS_OK = /^Delivery: HAND DELIVERY.*APPROVAL NEEDED/m; // a stock order waits for the owner; nothing to pay until then (99av)
   const stageOf = o => {
     const s = String(o.order_status || o.status || "pending").toLowerCase(), pay = String(o.payment_status || "pending").toLowerCase();
     const pickup = /local pickup/i.test(o.customer_notes || "");
     if (["rejected", "cancelled", "canceled", "refunded", "failed"].includes(s)) return { bad: true, label: s.charAt(0).toUpperCase() + s.slice(1), cls: "bad", n: -1, pickup };
     const n = ["shipped", "delivered", "complete", "completed"].includes(s) ? 3 : s === "packed" ? 2 : (pay === "paid" || s === "processing" || s === "paid") ? 1 : 0;
-    const label = n === 3 ? (P.handedOff(o) ? (pickup ? "Picked up" : "Hand delivered") : pickup ? (s === "shipped" ? "Ready for pickup" : "Picked up") : s === "delivered" ? "Delivered" : "Shipped") : n === 2 ? (pickup ? "Ready for pickup" : "Packed") : n === 1 ? "Paid" : "Awaiting payment";
+    const label = n === 3 ? (P.handedOff(o) ? (pickup ? "Picked up" : "Hand delivered") : pickup ? (s === "shipped" ? "Ready for pickup" : "Picked up") : s === "delivered" ? "Delivered" : "Shipped") : n === 2 ? (pickup ? "Ready for pickup" : "Packed") : n === 1 ? "Paid" : NEEDS_OK.test(o.customer_notes || "") ? "Approval needed" : "Awaiting payment";
     return { n, label, cls: n === 0 ? "pend" : n === 3 ? "ship" : "ok", pickup };
   };
   const trackUrl = (c, n) => { c = String(c || "").toLowerCase(); n = encodeURIComponent(n); return c.includes("ups") ? `https://www.ups.com/track?tracknum=${n}` : c.includes("fedex") ? `https://www.fedex.com/fedextrack/?trknbr=${n}` : `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`; };
@@ -27,11 +28,12 @@
   async function account() {
     const root = $("[data-account]");
     user = await P.getUser();
-    if (!user) { location.href = "login.html?redirect=" + encodeURIComponent("account.html" + location.search + location.hash); return; } // keep the alert's deep link
+    if (!user) { location.href = "login.html?redirect=" + encodeURIComponent("account.html" + location.search + location.hash) + (window.__linkUsed ? "&used=1" : ""); return; } // keep the alert's deep link
+    if (window.__linkIn && await bizPartner()) { location.replace("business-partners.html"); return; } // a Business Partner who signed in from an email link goes to their page, not the shop
     root.innerHTML = `<p class="muted">Loading your account…</p>`;
     profile = await P.getProfile(user);
     admin = await P.isAdmin(user).catch(() => false);
-    partner = await P.client().rpc("ppu_my_partner").then(r => r.data || null, () => null); // partners get a button to their portal
+    let biz; [partner, biz] = await Promise.all([P.client().rpc("ppu_my_partner").then(r => r.data || null, () => null), bizPartner()]); // partners and Business Partners get a button to their page
     let r = await P.client().from("orders").select("id,order_number,status,order_status,total,subtotal,shipping,tax,payment_status,payment_method,tracking_number,tracking_carrier,customer_notes,created_at,updated_at,send_pepkeep").eq("customer_id", user.id).order("created_at", { ascending: false });
     if (r.error) r = await P.client().from("orders").select("id,order_number,status,total,subtotal,shipping,tax,payment_status,tracking_number,tracking_carrier,created_at").eq("customer_id", user.id).order("created_at", { ascending: false });
     orders = r.data || []; items = {};
@@ -44,7 +46,7 @@
     legacy = await P.client().from("ppu_legacy_orders").select("woo_order,ordered_at,status,total,shipping,payment_method,items").order("ordered_at", { ascending: false }).then(r => r.data || [], () => []); // orders from the old WooCommerce store
     mine = await P.myProducts(await P.myHistory(user)).catch(() => []);
     const due = mine.filter(m => !m.inProgress && m.left <= 7).map(m => ({ days: m.left }));
-    root.innerHTML = `<div class="hello"><img src="img/pst-emblem-96.webp" width="52" height="52" alt=""><div><small>${esc(profile?.customer_number ? "Customer PP-C" + profile.customer_number : "My account")}</small><h1 class="serif" style="font-size:2.2rem;margin:0">Hi, ${esc(P.firstName(profile, user))}</h1></div><button class="btn ghost sm hsign" type="button" data-signout>Sign out</button></div>${admin ? `<a class="ownercta" href="owner.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open the owner app</b><small>Orders, payments, customers, products</small></span><span class="oc-go">›</span></a>` : ""}${partner && partner.status !== "paused" ? `<a class="ownercta" href="vendor.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open your partner portal</b><small>${esc(partner.tier_name || "Partner")} ${partner.tier === 1 ? "· your code and earnings" : "· your pricing and orders"}</small></span><span class="oc-go">›</span></a>` : ""}
+    root.innerHTML = `<div class="hello"><img src="img/pst-emblem-96.webp" width="52" height="52" alt=""><div><small>${esc(profile?.customer_number ? "Customer PP-C" + profile.customer_number : "My account")}</small><h1 class="serif" style="font-size:2.2rem;margin:0">Hi, ${esc(P.firstName(profile, user))}</h1></div><button class="btn ghost sm hsign" type="button" data-signout>Sign out</button></div>${admin ? `<a class="ownercta" href="owner.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open the owner app</b><small>Orders, payments, customers, products</small></span><span class="oc-go">›</span></a>` : ""}${biz ? `<a class="ownercta" href="business-partners.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open Business Partners</b><small>Your list, orders and tests</small></span><span class="oc-go">›</span></a>` : ""}${partner && partner.status !== "paused" ? `<a class="ownercta" href="vendor.html"><span class="oc-ic">${P.icon("box", 20)}</span><span><b>Open your partner portal</b><small>${esc(partner.tier_name || "Partner")} ${partner.tier === 1 ? "· your code and earnings" : "· your pricing and orders"}</small></span><span class="oc-go">›</span></a>` : ""}
 <div class="acct"><nav class="atabs" aria-label="Account sections">${[["orders", "Orders"], ["running-low", `Running low${due.filter(d => d.days <= 7).length ? ` (${due.filter(d => d.days <= 7).length})` : ""}`], ["subs", "Subscriptions"], ["rewards", "Rewards"], ["profile", "Profile"], ["alerts", "Notifications"]].map(([k, t]) => `<button class="tab" type="button" data-tab="${k}">${t}</button>`).join("")}</nav><div data-pane></div></div>`;
     root.addEventListener("click", accountClick);
     showTab((location.hash || "#orders").slice(1));
@@ -70,13 +72,13 @@
     const on = P.params.get("on"), want = P.params.get("o") || (on ? String((orders.find(o => String(o.order_number || "").toLowerCase() === on.toLowerCase()) || {}).id || "") : "") || null, wantItem = P.params.get("item"), openIdx = Math.max(0, orders.findIndex(o => String(o.id) === want));
     if (!orders.length) { el.innerHTML = (legacy.length ? `<div class="empty slim"><p>No orders on the new site yet. Your earlier orders are below.</p><a class="btn primary" href="catalog.html">Browse the collection</a></div>` : `<div class="empty">${P.icon("box", 32)}<p>No orders yet. When you check out, your orders show up here with live status.</p><a class="btn primary" href="catalog.html">Browse the collection</a></div>`) + legacyHtml(); return; }
     el.innerHTML = orders.map((o, i) => {
-      const st = stageOf(o), its = items[o.id] || [], unpaid = st.n === 0 && !st.bad, venmo = /venmo/i.test(o.payment_method || "");
+      const st = stageOf(o), its = items[o.id] || [], wait = st.n === 0 && !st.bad && NEEDS_OK.test(o.customer_notes || ""), unpaid = st.n === 0 && !st.bad && !wait, venmo = /venmo/i.test(o.payment_method || "");
       const isOpen = i === openIdx, done = !st.bad && st.n >= 1;
       return `<article class="ocard${want && String(o.id) === want ? " target" : ""}" data-ocard="${o.id}"><button class="oh" type="button" data-open="${o.id}" aria-expanded="${isOpen}"><div><b>${esc(o.order_number || "Order")}</b><span>${P.fmtDate(o.created_at)} · ${money(o.total)}${its.length ? ` · ${its.reduce((s, x) => s + Number(x.quantity || 0), 0)} item${its.length > 1 ? "s" : ""}` : ""}</span></div><span class="opill ${st.cls}">${esc(st.label)}</span></button>
 <div class="ob" id="o-${o.id}"${isOpen ? "" : " hidden"}>${st.bad ? "" : `<ol class="track">${[["Order placed", ""], ["Payment confirmed", ""], [st.pickup ? "Ready for pickup" : "Packed", ""], [st.pickup ? "Picked up" : P.handedOff(o) ? "Hand delivered" : "Shipped", o.tracking_number && !P.handedOff(o) && !/no tracking/i.test(o.tracking_number) ? `${esc(o.tracking_carrier || "Tracking")}: <a class="linkish" target="_blank" rel="noopener" href="${trackUrl(o.tracking_carrier, o.tracking_number)}">${esc(o.tracking_number)}</a>` : ""]].map(([t, s], k) => `<li class="${k <= st.n ? "ok" : k === st.n + 1 ? "cur" : ""}"><b>${t}</b>${s ? `<span>${s}</span>` : ""}</li>`).join("")}</ol>`}
 <div class="oitems">${its.map(x => `<div class="oline${wantItem && x.product_key === wantItem && isOpen ? " hit" : ""}"><span>${esc(x.product_name)} ${esc(x.product_strength || "")} × ${Number(x.quantity || 0)}</span><b>${money(x.line_total)}</b>${x.product_key ? `<button class="btn ${wantItem && x.product_key === wantItem && isOpen ? "primary" : "ghost"} xs oadd" type="button" data-again="${esc(x.product_key)}" data-pid="${esc(x.product_id || "")}" data-q="${Number(x.quantity || 1)}">${P.icon("plus", 14)} Add to bag</button>` : ""}</div>`).join("") || "<div><span class='muted'>No item details.</span></div>"}
-<div><span class="muted">Shipping</span><span>${o.shipping ? money(o.shipping) : "Free"}</span></div><div><b>Total</b><b>${money(o.total)}</b></div></div>
-${o.send_pepkeep ? `<p class="pknote"><span class="pkchip">PepKeep ✓</span> You asked us to send this order to PepKeep. Sign in to pepkeep.io with this email to find it there.</p>` : ""}
+<div><span class="muted">Shipping</span><span>${o.shipping ? money(o.shipping) : wait ? "Needs approval" : "Free"}</span></div><div><b>Total</b><b>${money(o.total)}</b></div></div>
+${wait ? `<p class="notice" data-waitok><b>Approval needed. Please don't pay yet.</b><br>Jeff has to approve orders from his stock first. We'll email you how to pay once he does. If it has to be shipped, he'll add shipping to your total.</p>` : ""}${o.send_pepkeep ? `<p class="pknote"><span class="pkchip">PepKeep ✓</span> You asked us to send this order to PepKeep. Sign in to pepkeep.io with this email to find it there.</p>` : ""}
 ${unpaid ? `<div data-howpay="${o.id}" data-m="${esc(o.payment_method || "")}" data-t="${Number(o.total || 0)}" data-n="${esc(o.order_number || "")}"></div>` : ""}<div class="oacts">${["shipped", "delivered", "complete", "completed"].includes(String(o.status || "").toLowerCase()) ? `<span data-rateslot="${o.id}" data-on="${esc(o.order_number || "")}"></span>` : ""}${unpaid && !P.isOtherPay(o.payment_method) ? `<button class="btn ghost sm" type="button" data-sent="${o.id}"${P.store.get("pst_paid_sent", {})[o.id] ? " disabled>✓ Payment sent" : ">I've sent payment"}</button>` : ""}<button class="btn ${done ? "primary" : "ghost"} sm" type="button" data-reorder="${o.id}">${P.icon("bag", 15)} Reorder all</button><a class="btn ghost sm" href="mailto:${P.CFG.support}?subject=${encodeURIComponent("Order " + (o.order_number || ""))}">Get help</a></div></div></article>`;
     }).join("") + `<p class="status" data-ostat role="status"></p>` + legacyHtml();
     window.PPUReviews?.accountButtons(el); // "Rate this order" / "You rated 3.8" (ppu-reviews.js)
@@ -122,7 +124,7 @@ ${due.length ? due.map(d => `<div class="dueitem"><div><b>${esc(d.x.product_name
   }
   async function paneRewards(el) {
     el.innerHTML = `<h2 class="serif" style="font-size:2rem">Researcher Rewards</h2>
-<section class="refbox" id="refer" data-ref><h3 class="serif">Refer a friend — Give $10, Get $10</h3><p class="muted small">Loading your code…</p></section>
+<section class="refbox" id="refer" data-ref><h3 class="serif">Give $10, get $10</h3><p class="muted small">Loading your code…</p></section>
 <div class="tiles" style="margin-top:18px"><div class="tile"><small>Store credit</small><b data-credit>…</b></div><div class="tile"><small>Level</small><b data-tier>…</b></div></div><div data-tierinfo class="muted small"></div><p style="margin-top:16px"><a class="lnk" href="rewards.html">How rewards work →</a></p>
 <div style="margin-top:18px">${P.followBlock("Followers see restocks, lab reports and giveaways first.")}</div>`;
     referral(el.querySelector("[data-ref]"));
@@ -140,14 +142,16 @@ ${due.length ? due.map(d => `<div class="dueitem"><div><b>${esc(d.x.product_name
     if (r.error || !r.data) { box.innerHTML = `<h3 class="serif">Refer a friend</h3><p class="muted small">Couldn't load your referral code. Try again in a moment.</p>`; return; }
     const d = r.data, link = `https://www.patriotpeptides-usa.com/?code=${encodeURIComponent(d.code)}`;
     const friends = Number(d.friends || 0), earned = Number(d.earned || 0);
-    box.innerHTML = `<h3 class="serif">Refer a friend — Give $10, Get $10</h3><p>Give a friend <b>$10 off</b> their first order. When their order is paid, you get <b>$10 store credit</b>.</p>
-<div class="refcode"><b>${esc(d.code)}</b><button class="btn ghost sm" type="button" data-refcopy>Copy link</button><button class="btn ghost sm" type="button" data-refcodecopy>Copy code</button>${navigator.share ? `<button class="btn primary sm" type="button" data-refshare>Share</button>` : ""}</div>
-<p class="muted small">Your link applies the code for them: ${esc(link)}</p>
-<p class="small">${friends} friend${friends === 1 ? "" : "s"} · ${money(earned)} earned</p>
-<p class="muted small">Rules: first order only, one use per friend. $10 off works on sale items and kits, and never takes an order below $0. You cannot use your own code. Credit lands after the friend's order is paid.</p>`;
-    box.querySelector("[data-refcopy]").onclick = () => navigator.clipboard?.writeText(link).then(() => P.toast("Link copied"), () => P.toast(link));
-    box.querySelector("[data-refcodecopy]").onclick = () => navigator.clipboard?.writeText(d.code).then(() => P.toast("Code copied"), () => P.toast(d.code));
-    const sh = box.querySelector("[data-refshare]"); if (sh) sh.onclick = () => navigator.share({ title: "Patriot Peptides USA", text: `Here's $10 off your first order at Patriot Peptides USA with my code ${d.code}.`, url: link }).catch(() => {});
+    box.innerHTML = `<h3 class="serif">Give $10, get $10</h3><p>Your friend gets <b>$10 off</b> their first order. You get <b>$10 store credit</b> when it's paid.</p>
+<div class="refcode"><small class="muted">Your code</small><b>${esc(d.code)}</b></div>
+<button class="btn primary wide" type="button" data-refshare>${navigator.share ? "Share with a friend" : "Copy my link"}</button>
+<div class="refmore">${navigator.share ? `<button class="btn ghost sm" type="button" data-refcopy>Copy link</button>` : ""}<button class="btn ghost sm" type="button" data-refcodecopy>Copy code</button></div>
+<div class="refnums"><div><b>${friends}</b><small>friend${friends === 1 ? "" : "s"} ordered</small></div><div><b>${money(earned)}</b><small>earned</small></div></div>
+<details class="small"><summary>How it works</summary><p class="muted small">Your link adds the $10 off for them. It's for a friend's first order, one time each, and works on sale items and kits too. You can't use your own code.</p></details>`;
+    const copy = (t, ok) => navigator.clipboard?.writeText(t).then(() => P.toast(ok), () => P.toast(t));
+    const on = (sel, fn) => { const x = box.querySelector(sel); if (x) x.onclick = fn; };
+    on("[data-refcopy]", () => copy(link, "Link copied")); on("[data-refcodecopy]", () => copy(d.code, "Code copied"));
+    on("[data-refshare]", () => navigator.share ? navigator.share({ title: "Patriot Peptides USA", text: `Here's $10 off your first order at Patriot Peptides USA with my code ${d.code}.`, url: link }).catch(() => {}) : copy(link, "Link copied"));
   }
   function paneProfile(el) {
     const v = k => esc(profile?.[k] || "");
@@ -227,15 +231,19 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
     const ag = t.closest("[data-again]"); if (ag) { const all = await P.products(); const p = all.find(q => q.product_key === ag.dataset.again || q.id === ag.dataset.pid); if (p && P.qty(p) > 0) { P.addAndShow(p.product_key, Math.max(1, Math.min(Number(ag.dataset.q || 1), P.qty(p)))); ag.innerHTML = `${P.icon("check", 14)} Added`; setTimeout(() => { ag.innerHTML = `${P.icon("plus", 14)} Add to bag`; }, 2200); } else if (p) P.openAvailability(p); else P.toast("That item isn't listed right now."); return; }
     const sd = t.closest("[data-sent]"); if (sd) { sd.disabled = true; sd.textContent = "Sending…"; const ok = await P.paidNotice(sd.dataset.sent); const m = P.store.get("pst_paid_sent", {}); m[sd.dataset.sent] = 1; P.store.set("pst_paid_sent", m); sd.textContent = "✓ Payment sent"; P.toast(ok ? "Thanks! Jeff's been notified." : "Thanks! We'll match it to your order."); return; }
     const pu = t.closest("[data-push]"); if (pu) { try { if (pu.dataset.push === "on") await P.enablePush("customer"); else await P.disablePush(); showTab("alerts"); } catch (err) { P.toast(err.message); } return; }
-    if (t.closest("[data-signout]")) { (localStorage.removeItem("pst-shelf-cache"), await P.client().auth.signOut()); location.href = "index.html"; }
+    if (t.closest("[data-signout]")) { (localStorage.removeItem("pst-shelf-cache"), await P.client().auth.signOut({ scope: "local" })); location.href = "index.html"; } // this device only
   }
 
   /* ---------------- SIGN IN: email code first (no password to remember), password as the backup ---------------- */
   const LAST = "ppu-last-email";
   const remember = e => { try { localStorage.setItem(LAST, String(e || "").trim().toLowerCase()); } catch {} };
   const lastEmail = () => { try { return localStorage.getItem(LAST) || ""; } catch { return ""; } };
+  // never for the store owner, who looks at their page from the owner app (See what they see, Dec 23 2026)
+  const bizPartner = () => Promise.race([Promise.all([P.client().rpc("bp_me"), P.client().rpc("ppu_is_owner")]).then(([r, o]) => o.data !== true && ["approved", "pending"].includes(r.data?.member?.status), () => false), new Promise(r => setTimeout(r, 4000, false))]);
   function login() {
     const to = safeRedirect(P.params.get("redirect"), "account.html");
+    // a Business Partner (approved, or signed up and waiting) logging in here goes to their page, unless they picked Regular site or were headed somewhere specific (checkout, an order)
+    const go = async () => P.params.get("site") !== "shop" && /^(account|catalog|index)\.html$/.test(to) && await bizPartner() ? "business-partners.html" : to;
     const cf = $("[data-form=code]"), vf = $("[data-form=verify]"), cmsg = $("[data-cmsg]"), vmsg = $("[data-vmsg]"), pwalt = $("[data-pwalt]"), pf = $("[data-form=login]");
     if (P.params.get("password") === "reset") { pwalt.open = true; notice($("[data-msg]"), "Password updated. Sign in with your new password.", "ok"); }
     if (P.params.get("app") === "1" || P.isStandalone()) { // first launch of the Home Screen app: sign in once, stay signed in
@@ -247,7 +255,7 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
       card.querySelector("[data-guest]").addEventListener("click", () => { sessionStorage.setItem("pst_app_guest", "1"); location.replace(to === "account.html" ? "catalog.html" : to); });
     }
     $$("a[data-keep-redirect]").forEach(a => { if (P.params.get("redirect")) a.href += (a.href.includes("?") ? "&" : "?") + "redirect=" + encodeURIComponent(P.params.get("redirect")); });
-    P.getUser().then(u => { if (u && !P.params.get("switch")) location.replace(to); });
+    P.getUser().then(async u => { if (u && !P.params.get("switch")) location.replace(await go()); else if (window.__linkUsed || P.params.get("used")) notice(vf.hidden ? cmsg : vmsg, "That email link was already used or expired. Get a new code to sign in.", "err"); });
     const pre = (P.params.get("email") || lastEmail()).trim();
     if (pre) { cf.email.value = pre; pf.email.value = pre; }
     cf.email.addEventListener("input", () => { if (!pf.email.value || pf.email.dataset.sync) { pf.email.value = cf.email.value; pf.email.dataset.sync = "1"; } });
@@ -285,24 +293,24 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
       const b = vf.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Signing in…"; notice(vmsg, "");
       let { error } = await P.client().auth.verifyOtp({ email, token: code, type: "email" });
       if (error) ({ error } = await P.client().auth.verifyOtp({ email, token: code, type: "magiclink" }));
-      if (!error) { remember(email); wait(null); location.href = to; return; }
+      if (!error) { remember(email); wait(null); location.href = await go(); return; }
       busy = false; b.disabled = false; b.textContent = "Sign in";
       notice(vmsg, /expired|invalid/i.test(error.message) ? "That code didn't work. It may be mistyped or expired. Check the newest email, or send a new code." : error.message, "err");
     };
     let vt = 0; // sign in once the code is typed or pasted (6 or 8 digits, depending on the project)
     vf.code.addEventListener("input", () => { vf.code.value = vf.code.value.replace(/\D/g, "").slice(0, 8); clearTimeout(vt); const n = vf.code.value.length; if (n === 8) verify(); else if (n === 6) vt = setTimeout(verify, 700); });
     vf.addEventListener("submit", e => { e.preventDefault(); verify(); });
-    loginPw(to);
+    loginPw(go);
   }
   /* ---------------- SIGN IN ---------------- */
-  function loginPw(to) {
+  function loginPw(go) {
     const f = $("[data-form=login]"), msg = $("[data-msg]");
     pwToggles(f);
     f.addEventListener("submit", async e => {
       e.preventDefault(); const b = f.querySelector("button[type=submit]"); b.disabled = true; b.textContent = "Signing in…"; notice(msg, "");
       const { error } = await P.client().auth.signInWithPassword({ email: f.email.value.trim(), password: f.password.value });
       if (error) { notice(msg, /invalid/i.test(error.message) ? "That email and password don't match. Try again or reset your password." : error.message, "err"); b.disabled = false; b.textContent = "Sign in"; return; }
-      remember(f.email.value); location.href = to;
+      remember(f.email.value); location.href = await go();
     });
   }
   /* ---------------- REGISTER (same sign-up data + welcome email as before) ---------------- */
@@ -326,7 +334,7 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
         if (error) throw error;
         if (su?.user && Array.isArray(su.user.identities) && !su.user.identities.length) throw new Error("There's already an account with that email. Sign in, or reset your password.");
         P.track("signup");
-        try { await fetch(`${P.CFG.url}/functions/v1/${P.CFG.emailFn}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${P.CFG.key}` }, body: JSON.stringify({ type: "account_created", to: email, customer_email: email, customer_name: [data.first_name, data.last_name].filter(Boolean).join(" "), ...data }) }); } catch {}
+        // The welcome email with WELCOME10 is sent by the database when the account is made (server/sql/99ab_welcome_email.sql)
         if (su?.session) { const back = P.params.get("redirect") || (P.readCart?.().length ? "cart.html" : "account.html"); f.innerHTML = `<div class="okmsg">${P.icon("check", 34)}<h2 class="serif">You're all set${data.first_name ? `, ${esc(data.first_name)}` : ""}</h2><p class="muted">Your account is ready. Taking you ${/cart/.test(back) ? "back to your bag" : "to your account"}…</p></div>`; setTimeout(() => { location.href = back; }, 900); return; }
         f.innerHTML = `<div class="okmsg">${P.icon("check", 34)}<h2 class="serif">Check your email</h2><p class="muted">We sent a confirmation link to <b style="color:var(--ink)">${esc(email)}</b>. Tap it, then sign in. Your bag will be waiting.</p><a class="btn primary" href="login.html?redirect=cart.html">Go to sign in</a></div>`;
       } catch (err) { notice(msg, err.message || "Something went wrong creating the account.", "err"); b.disabled = false; b.textContent = "Create account"; }
@@ -338,7 +346,9 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
     if (cl && lastEmail()) cl.href = "login.html?email=" + encodeURIComponent(lastEmail());
     f.addEventListener("submit", async e => {
       e.preventDefault(); const b = f.querySelector("button"); b.disabled = true; b.textContent = "Sending…";
-      try { const { error } = await P.client().auth.resetPasswordForEmail(f.email.value.trim(), { redirectTo: base() + "reset-password.html" }); if (error) throw error; notice(msg, "If that email has an account, a reset link is on its way. Check your inbox and spam folder.", "ok"); f.reset(); }
+      try { const r = await fetch(`${P.CFG.url}/functions/v1/login-code`, { method: "POST", headers: { "Content-Type": "application/json", apikey: P.CFG.key, Authorization: `Bearer ${P.CFG.key}` }, body: JSON.stringify({ email: f.email.value.trim(), kind: "reset" }) }); // Dec 27 2026: our own email, not Supabase's
+        const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error(j.reason === "too_many" ? "you've asked a few times. Wait 15 minutes, then try again." : j.reason === "bad_email" ? "check the email address." : "please try again in a minute.");
+        notice(msg, "If that email has an account, a reset link is on its way. Check your inbox and spam folder.", "ok"); f.reset(); }
       catch (err) { notice(msg, "Couldn't send the reset email: " + (err.message || err), "err"); }
       finally { b.disabled = false; b.textContent = "Send reset link"; }
     });
@@ -346,8 +356,15 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
   function reset() {
     const f = $("[data-form=reset]"), msg = $("[data-msg]"); let ready = false; pwToggles(f);
     const ok = () => { ready = true; f.hidden = false; notice(msg, "Link confirmed. Choose a new password.", "ok"); };
-    P.client().auth.onAuthStateChange((ev, s) => { if ((ev === "PASSWORD_RECOVERY" || ev === "SIGNED_IN") && s?.user) ok(); });
-    setTimeout(async () => { const { data } = await P.client().auth.getSession(); if (data?.session?.user) ok(); else if (!ready) notice(msg, "Open this page from the reset link in your email.", "err"); }, 700);
+    const token = (location.hash.match(/[#&]reset=([^&]+)/) || [])[1];
+    if (token) { // our own reset email. Only its account can be changed, even if someone else is signed in on this phone
+      history.replaceState(null, "", location.pathname);
+      P.client().auth.verifyOtp({ token_hash: decodeURIComponent(token), type: "recovery" }).then(({ data, error }) => { if (error || !data?.session) throw error || new Error("used"); ok(); })
+        .catch(() => { msg.hidden = false; msg.className = "notice err"; msg.innerHTML = `That link was already used or has expired. <a href="forgot-password.html">Get a new one</a>.`; });
+    } else {
+      P.client().auth.onAuthStateChange((ev, s) => { if ((ev === "PASSWORD_RECOVERY" || ev === "SIGNED_IN") && s?.user) ok(); });
+      setTimeout(async () => { const { data } = await P.client().auth.getSession(); if (data?.session?.user) ok(); else if (!ready) notice(msg, "Open this page from the reset link in your email.", "err"); }, 700);
+    }
     f.addEventListener("submit", async e => {
       e.preventDefault(); const pw = f.password.value, b = f.querySelector("button[type=submit]");
       if (!ready) return notice(msg, "Open this page from the reset link in your email.", "err");
@@ -375,7 +392,11 @@ ${admin ? `<div class="setrow"><div><b>Store owner</b><span>The owner app (order
   async function testing() {
     const el = $("[data-coas]"); if (!el) return;
     try {
-      const all = await P.products(), w = all.filter(p => P.coaHref(p));
+      const [all, rec] = await Promise.all([P.products(), P.client().from("coa_records").select("*").eq("is_published", true).limit(500).then(r => r.data || [], () => [])]);
+      // Reports uploaded in the owner app carry their lab and purity here. extra_for = a second report on a product (another lab's), listed here only.
+      const lbl = r => [r.lab, r.lot_number ? `Lot ${r.lot_number}` : "", r.purity ? `${Number(r.purity)}%` : ""].filter(Boolean).join(" · ") || "View COA";
+      const w = all.filter(p => P.coaHref(p)).map(p => { const r = rec.find(r => r.storage_path && String(p.coa_url).endsWith("/coa-pdfs/" + r.storage_path)); return r ? { ...p, coa_label: lbl(r) } : p; });
+      for (const r of rec) { const p = r.extra_for && all.find(x => x.product_key === r.extra_for); if (p) w.push({ ...p, coa_label: lbl(r), coa_url: /^coa\//.test(r.storage_path) ? r.storage_path : P.client().storage.from("coa-pdfs").getPublicUrl(r.storage_path).data.publicUrl }); }
       // Patriot: one card per compound. Lab, lot and purity once; each strength is a chip that opens its PDF.
       const parse = l => { const parts = String(l || "").split(/\s*·\s*/).filter(Boolean); return { lab: parts.find(x => !/^lot\b|%$|^view coa$/i.test(x)) || "Independent lab", lot: (parts.find(x => /^lot\b/i.test(x)) || "").replace(/^lot\s*/i, ""), purity: parts.find(x => /%$/.test(x)) || "" }; };
       const isGsa = x => /gold standard|\/GSA-/i.test(`${x.coa_label || ""} ${x.coa_url || ""}`);

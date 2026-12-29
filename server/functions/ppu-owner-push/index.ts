@@ -3,11 +3,12 @@
 //   POST {field, title, body, url, tag} + x-hook-key -> every owner device whose person hasn't switched pst_notify_prefs[field] off
 //   Dec 20 2026: field "referrals" is used when a REF order is placed or a $10 referral credit lands.
 // Deploy with verify_jwt off (it checks the hook key itself).
+import { serviceKey } from "../_shared/keys.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
 type Row = Record<string, any>;
-const admin = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey(), { auth: { persistSession: false } });
 const json = (s: number, b: unknown) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
 const secret = async (key: string) => (await admin.from("pst_app_secrets").select("value").eq("key", key).maybeSingle()).data?.value as string | undefined;
 

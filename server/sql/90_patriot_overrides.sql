@@ -57,12 +57,11 @@ on conflict (id) do update set
 update public.product_catalog set home_feature_rank = null where product_key like 'PSTP%';
 delete from public.product_key_aliases where migration_label = 'pstp_item_number_migration';
 
--- 4. Admins: Jeff (owner@) and Mike. admin_users needs an auth user, so enrol by email the moment they sign up.
+-- 4. Admins: Jeff (owner@). admin_users needs an auth user, so enrol by email the moment they sign up.
 create table if not exists public.ppu_admin_allowlist (email text primary key, note text, created_at timestamptz not null default now());
 insert into public.ppu_admin_allowlist (email, note) values
   ('owner@patriotpeptides-usa.com', 'Jeff · owner'),
-  ('patriotpepps@gmail.com', 'Jeff · owner (day-to-day email)'),
-  ('mike.weaver2013@gmail.com', 'Mike · build/support')
+  ('patriotpepps@gmail.com', 'Jeff · owner (day-to-day email)')
 on conflict (email) do nothing;
 alter table public.ppu_admin_allowlist enable row level security;
 

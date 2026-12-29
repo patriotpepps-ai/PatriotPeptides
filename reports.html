@@ -2657,7 +2657,7 @@ button.btn[aria-disabled="true"],
         <div class="resource-list">
           <div class="resource"><div><strong>Live Website</strong><p>Customer-facing Patriot Peptides USA homepage.</p></div><a class="btn secondary" href="https://www.patriotpeptides-usa.com/" target="_blank" rel="noopener">Open</a></div>
           <div class="resource"><div><strong>Supabase Project</strong><p>Database, auth, admin tables, orders, inventory, discounts, and Edge Functions.</p></div><a class="btn secondary" href="https://supabase.com/dashboard/project/aoovvhbjugmqevwvekku" target="_blank" rel="noopener">Open</a></div>
-          <div class="resource"><div><strong>GitHub</strong><p>Website source files and GitHub Pages deployment.</p></div><a class="btn secondary" href="https://github.com/mikeweaver72/PatriotPeptides" target="_blank" rel="noopener">Open</a></div>
+          <div class="resource"><div><strong>GitHub</strong><p>Website source files and GitHub Pages deployment.</p></div><a class="btn secondary" href="https://github.com/patriotpepps-ai/patriotpeptides" target="_blank" rel="noopener">Open</a></div>
           <div class="resource"><div><strong>GoDaddy</strong><p>Domain and DNS for patriotpeptides-usa.com.</p></div><a class="btn secondary" href="https://dcc.godaddy.com/control/portfolio" target="_blank" rel="noopener">Open</a></div>
           <div class="resource"><div><strong>Email (Microsoft 365 / Outlook)</strong><p>Quick access to email functions and webmail.</p></div><a class="btn secondary" href="https://outlook.office.com/mail/" target="_blank" rel="noopener">Open</a></div>
           <div class="resource"><div><strong>Resend</strong><p>Email notification service used for order/status email functions.</p></div><a class="btn secondary" href="https://resend.com/" target="_blank" rel="noopener">Open</a></div>
@@ -2862,7 +2862,7 @@ async function checkAdminAccess(){
   ];
   const results = await Promise.allSettled(checks);
   const rows = results.filter(r => r.status === "fulfilled" && r.value?.data).map(r => r.value.data);
-  const admin = rows.find(r => r && (r.is_active === true || r.active === true || r.is_admin === true || r.email === currentUser.email));
+  const admin = rows.find(r => r && (r.is_active === true));
   if (!admin) {
     setStatus("Access denied. This login is not listed as an active Patriot Peptides USA admin.", "bad");
     return false;

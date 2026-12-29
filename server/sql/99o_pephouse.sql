@@ -1,5 +1,5 @@
 -- 99o (Nov 29 2026): PepHouse partner code PEPHOUSE40 + partner hand-off tracking + owner report and margin alert.
--- Applied as migration ppu_pephouse_partner_code (approved by Mike, Nov 29 2026).
+-- Applied as migration ppu_pephouse_partner_code (approved Nov 29 2026).
 --   * discount_codes.free_shipping: a code can make standard shipping free (Express still charges). Returned by validate_cart_discount_code.
 --   * PEPHOUSE40: 40% off retail + free standard shipping, not advertised. Stacking policy (existing, unchanged): a discount code never
 --     combines with a payment-method %; Build-A-Kit savings come off first and the code applies to what's left (owner report flags these).

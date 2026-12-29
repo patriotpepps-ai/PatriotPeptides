@@ -265,7 +265,9 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
     const skus = {}, rows = (po.lines || []).map((l, i) => { const id = `p${i}`, c = Number(l.kit_cost || 0); skus[id] = l.sku || "—";
       return { id, product_name: `${l.name} ${l.amount || ""}`.trim(), ordered_quantity: Number(l.kits) * packOf(l), kit_vial_count: packOf(l), kit_cost: c, shipping_cost: i ? 0 : Number(po.shipping || 0), total_cost: c * Number(l.kits) + (i ? 0 : Number(po.shipping || 0)), status: po.status === "arrived" ? "received" : po.status === "cancelled" ? "cancelled" : "ordered", ordered_at: `${po.ordered_at}T12:00:00Z`, vendor_name: po.vendor_name || "", tracking_number: i ? null : trackLabel(po.tracking, po.carrier) }; });
-    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf, who });
+    // Dec 29 2026 (Jeff): the name typed next to the PO number prints as the Customer (a Business Partner PO already has its own)
+    const typed = [...document.querySelectorAll("[data-poname]")].find(i => i.dataset.poname === po.po_number)?.value, name = String(typed ?? window.PPUPoName?.get(po.po_number) ?? "").trim();
+    PSTOps3.poPrint(po.po_number, rows, skus, { pdf: !!pdf, who: who || (name ? window.PPUBizPartnersOwner?.findName?.(name) || { name } : null) }); // with an address it prints "Ship to" too: the supplier drop ships (Jeff)
   }
   let poHost = null, pos = [];
   async function poPane(el) {
@@ -282,6 +284,7 @@ ${pos.length ? `<div class="gbox">${pos.map(po => { const tr = poTracks(po); ret
     if (!vendors.length) vendors = (await db().from("vendors").select("id,company_name").order("company_name")).data || [];
     let lines = (po.lines || []).map(l => ({ ...l }));
     const who = bizNo(po) ? await window.PPUBizPartnersOwner?.findNo(bizNo(po)).catch(() => null) : null; // loaded now so Print stays inside the tap
+    if (!bizNo(po)) await window.PPUBizPartnersOwner?.ready?.().catch(() => P.toast("Couldn't load Business Partner details, so this PO prints with the name only.")); // same reason
     if (bizNo(po) && !who) P.toast("Couldn't load the partner's info for this PO. Open it again before you print.");
     const w = P.sheet(`<form class="pmform" data-poform novalidate><div class="ponw"><h2 class="serif">${esc(po.po_number)} ${poChip(po)}</h2>${window.PPUPoName ? PPUPoName.box(po.po_number) : ""}</div><p class="muted small">Purchase order · ordered ${esc(dDay(po.ordered_at))}${po.shipped_at ? ` · shipped ${esc(P.fmtDate(po.shipped_at))}` : ""}${po.arrived_at ? ` · arrived ${esc(P.fmtDate(po.arrived_at))}` : ""}</p>
 <label>Supplier<select name="vendor"><option value="">Not set</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === po.vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>

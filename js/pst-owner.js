@@ -653,14 +653,36 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
   const TEXT = "textarea,select,[contenteditable=true],input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]):not([type=color])";
   let typing = false, touching = false, timers = [], idle;
   const bar = () => document.querySelector(".otabbar");
+  /* Dec 30 2026: iPhone can also keep reporting the short, keyboard-open height itself, so the tabs look right to the checks below while
+     sitting mid-screen. The real screen height gives it away (home-screen app, upright only). Until iPhone recovers, the tabs are placed on
+     the page at the true bottom and follow the scroll. */
+  const upright = matchMedia("(orientation:portrait)"), app = () => navigator.standalone === true || matchMedia("(display-mode:standalone)").matches;
+  let floating = false, seen = 0, raf = 0;
+  const short = () => app() && phone.matches && upright.matches && !typing && !(vv && vv.scale > 1.01) && screen.height - window.innerHeight > 120;
+  function place() {
+    const b = bar(); if (!b) return;
+    if (!short()) {
+      if (upright.matches && !typing) seen = Math.max(seen, window.innerHeight);
+      if (floating) { floating = false; ["position", "top", "bottom", "overflow"].forEach(k => { b.style[k] = ""; }); document.body.style.minHeight = ""; }
+      return;
+    }
+    const full = seen > screen.height - 120 && seen <= screen.height ? seen : screen.height;
+    if (!floating) { floating = true; document.body.style.minHeight = `${full}px`; Object.assign(b.style, { position: "absolute", bottom: "auto", top: "0px", overflow: "hidden" }); }
+    const want = Math.min((vv ? vv.offsetTop : 0) + full, document.body.getBoundingClientRect().bottom); // never past the page end, or the page would keep growing
+    b.style.top = `${(parseFloat(b.style.top) || 0) + want - b.getBoundingClientRect().bottom}px`;
+  }
+  const follow = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
+  window.addEventListener("scroll", follow, { passive: true }); window.addEventListener("resize", follow);
+  vv?.addEventListener("scroll", follow);
   function pin() {
     const b = bar(); if (!b || typing || !phone.matches) return;
+    place();
     b.style.display = "none"; void b.offsetHeight; b.style.display = ""; // attaches it to the screen again
     if (touching || document.body.classList.contains("noscroll") || (vv && vv.scale > 1.01)) return;
     const x = window.scrollX, y = window.scrollY; // a scroll to the same spot does nothing, so move one pixel and back
     window.scrollTo(x, y > 0 ? y - 1 : 1); requestAnimationFrame(() => { if (!touching) window.scrollTo(x, y); });
   }
-  const repin = () => { timers.forEach(clearTimeout); timers = [60, 400].map(t => setTimeout(pin, t)); }; // the keyboard takes about a third of a second to close
+  const repin = () => { timers.forEach(clearTimeout); timers = [...[60, 400].map(t => setTimeout(pin, t)), setTimeout(place, 900)]; }; // the keyboard takes about a third of a second to close
   function sync() { // asks what has focus right now, so the tabs can't stay hidden if a field is removed while typing
     const now = phone.matches && !!document.activeElement?.matches?.(TEXT); if (now === typing) return;
     typing = now; root.classList.toggle("okb", now); if (!now) repin();
@@ -674,6 +696,6 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
   window.addEventListener("orientationchange", repin);
   vv?.addEventListener("resize", () => { sync(); if (!typing) repin(); });
   window.addEventListener("scroll", () => { clearTimeout(idle); idle = setTimeout(() => { // still off after a scroll stops: pin it
-    sync(); const b = bar(); if (!b || typing || touching || !phone.matches || (vv && vv.scale > 1.01)) return;
+    sync(); place(); const b = bar(); if (!b || floating || typing || touching || !phone.matches || (vv && vv.scale > 1.01)) return;
     if ((vv && vv.offsetTop > 1) || Math.abs(b.getBoundingClientRect().bottom - window.innerHeight) > 2) pin(); }, 180); }, { passive: true });
 })();

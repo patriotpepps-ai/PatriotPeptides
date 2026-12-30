@@ -32,7 +32,7 @@
   const adminName = () => /^(owner@patriotpeptides-usa\.com|patriotpepps@gmail\.com)$/i.test(String(me()?.email || "")) ? "Jeff" : (me()?.user_metadata?.full_name || me()?.email || "Admin");
   const auditLine = t => `[${new Date().toLocaleString()}] ${t} | Admin account: ${adminName()}`;
   const missingCol = e => { const m = String(e?.message || e || ""); return (m.match(/column\s+orders\.([a-zA-Z0-9_]+)\s+does\s+not\s+exist/i) || m.match(/column\s+"?([a-zA-Z0-9_]+)"?\s+of\s+relation\s+"?orders"?\s+does\s+not\s+exist/i) || m.match(/Could not find the ['"]([a-zA-Z0-9_]+)['"] column/i) || [])[1] || ""; };
-  const trackUrl = (c, n) => { if (!n) return ""; const x = encodeURIComponent(n), k = String(c || "").toLowerCase(); return k.includes("usps") ? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${x}` : k.includes("ups") ? `https://www.ups.com/track?tracknum=${x}` : k.includes("fedex") ? `https://www.fedex.com/fedextrack/?trknbr=${x}` : ""; };
+  const trackUrl = (c, n) => { if (!n) return ""; const x = encodeURIComponent(n), k = String(c || "").toLowerCase(); return k.includes("usps") ? `https://tools.usps.com/go/TrackConfirmAction?tLabels=${x}` : k.includes("ups") ? `https://www.ups.com/track?tracknum=${x}` : k.includes("fedex") ? `https://www.fedex.com/fedextrack/?trknbr=${x}` : window.PPUTracks ? PPUTracks.trackLink(n, c) : ""; };
   const nowIso = () => new Date().toISOString();
 
   /* ---- same as his safeUpdateOrder: only columns the order row has; retry without a missing column ---- */
@@ -327,6 +327,8 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
     const btn = (a, label, cls = "ghost") => `<button class="btn ${cls} wide" type="button" data-oa="${a}">${label}</button>`;
     const hd = btn("handoff", `${P.icon("check", 16)} Hand delivered (no shipping)`); // v114: delivered in person, no label or tracking
     const sb = (label = "Ship with Pirate Ship", cls = "primary") => btn("ship", `${P.icon("truck", 16)} ${label}`, cls); // Dec 29 2026 (Jeff): Pirate Ship instead of Shippo (ppu-owner-ship.js)
+    // Dec 29 2026 (Jeff): a tracking box right on the order, for a label bought anywhere
+    const trk = !pk && window.PPUShip?.quick && ["paid", "packed", "partial"].includes(st.k) ? PPUShip.quick() : "";
     // Dec 24 2026 (Jeff): custom orders (ppu-owner-custom.js) are sent for payment and stay editable until they ship
     const canCustom = o.is_custom && window.PPUCustomOrder && ["unpaid", "paid", "packed"].includes(st.k), from = o.is_custom && window.PPUCustomOrder ? await PPUCustomOrder.sources(o.id).catch(() => ({})) : {};
     const next = st.k === "unpaid" && canCustom ? btn("custsend", mails.some(x => x.action_type === "email_sent" && x.old_value === LABEL.custom_payment) ? "Send for payment again" : "Send for payment", "primary") + btn("custedit", "Edit order") + btn("paid", `${P.icon("check", 16)} Mark paid`)
@@ -351,7 +353,7 @@ ${o.payment_deadline_at && st.k === "unpaid" ? (() => { const at = new Date(o.pa
 ${o.tracking_number ? `<p class="small">${P.icon("truck", 14)} ${esc(o.tracking_carrier || "")} ${esc(o.tracking_number)}</p>` : ""}<div data-lbmount></div>${!pk && (o.shipping_address || o.shipping_address_line1) ? `<p class="small muted">${P.icon("pin", 14)} ${esc([o.shipping_address || o.shipping_address_line1, o.shipping_city, o.shipping_state, o.shipping_zip].filter(Boolean).join(", "))}</p>` : ""}
 <p class="small muted">${esc(custEmail(o))}${ph ? ` · ${esc(o.customer_phone || o.shipping_phone)}` : ""}</p>
 ${shipTo(o)}<div class="ocontact">${ph ? `<button class="btn ghost sm" type="button" data-texts="${o.id}">${P.icon("chat", 15)} Text</button><a class="btn ghost sm" href="tel:${ph}">Call</a>` : ""}${custEmail(o) ? `<a class="btn ghost sm" href="mailto:${esc(custEmail(o))}?subject=${encodeURIComponent("Your Patriot Peptides USA order " + (o.order_number || ""))}">Email</a>` : ""}<button class="btn ghost sm" type="button" data-copy="${esc(o.order_number || o.id)}">Copy #</button>${window.PPUOrderPrint ? `<button class="btn ghost sm" type="button" data-oprint>${P.icon("doc", 15)} Print</button><button class="btn ghost sm" type="button" data-opdf>PDF</button>` : ""}</div>
-${noPayMail ? `<div class="notice" role="status" data-nopaybox style="margin:12px 0;border-color:#C8102E"><b>Payment email not sent yet</b><br>${custEmail(o) ? "They haven't been told how to pay. Tap Send for payment, then Send to customer." : "There's no email on this order. Tap Edit order to add one."}</div>` : ""}${gift && st.k !== "dead" ? `<div data-ogift>${giftBox(gift)}</div>` : ""}${window.PPUQuiet ? PPUQuiet.slot("always") : ""}<div class="obar">${next}</div>
+${noPayMail ? `<div class="notice" role="status" data-nopaybox style="margin:12px 0;border-color:#C8102E"><b>Payment email not sent yet</b><br>${custEmail(o) ? "They haven't been told how to pay. Tap Send for payment, then Send to customer." : "There's no email on this order. Tap Edit order to add one."}</div>` : ""}${gift && st.k !== "dead" ? `<div data-ogift>${giftBox(gift)}</div>` : ""}${window.PPUQuiet ? PPUQuiet.slot("always") : ""}${trk}<div class="obar">${next}</div>
 ${/^(shipped|partially_shipped|delivered|complete|completed)$/.test(nm(o.order_status || o.status || "")) && custEmail(o) && !/^hand delivered$/i.test(String(o.tracking_number || "")) ? `<div class="resendrow">${P.icon("truck", 16)}<span>${o.shipping_email_sent_at ? `Shipped email sent ${esc(P.fmtDate(o.shipping_email_sent_at))}` : "Shipped email not sent yet"}</span><button class="btn ${o.shipping_email_sent_at ? "ghost" : "primary"} sm" type="button" data-oa="resendship">${o.shipping_email_sent_at ? "Resend" : "Send shipped email"}</button></div>` : ""}
 <details class="omore omail"${mails.some(x => x.action_type === "email_failed") ? " open" : ""}><summary>Emails to the customer${mails.length ? ` (${mails.filter(x => x.action_type === "email_sent").length} sent${mails.some(x => x.action_type === "email_failed") ? `, ${mails.filter(x => x.action_type === "email_failed").length} failed` : ""})` : ""}</summary>
 ${mails.length ? mails.map(x => { const ok = x.action_type === "email_sent", to = String(x.new_value || "").split("|")[1]?.trim() || "", why = String(x.new_value || "").split("|").slice(2).join("|").trim();
@@ -370,6 +372,7 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
     w.addEventListener("click", e => { const b = e.target.closest("[data-oa]"); if (b) act(o, b.dataset.oa, { match, hist, left });
       if (e.target.closest("[data-oprint]")) PPUOrderPrint.print(o, ctx.items[o.id] || []); // Dec 17 2026: print this order (ppu-order-print.js)
       if (e.target.closest("[data-opdf]")) PPUOrderPrint.pdf(o, ctx.items[o.id] || []); });
+    if (trk) PPUShip.wireQuick(w.querySelector("[data-qtrk]"), (tracking, carrier) => shipFlow(o, { tracking, carrier }));
     if (window.PPUShip && !pk) PPUShip.mount(o, w.querySelector("[data-lbmount]")).catch(() => {});
     if (opt.pay && st.k === "unpaid") setTimeout(() => act(o, "paid", { match }), 200);
   }
@@ -452,23 +455,24 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
     await audit(o, `Shipment recorded: ${carrier} ${tracking}; ${lines.map(l => `${its.find(i => String(i.id) === String(l.id))?.product_name || "Item"} ×${l.qty}`).join(", ")}. ${complete ? "All items shipped" : "Remaining items backordered"}.`);
     return { complete, remaining: its.map(i => ({ ...i, remaining: Number(i.quantity || 1) - (m.get(String(i.id)) || 0) - (lines.find(l => String(l.id) === String(i.id))?.qty || 0) })).filter(i => i.remaining > 0) };
   }
-  async function shipFlow(o) {
+  async function shipFlow(o, own) { // own: they already have a tracking number, so skip the Pirate Ship part
     const hist = await shipHistory(o), m = shippedMap(hist), its = (ctx.items[o.id] || []).map(i => ({ ...i, left: Math.max(0, Number(i.quantity || 1) - (m.get(String(i.id)) || 0) - Math.max(0, Number(i.backorder_quantity || 0))) })).filter(i => Number(i.quantity || 1) - (m.get(String(i.id)) || 0) > 0);
     const sl0 = shipLines(o), addr = sl0.lines.length ? [sl0.n, ...sl0.lines].filter(Boolean) : [];
     const w = P.sheet(`<form class="osheet" data-shipf><h2 class="serif">Ship ${esc(o.order_number || "")}</h2>
-${PPUShip.steps(o, addr)}
-<div class="shstep"><b>2. Add the tracking number</b>${PPUShip.trackField}
-<div class="chips" data-carrier style="margin-top:10px">${["USPS", "UPS", "FedEx"].map((c, k) => `<label class="chip"><input type="radio" name="carrier" value="${c}"${k === 0 ? " checked" : ""}><span>${c}</span></label>`).join("")}</div>
+${own ? "" : PPUShip.steps(o, addr)}
+<div class="shstep"><b>${own ? "Check the tracking number" : "2. Add the tracking number"}</b>${PPUShip.trackField}
+<div class="chips" data-carrier style="margin-top:10px">${["USPS", "UPS", "FedEx", "DHL", "Other"].map((c, k) => `<label class="chip"><input type="radio" name="carrier" value="${c}"${(own ? c === own.carrier : k === 0) ? " checked" : ""}><span>${c}</span></label>`).join("")}</div>
 </div>
 <p class="kick" style="margin:14px 0 6px">What's in this box</p>${its.map(i => `<div class="shiprow"><span>${esc(i.product_name)} ${esc(i.product_strength || "")}${i.backorder_quantity ? ` <span class="bo">· ${i.backorder_quantity} waiting on stock</span>` : ""}</span><input type="number" min="0" max="${i.left}" value="${i.left}" inputmode="numeric" data-sq="${i.id}" aria-label="Quantity"><span class="muted small">of ${Number(i.quantity || 1) - (m.get(String(i.id)) || 0)}</span></div>`).join("")}
 <p class="status" data-shs role="status"></p><button class="btn primary wide" type="submit">Mark shipped</button><button class="btn ghost sm" type="button" data-shset style="margin-top:12px">Edit boxes or address</button></form>`, { label: "Ship order" });
     w.classList.add("full");
-    const f = w.querySelector("form"); PPUShip.wire(f, o, addr); f.querySelector("[data-shset]").addEventListener("click", () => PPUShip.settingsSheet().catch(() => P.toast("Couldn't open that. Try again.")));
+    const f = w.querySelector("form"); if (own) f.tracking.value = own.tracking; PPUShip.wire(f, o, addr); f.querySelector("[data-shset]").addEventListener("click", () => PPUShip.settingsSheet().catch(() => P.toast("Couldn't open that. Try again.")));
     f.addEventListener("submit", async e => {
       e.preventDefault(); const b = f.querySelector("[type=submit]"), st = f.querySelector("[data-shs]");
       const carrier = f.carrier.value, tracking = f.tracking.value.replace(/\s+/g, "").toUpperCase();
       const lines = $$("[data-sq]", f).map(x => ({ id: x.dataset.sq, qty: Number(x.value || 0), max: Number(x.max) })).filter(x => x.qty !== 0);
       if (!tracking) { st.textContent = "Paste the tracking number first."; return; }
+      if (!carrier) { st.textContent = "Pick who is carrying it."; return; }
       if (!lines.length || lines.some(x => !Number.isInteger(x.qty) || x.qty < 1 || x.qty > x.max)) { st.textContent = "Choose a valid quantity for at least one item."; return; }
       b.disabled = true; b.textContent = "Saving…";
       try {

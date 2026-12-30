@@ -61,6 +61,13 @@ select.stsel{width:100%;min-height:48px;font-size:16px;background:var(--card);co
 
 /* v5.11 (from PST): tab bar steps aside while typing on a phone, so iOS cannot strand it mid-screen */
 html.okb .otabbar{display:none}
+/* owner app on phones: the list scrolls inside a fixed frame, so the bottom tabs can't move with it */
+@media screen and (max-width:899px){html.oshell{height:100%;overflow:hidden}
+html.oshell body.oapp{position:fixed;inset:0;width:auto;height:auto;min-height:0;padding:0;overflow:hidden;display:flex;flex-direction:column}
+html.oshell body.oapp.noscroll{top:0!important}html.oshell body.noscroll #main{overflow:hidden}
+html.oshell #main{flex:1 1 auto;min-height:0;width:100%;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:none;scroll-padding-top:90px;padding-bottom:calc(76px + var(--safe))}
+html.oshell .otabbar{position:absolute;transform:none;will-change:auto}html.oshell .otabbar::after{content:none}
+@supports(overflow:clip){html.oshell body.oapp{overflow:clip}}}
 
 /* pull-to-refresh, iOS style (owner app): page slides down, 12-spoke activity indicator in the gap */
 /* (no permanent will-change on #main: it turned the fixed tab bar into one that scrolls away and covered Send report) */

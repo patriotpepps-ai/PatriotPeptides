@@ -34,7 +34,17 @@
   const steps = (o, addr) => `${isExpress(o) ? `<p class="small" style="margin:6px 0 0"><span class="opill exp">EXPRESS</span> They paid for Express. Pick <b>Priority Mail Express</b> in Pirate Ship.</p>` : ""}
 <div class="shstep" data-shpirate><b>1. Buy the label</b>${addr.length ? `<address>${addr.map(esc).join("<br>")}</address>` : `<p class="notice err">There's no shipping address on this order.</p>`}
 <div data-shboxes></div>${addr.length ? `<button class="btn primary wide" type="button" data-shgo>Copy address &amp; open Pirate Ship</button><p class="muted small" style="margin:8px 0 0">In Pirate Ship: <b>Create a Single Label</b>, then <b>Paste Address</b>.</p>` : ""}</div>`;
-  const trackField = `<div class="shpaste"><label data-trk>Tracking number<input name="tracking" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="From Pirate Ship" required></label><button class="btn ghost" type="button" data-shpastebtn>Paste</button></div>`;
+  const trackField = `<div class="shpaste"><label data-trk>Tracking number<input name="tracking" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Tracking number" required></label><button class="btn ghost" type="button" data-shpastebtn>Paste</button></div>`;
+
+  /* ---------- tracking box on the order itself (any carrier) ---------- */
+  const quick = () => `<form class="shstep" data-qtrk><b>Already have a label?</b><div class="shpaste"><label>Tracking number<input name="qt" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="From any carrier"></label><button class="btn primary" type="submit">Add</button></div><p class="status small" data-qs role="status" style="margin:6px 0 0"></p></form>`;
+  function wireQuick(f, go) {
+    f?.addEventListener("submit", e => {
+      e.preventDefault(); const raw = f.qt.value.trim(), r = readTracking(raw), t = r ? r.number : raw.replace(/[\s-]+/g, "").toUpperCase();
+      if (!/^[0-9A-Z]{8,40}$/.test(t) || !/\d/.test(t)) { f.querySelector("[data-qs]").textContent = "Type or paste the tracking number first."; return; }
+      go(t, r?.carrier || "");
+    });
+  }
 
   function wire(f, o, addr) {
     const note = t => { f.querySelector("[data-shs]").textContent = t; };
@@ -48,7 +58,7 @@
     });
     f.querySelector("[data-shpastebtn]").addEventListener("click", async () => {
       let t = ""; try { t = await navigator.clipboard.readText(); } catch { f.tracking.focus(); return note("Press and hold the box, then tap Paste."); }
-      if (!take(t)) note("That isn't a tracking number. Copy it from Pirate Ship, then tap Paste again.");
+      if (!take(t)) note("That isn't a tracking number I know. Type it in and pick who is carrying it.");
     });
     f.tracking.addEventListener("input", () => { const r = readTracking(f.tracking.value); if (r) pick(r.carrier); });
     f.tracking.addEventListener("change", () => take(f.tracking.value));
@@ -92,5 +102,5 @@
     });
   }
 
-  window.PPUShip = { steps, trackField, wire, mount, isExpress, readTracking, settingsSheet };
+  window.PPUShip = { quick, wireQuick, steps, trackField, wire, mount, isExpress, readTracking, settingsSheet };
 })();

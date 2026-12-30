@@ -23,7 +23,7 @@
     const label = n === 3 ? (P.handedOff(o) ? (pickup ? "Picked up" : "Hand delivered") : pickup ? (s === "shipped" ? "Ready for pickup" : "Picked up") : s === "delivered" ? "Delivered" : "Shipped") : n === 2 ? (pickup ? "Ready for pickup" : "Packed") : n === 1 ? "Paid" : NEEDS_OK.test(o.customer_notes || "") ? "Approval needed" : "Awaiting payment";
     return { n, label, cls: n === 0 ? "pend" : n === 3 ? "ship" : "ok", pickup };
   };
-  const trackUrl = (c, n) => { c = String(c || "").toLowerCase(); n = encodeURIComponent(n); return c.includes("ups") ? `https://www.ups.com/track?tracknum=${n}` : c.includes("fedex") ? `https://www.fedex.com/fedextrack/?trknbr=${n}` : `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`; };
+  const trackUrl = (c, n) => { c = String(c || "").toLowerCase(); n = encodeURIComponent(n); return c.includes("ups") ? `https://www.ups.com/track?tracknum=${n}` : c.includes("fedex") ? `https://www.fedex.com/fedextrack/?trknbr=${n}` : c.includes("dhl") ? `https://www.dhl.com/us-en/home/tracking/tracking-express.html?submit=1&tracking-id=${n}` : c === "other" ? `https://t.17track.net/en#nums=${n}` : `https://tools.usps.com/go/TrackConfirmAction?tLabels=${n}`; };
 
   async function account() {
     const root = $("[data-account]");

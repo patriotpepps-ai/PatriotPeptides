@@ -64,6 +64,7 @@ ${window.PPUQuiet ? PPUQuiet.slot("on") : ""}<section class="opane" data-pane="t
 <div class="nalbox" id="alerts"><h2 class="serif">Alerts on this device</h2><div data-nal><p class="muted small">Loading…</p></div></div></div>
 <div data-moresub hidden><button class="oback" type="button" data-moreback>${P.icon("back", 18)} More</button><div data-sub="bizpartners" data-bizp hidden></div><div data-sub="tests" data-gtest hidden></div><div data-sub="partners" data-ptn hidden></div><div data-sub="lots" data-lots hidden></div><div data-sub="partnercode" data-pcode hidden></div><div data-sub="referrals" data-refs hidden></div><div data-sub="kitset" data-kitset hidden></div><div data-sub="reviews" data-revs hidden></div><div data-sub="messages" data-msgs hidden></div><div data-sub="aichat" data-aichat hidden></div><div data-sub="compare" data-cmp hidden></div><div data-sub="insights" data-ins hidden></div><div data-sub="requests" data-reqs hidden></div><div data-sub="coa" data-coa hidden></div><div data-sub="gsa" data-gsa2 hidden></div><div data-sub="vendors" data-vens hidden></div><div data-sub="blast" data-blast hidden></div><div data-sub="ads" data-ads hidden></div><div data-sub="whatsnew" data-wn hidden></div><div data-sub="vprices" data-vpr hidden></div><div data-sub="reports" data-rep hidden></div><div data-sub="writer" data-wri hidden></div><div data-sub="paymethods" data-pay hidden></div><div data-sub="emails" data-ems2 hidden></div><div data-sub="help" data-help hidden></div><div data-sub="updates" data-upd hidden></div><div data-sub="emailpromos" data-epr hidden></div><div data-sub="texts" data-txt hidden></div><div data-sub="discounts" data-discs hidden></div><div data-sub="promos" data-promos hidden></div><div data-sub="protos" data-protos hidden></div><div data-sub="times" data-times hidden></div></div></section>
 <nav class="otabbar" aria-label="Owner app">${NAV.map(([k, i, l]) => `<button type="button" data-go="${k}" aria-current="${k === "today" ? "page" : "false"}">${P.icon(i, 22)}<span>${l}</span><i data-badge="${k}" hidden></i></button>`).join("")}</nav>`;
+    document.body.appendChild(root.querySelector(".otabbar")); // outside #main, which slides during pull-to-refresh and would carry the tabs with it
     applyTheme(themePref()); // fills the header light/dark switch
     setTimeout(wnDot, 0); setTimeout(updNote, 400); setTimeout(() => window.PSTHelp?.notices(n => { if (n) { const b = $('[data-badge="more"]'); if (b) { b.hidden = false; b.textContent = n; } } }), 2500);
     window.PPUIntake?.check(); // emailed orders waiting for approval
@@ -644,4 +645,35 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
     setTimeout(() => { d = 0; b.classList.remove("busy", "armed"); draw(); busy = false; }, 250);
   });
   document.addEventListener("touchcancel", () => { pulling = false; d = 0; draw(); });
+})();
+/* Dec 29 2026 (Jeff): the bottom tabs got stuck partway up and scrolled with the page. iPhone can keep the shorter, keyboard-open
+   screen after typing or after coming back from Mail. The tabs step aside while typing (html.okb), then are pinned again. */
+(() => {
+  const root = document.documentElement, vv = window.visualViewport, phone = matchMedia("(pointer:coarse) and (max-width:899px)");
+  const TEXT = "textarea,select,[contenteditable=true],input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]):not([type=color])";
+  let typing = false, touching = false, timers = [], idle;
+  const bar = () => document.querySelector(".otabbar");
+  function pin() {
+    const b = bar(); if (!b || typing || !phone.matches) return;
+    b.style.display = "none"; void b.offsetHeight; b.style.display = ""; // attaches it to the screen again
+    if (touching || document.body.classList.contains("noscroll") || (vv && vv.scale > 1.01)) return;
+    const x = window.scrollX, y = window.scrollY; // a scroll to the same spot does nothing, so move one pixel and back
+    window.scrollTo(x, y > 0 ? y - 1 : 1); requestAnimationFrame(() => { if (!touching) window.scrollTo(x, y); });
+  }
+  const repin = () => { timers.forEach(clearTimeout); timers = [60, 400].map(t => setTimeout(pin, t)); }; // the keyboard takes about a third of a second to close
+  function sync() { // asks what has focus right now, so the tabs can't stay hidden if a field is removed while typing
+    const now = phone.matches && !!document.activeElement?.matches?.(TEXT); if (now === typing) return;
+    typing = now; root.classList.toggle("okb", now); if (!now) repin();
+  }
+  const later = () => setTimeout(sync, 0);
+  ["focusin", "focusout", "click"].forEach(n => document.addEventListener(n, later));
+  document.addEventListener("touchstart", () => { touching = true; }, { passive: true });
+  ["touchend", "touchcancel"].forEach(n => document.addEventListener(n, e => { touching = !!e.touches?.length; later(); }, { passive: true }));
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { touching = false; sync(); repin(); } });
+  window.addEventListener("pageshow", () => { sync(); repin(); });
+  window.addEventListener("orientationchange", repin);
+  vv?.addEventListener("resize", () => { sync(); if (!typing) repin(); });
+  window.addEventListener("scroll", () => { clearTimeout(idle); idle = setTimeout(() => { // still off after a scroll stops: pin it
+    sync(); const b = bar(); if (!b || typing || touching || !phone.matches || (vv && vv.scale > 1.01)) return;
+    if ((vv && vv.offsetTop > 1) || Math.abs(b.getBoundingClientRect().bottom - window.innerHeight) > 2) pin(); }, 180); }, { passive: true });
 })();

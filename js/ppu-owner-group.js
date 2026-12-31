@@ -133,7 +133,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const cost = r.kit_cost == null ? null : Number(r.kit_cost), size = Number(r.kit_vial_count || 0) || 10, hit = items.find(i => i.name === r.product_name && i.cost === cost && i.size === size);
     if (hit) hit.vials += Number(r.ordered_quantity || 0); else items.push({ name: r.product_name || "Item", cost, size, vials: Number(r.ordered_quantity || 0) });
   }
-  document.head.insertAdjacentHTML("beforeend", `<style>.gpoi{border:1px solid var(--line);border-radius:10px;padding:4px 12px}.gpoi summary{cursor:pointer;padding:8px 0;font-weight:700;font-size:14px}.gpoi ul{list-style:none;margin:0;padding:0}.gpoi li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.gpoi li small{display:block;color:var(--muted)}.gpoi li>span:last-child{white-space:nowrap}.gpoi .t{font-weight:700}.gbsum .gpobtn{display:flex;justify-content:flex-start;gap:8px;padding:0 0 8px}.gpobtn .btn{flex:1;min-height:42px}</style>`);
+  document.head.insertAdjacentHTML("beforeend", `<style>.gpoi{border:1px solid var(--line);border-radius:10px;padding:4px 12px}.gpoi summary{cursor:pointer;padding:8px 0;font-weight:700;font-size:14px}.gpoi ul{list-style:none;margin:0;padding:0}.gpoi li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.gpoi li small{display:block;color:var(--muted)}.gpoi li>span:last-child{white-space:nowrap}.gpoi .t{font-weight:700}.gbsum .gpobtn{display:flex;justify-content:flex-start;gap:8px;padding:0 0 8px}.gpobtn .btn{flex:1;min-height:42px}.gbsum .gpoall{display:block;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}.gpoall>b,.gpoall>small{display:block}.gpoall .gpobtn{padding:8px 0}</style>`);
   const storeItems = po => !po.items?.length ? "" : `<details class="gpoi" open><summary>Items and your cost</summary><ul>${po.items.map(i => { const k = i.vials / i.size, n = Number.isInteger(k) ? `${k} kit${k === 1 ? "" : "s"}` : `${i.vials} vials`; return `<li><span><b>${esc(i.name)}</b><small>${n}${i.cost == null ? " · no cost entered" : ` × ${money(i.cost)}${Number.isInteger(k) ? "" : " a kit"}`}</small></span><span>${i.cost == null ? "" : money(k * i.cost)}</span></li>`; }).join("")}${po.ship ? `<li><span>Shipping</span><span>${money(po.ship)}</span></li>` : ""}<li class="t"><span>Your cost</span><span>${money(po.total)}</span></li></ul></details>`;
   // cancelled lines don't count, unless the whole PO was cancelled
   const live = rows => { const off = r => /cancel/i.test(r.status || ""), on = new Set((rows || []).filter(r => !off(r)).map(r => r.po_number)); return (rows || []).filter(r => !off(r) || !on.has(r.po_number)); };
@@ -308,7 +308,7 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
   // names, addresses and item numbers load with the page, so Print stays inside the tap (Safari needs that)
   function readyToPrint(b) {
     b.skus = {}; const bad = () => { b.printBad = true; };
-    b.printReady = Promise.all([loadShipBook(), window.PPUPoName?.load?.(), ...(b.storePos || []).map(async po => { b.skus[po.po_number] = await PSTOps3.poSkus(po.rows); })].map(p => Promise.resolve(p).catch(bad))).then(() => { b.printDone = true; });
+    b.printReady = Promise.all([loadShipBook(), window.PPUPoName?.load?.(), ...(b.storePos || []).map(async po => { b.skus[po.po_number] = await PSTOps3.poSkus(po.rows); }), db().from("ppu_ship_settings").select("from_street1,from_street2,from_city,from_state,from_zip").eq("id", 1).maybeSingle().then(r => { if (r.error) throw r.error; b.home = r.data; })].map(p => Promise.resolve(p).catch(bad))).then(() => { b.printDone = true; });
   }
   async function printFrom(no, send) {
     const b = board; if (!b.printDone) { P.toast("Getting the PO ready…"); await b.printReady; }
@@ -318,9 +318,28 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     const biz = bizNo(po), rec = biz && (b.biz || []).find(o => o.no === biz)?.rec; if (biz && !rec) return P.toast(`Couldn't load ${biz}, so the customer's info is missing. Close this and open it again.`);
     printSavedPO(po, send, rec || null);
   }
+  /* Dec 31 2026 (Jeff): one PO for the supplier with every PO on this group order: his name, his address, his cost. The same item on two POs is one line.
+     Only POs for the same supplier go together. */
+  function combined() {
+    const out = {}, add = (v, no, x) => { const k = String(v || "").trim().toLowerCase(), g = out[k] ||= { vendor: v || "", nos: [], lines: {}, ship: 0, total: 0, store: "" }; if (!g.nos.includes(no)) g.nos.push(no); if (x) { const id = [x.sku || x.name, x.sku ? amt(x.amount) : "", x.pack, x.cost].join("|").toUpperCase(), l = g.lines[id] ||= { ...x, vials: 0, total: 0 }; l.vials += x.vials; l.total += x.total; } return g; };
+    groupPos().filter(po => po.status !== "cancelled").forEach(po => { const g = add(po.vendor_name, po.po_number); (po.lines || []).filter(l => Number(l.kits) > 0).forEach(l => { const c = Number(l.kit_cost || 0); add(po.vendor_name, po.po_number, { sku: l.sku || "", name: `${l.name} ${l.amount || ""}`.trim(), amount: l.amount || "", pack: packOf(l), cost: c, vials: Number(l.kits) * packOf(l), total: c * Number(l.kits) }); }); g.ship += Number(po.shipping || 0); });
+    (board.storePos || []).forEach(po => { const rows = (po.rows || []).filter(r => !/cancel|removed/i.test(r.status || "") && Number(r.ordered_quantity) > 0); if (!rows.length) return; const g = add(po.vendor_name, po.po_number); g.store ||= po.po_number;
+      rows.forEach(r => { const n = String(r.product_name || "Product").replace(/\s*[—-]\s*PSTP\d+\s*$/i, ""), ship = Number(r.shipping_cost || 0); add(po.vendor_name, po.po_number, { sku: board.skus?.[po.po_number]?.[r.id] || "", name: n, amount: n.split("—").pop(), pack: Number(r.kit_vial_count) || 10, cost: Number(r.kit_cost || 0), vials: Number(r.ordered_quantity), total: Number(r.total_cost || 0) - ship }); g.ship += ship; }); });
+    return Object.values(out).filter(g => g.nos.length > 1).map(g => { const lines = Object.values(g.lines).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })); return { ...g, lines, total: lines.reduce((s, l) => s + l.total, 0) + g.ship }; });
+  }
+  async function printAll(i, send) {
+    const b = board; if (!b.printDone) { P.toast("Getting the PO ready…"); await b.printReady; }
+    if (b.printBad) return P.toast("Couldn't load everything for this PO. Close this and open it again.");
+    if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
+    const all = combined(), g = all[i]; if (!g) return;
+    const skus = {}, h = b.home || {}, name = String(window.PPUPoName?.get(g.store) || "").trim() || "PP USA";
+    const rows = g.lines.map((l, n) => { const id = `c${n}`, sh = n ? 0 : g.ship; skus[id] = l.sku || "—"; return { id, product_name: l.name, ordered_quantity: l.vials, kit_vial_count: l.pack, kit_cost: l.cost, shipping_cost: sh, total_cost: l.total + sh, status: "ordered", ordered_at: b.g.order_date ? `${b.g.order_date}T12:00:00Z` : new Date().toISOString(), vendor_name: g.vendor }; });
+    PSTOps3.poPrint(`GO-${String(b.g.order_date).replace(/-/g, "")}${i ? `-${i + 1}` : ""}`, rows, skus, { pdf: send, who: h.from_street1 ? { name, address1: h.from_street1, address2: h.from_street2, city: h.from_city, state: h.from_state, zip: h.from_zip } : { name } });
+  }
+  const allBox = () => combined().map((g, i, a) => `<div class="gpoall" data-gpoall><b>One PO for ${esc(a.length > 1 || g.vendor ? g.vendor || "supplier not set" : "your supplier")}</b><small>All ${g.nos.length} POs together · your name, your cost · ${money(g.total)}</small><div class="gpobtn"><button class="btn ghost sm" type="button" data-gpoallprint="${i}">Print</button><button class="btn primary sm" type="button" data-gpoallsend="${i}">Send PDF</button></div><small>Send this one or the separate POs, not both, so nothing gets ordered twice.</small></div>`).join("");
   function poBox() {
     const l = poCosts(); if (!l.length) return "";
-    return `<div class="gbsum" data-gpocost style="margin:0 0 12px">${l.map(x => `<div><span>${esc(x.no)}${window.PPUPoName ? PPUPoName.tag(x.no) : ""}${x.miss ? ` <span class="short">some items have no cost</span>` : ""}</span><b>${money(x.t)}</b></div><div class="gpobtn"><button class="btn ghost sm" type="button" data-gpoprint="${esc(x.no)}">Print</button><button class="btn ghost sm" type="button" data-gposend="${esc(x.no)}">Send PDF</button></div>`).join("")}<div class="tot"><span>You pay for ${l.length === 1 ? "this PO" : `all ${l.length} POs`}</span><b data-gpototal>${money(l.reduce((s, x) => s + x.t, 0))}</b></div></div>`;
+    return `<div class="gbsum" data-gpocost style="margin:0 0 12px">${l.map(x => `<div><span>${esc(x.no)}${window.PPUPoName ? PPUPoName.tag(x.no) : ""}${x.miss ? ` <span class="short">some items have no cost</span>` : ""}</span><b>${money(x.t)}</b></div><div class="gpobtn"><button class="btn ghost sm" type="button" data-gpoprint="${esc(x.no)}">Print</button><button class="btn ghost sm" type="button" data-gposend="${esc(x.no)}">Send PDF</button></div>`).join("")}<div class="tot"><span>You pay for ${l.length === 1 ? "this PO" : `all ${l.length} POs`}</span><b data-gpototal>${money(l.reduce((s, x) => s + x.t, 0))}</b></div>${allBox()}</div>`;
   }
   // kits already on this group's own GB- PO are not put on another one
   function notOnPO(g, lines) {
@@ -474,6 +493,8 @@ ${storeTaken.error ? `<p class="muted small">Store POs can be linked after serve
     if (b("[data-gtshare]")) return shareTrack(g);
     if (b("[data-gpo]")) return printPO();
     if (b("[data-gpoprint]")) return printFrom(b("[data-gpoprint]").dataset.gpoprint, false);
+    if (b("[data-gpoallprint]")) return printAll(Number(b("[data-gpoallprint]").dataset.gpoallprint), false);
+    if (b("[data-gpoallsend]")) return printAll(Number(b("[data-gpoallsend]").dataset.gpoallsend), true);
     if (b("[data-gposend]")) return printFrom(b("[data-gposend]").dataset.gposend, true);
     if (b("[data-glink]")) return linkSheet();
     if (b("[data-gpolink]")) return linkPOSheet();

@@ -131,6 +131,7 @@ ${series.map(s => `<polyline fill="none" stroke="${s.color}" stroke-width="2" st
     const vsLabel = days === 1 ? "vs yesterday" : `vs the ${days} days before`;
 
     el.innerHTML = `<div class="ilive" data-ilive><span class="ldot"></span><div><b data-livenum>…</b><small>on the site right now</small></div><span class="muted small" data-livewhere></span></div>
+<section class="mkcard" data-popbox hidden></section>
 <section class="mkcard" data-mwho><h3 class="kick">Members signed in</h3><p class="muted small">Loading…</p></section>
 <section class="mkcard" data-vbags><h3 class="kick">In bags right now</h3><p class="muted small">Loading…</p></section>
 <div data-ppllist></div>
@@ -177,7 +178,7 @@ ${kpi("Customers", nf(r.customers), delta(r.customers, rp ? rp.customers : null)
 <section class="mkcard"><h3 class="kick">Running low</h3>${table(["Product", "Left"], (st.low || []).map(x => [esc(`${x.display_name} ${x.strength || ""}`), nf(x.current_inventory)]))}<p class="muted small">${st.out} products out of stock</p></section>
 </div>
 <p class="muted small" style="margin-top:12px">Counted on the shop itself: no cookies, no Google tracking. Your owner app and admin pages aren't counted. A session ends after 30 minutes without activity.</p>`;
-    liveNow(names); members(); window.PPUBags?.draw(el.querySelector("[data-vbags]"), names); window.PPUPeople?.draw(el.querySelector("[data-ppllist]"), names);
+    liveNow(names); members(); window.PPUPopup?.drawBox(); window.PPUBags?.draw(el.querySelector("[data-vbags]"), names); window.PPUPeople?.draw(el.querySelector("[data-ppllist]"), names);
   }
   /* ---- Dec 24 2026 (Jeff): which members are signed in now and who was in the last 24 hours, by name (ppu_member_activity, owners only) ---- */
   let mTimer = null; const mOpen = new Set();

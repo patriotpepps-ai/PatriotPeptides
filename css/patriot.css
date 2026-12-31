@@ -883,3 +883,7 @@ body:not([data-chrome="none"]):has(>main:first-child){padding-top:121px}
   body:has(.annc[data-live]) .hd{padding-top:0!important}
   html{background:#0A1020}
 }
+/* owner Insights: who to follow up with */
+.pplhint{margin:-6px 0 10px}.ppl summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;cursor:pointer;list-style:none;font-size:15.5px}.ppl summary::-webkit-details-marker{display:none}
+.ppl[open] summary{margin-bottom:4px}.ppl>p{margin:0 0 10px}.pplr{margin-top:6px;border-radius:10px}.pplr>span{min-width:0;overflow-wrap:anywhere}.pplr small{line-height:1.45;display:block;margin-top:2px}.pplr .gchip{margin-left:4px}.ppl .btn.wide{margin-top:8px}
+.pplv{display:block;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:11px 0;font:inherit;font-size:14px;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}.pplv small{display:block;color:var(--muted);font-size:12.5px}.pplv b{color:var(--ink);font-weight:600}.pplv .hi b{color:var(--ok)}.pplo{cursor:pointer}

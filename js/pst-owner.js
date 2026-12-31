@@ -440,7 +440,7 @@ ${isNew ? `<p class="muted small">New products start with 0 in stock. Add stock 
       const now = [...last.values()].filter(e => !crawl.has(e.session)), n = now.length;
       box.querySelector("[data-livenum]").textContent = n;
       box.classList.toggle("on", n > 0);
-      const where = {}; now.forEach(e => { const k = e.product_key ? (names[e.product_key] || e.product_key) : String(e.path || "").replace(/^\//, "").replace(/\.html.*$/, "") || "home"; where[k] = (where[k] || 0) + 1; });
+      const where = {}; now.forEach(e => { const k = e.product_key ? (names[e.product_key] || e.product_key) : window.PPUPageProduct?.(e.path, names) || String(e.path || "").replace(/^\//, "").replace(/\.html.*$/, "") || "home"; where[k] = (where[k] || 0) + 1; });
       const apps = now.filter(e => e.app).length;
       box.querySelector("[data-livewhere]").textContent = n ? Object.entries(where).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, c]) => `${c} on ${k === "index" ? "home" : k}`).join(" · ") + (apps ? ` · ${apps} in the app` : "") + (crawl.size ? " · 1 crawler ignored" : "") : crawl.size ? "Nobody right now (1 crawler ignored)" : "Nobody right now";
     }
@@ -461,7 +461,7 @@ ${isNew ? `<p class="muted small">New products start with 0 in stock. Add stock 
     const bot = new Set(lone.filter(r => lone.filter(x => x.device === r.device && Math.abs(Number(x.seconds_ago) - Number(r.seconds_ago)) <= 90).length >= 4));
     rows = rows.filter(r => !bot.has(r) && !r.signed_in); // signed-in members are named in the Members signed in card below (pst-owner-mkt.js)
     if (!rows.length) { list.innerHTML = ""; return; }
-    const page = r => r.current_product ? (names[r.current_product] || r.current_product) : (String(r.current_path || "").replace(/^\//, "").replace(/\.html.*$/, "") || "home").replace(/^index$/, "home");
+    const page = r => r.current_product ? (names[r.current_product] || r.current_product) : window.PPUPageProduct?.(r.current_path, names) || (String(r.current_path || "").replace(/^\//, "").replace(/\.html.*$/, "") || "home").replace(/^index$/, "home");
     const ago = s => s < 60 ? "just now" : `${Math.round(s / 60)} min ago`;
     const who = r => r.signed_in ? `<b>${esc(r.name || r.email || "Member")}</b>${r.email ? `<small>${esc(r.email)}</small>` : ""}`
       : r.known_from_device ? `<b>Visitor</b><small>probably ${esc(r.name || r.email || "a member")}${r.email && r.name ? ` · ${esc(r.email)}` : ""} (signed in on this device before)</small>`
@@ -666,10 +666,14 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
   /* iPhone can keep reporting the short, keyboard-open height after typing, which would leave the frame (and the tabs) ending mid-screen.
      The real screen height gives it away (home-screen app, upright only): until iPhone recovers, the frame is given its full height. */
   const upright = matchMedia("(orientation:portrait)"), app = () => navigator.standalone === true || matchMedia("(display-mode:standalone)").matches;
+  /* Dec 31 2026 (Jeff): it can also stay short by just the clock area (about 60), leaving a gap under the tabs. The app draws behind the clock,
+     so there the frame must be the whole screen. topInset is 0 on phones and set-ups that keep the clock area to themselves. */
+  let probe = null;
+  const topInset = () => { if (!probe) { probe = document.createElement("div"); probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none"; root.appendChild(probe); } return probe.offsetHeight; };
   function fit() {
-    const b = document.body, up = shell() && upright.matches && !typing && !(vv && vv.scale > 1.01), stuck = up && app() && screen.height - window.innerHeight > 120;
+    const b = document.body, short = screen.height - window.innerHeight, up = shell() && upright.matches && !typing && !(vv && vv.scale > 1.01), stuck = up && app() && (short > 120 || short > 8 && topInset() > 0);
     if (up && !stuck) seen = window.innerHeight;
-    const full = seen > screen.height - 120 && seen <= screen.height ? seen : screen.height;
+    const full = topInset() > 0 ? screen.height : seen > screen.height - 120 && seen <= screen.height ? seen : screen.height;
     b.style.bottom = stuck ? "auto" : ""; b.style.height = stuck ? `${full}px` : "";
   }
   document.body.addEventListener("scroll", () => { if (shell() && !typing && document.body.scrollTop) document.body.scrollTop = 0; }, { passive: true }); // the frame itself never scrolls
@@ -680,7 +684,7 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
     const now = shell() && matchMedia("(pointer:coarse)").matches && !!document.activeElement?.matches?.(TEXT); if (now === typing) return;
     typing = now; root.classList.toggle("okb", now); fit(); if (!now) settleSoon();
   }
-  const later = () => setTimeout(sync, 0);
+  const later = () => setTimeout(() => { sync(); fit(); }, 0);
   ["focusin", "focusout", "click", "touchend"].forEach(n => document.addEventListener(n, later, { passive: true }));
   document.addEventListener("scroll", later, { passive: true });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { sync(); settleSoon(); } });

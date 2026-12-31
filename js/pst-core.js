@@ -364,7 +364,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     const c = store.get(CFG.cartKey, []);
     return Array.isArray(c) ? c.filter(i => i && typeof i.key === "string" && Number(i.quantity) > 0).map(i => ({ key: i.key, quantity: Math.min(9999, Math.max(1, Math.floor(Number(i.quantity)))) })) : [];
   }
-  function writeCart(c) { store.set(CFG.cartKey, c); refreshCount(); }
+  function writeCart(c) { store.set(CFG.cartKey, c); refreshCount(); bagSoon(); }
   /* ---------- built-in analytics (no cookies, no third parties; owner-only reports) ---------- */
   const ANALYTICS_OFF = () => PREVIEW || /^(owner|admin)/.test(document.body?.dataset.page || "") || /admin|owner|inventory|reports|products|customers|discounts|promotions|manual-order|report-writer|vendor(?!\.html)|catalog-ads|availability-requests|bulk-requests/.test(location.pathname.split("/").pop() || "");
   function ids() {
@@ -386,6 +386,19 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
         ref_host: ref && ref !== location.host ? ref : null, utm_source: s.utm.source || null, utm_medium: s.utm.medium || null, utm_campaign: s.utm.campaign || null, utm_content: s.utm.content || null,
         device: w < 700 ? "mobile" : w < 1100 ? "tablet" : "desktop", app: matchMedia("(display-mode: standalone)").matches || !!navigator.standalone };
       client().rpc("pst_track", { p }).then(() => {}, () => {});
+    } catch {}
+  }
+  // Dec 31 2026 (Jeff): Insights shows what's in visitors' bags. Sent when the bag changes, and on a page load when it hasn't been sent in the last hour.
+  let bagT = null;
+  function bagSoon() { clearTimeout(bagT); bagT = setTimeout(sendBag, 800); }
+  function sendBag() {
+    try {
+      if (ANALYTICS_OFF() || window.PST_DEMO || IS_BOT()) return;
+      const items = readCart().slice(0, 200).map(i => ({ key: i.key, qty: i.quantity })), sig = JSON.stringify(items), was = store.get("ppu_bag_sent", null);
+      if (was ? was.sig === sig && (!items.length || Date.now() - was.at < 36e5) : !items.length) return;
+      const w = innerWidth;
+      client().rpc("ppu_bag_save", { p: { visitor: ids().v, items, device: w < 700 ? "mobile" : w < 1100 ? "tablet" : "desktop", app: matchMedia("(display-mode: standalone)").matches || !!navigator.standalone } })
+        .then(r => { if (!r.error) store.set("ppu_bag_sent", { sig, at: Date.now() }); }, () => {});
     } catch {}
   }
   // Dec 24 2026 (Jeff): signed-in members check in on load, right after signing in, and every 2 minutes while the page is showing,
@@ -1436,7 +1449,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     else if (a === "minibag") miniBag();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("[data-bell]:not([hidden])")) refreshBell(); });
-  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
+  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); bagSoon(); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
 
   // v5.8: the exact words a customer agrees to when they turn on promo texts (saved with their opt-in)
   const SMS_CONSENT = "Text me deals and restocks from Patriot Peptides USA at this number. Up to 4 texts a month. Msg & data rates may apply. Reply STOP to cancel, HELP for help. Consent isn't required to buy.";

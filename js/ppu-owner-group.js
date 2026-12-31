@@ -241,12 +241,12 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
 <div class="gbtop"><button class="gback" type="button" data-glist>‹ Group orders</button>${open ? `<button class="gtext" type="button" data-gedit>Edit</button>` : ""}</div>
 <header class="gbhead"><span class="gbdate">${esc(day(g.order_date))}</span><h2 class="serif">${esc(g.title || "Group order")}</h2>${statusChip(g)}</header>
 ${open ? `<div class="gbcut${soon ? " soon" : ""}${past ? " past" : ""}">${IC.clock}<span>${past ? "Changes closed" : "Changes close"} <b>${esc(when(g.cutoff_at))}</b> PT</span>${left(g.cutoff_at) ? `<em>${left(g.cutoff_at)}</em>` : ""}</div>` : ""}
-<div class="gbstats"><div class="gbtot"><small>Order total</small><b>${money(tSales)}</b></div><div class="gbcounts"><span><b>${nOrders}</b> order${nOrders === 1 ? "" : "s"}<small>${inRows.length} partner${inRows.length === 1 ? "" : "s"}${lk.length ? ` · ${lk.length} linked` : ""}</small></span><span><b>${tKits}</b> kit${tKits === 1 ? "" : "s"}<small>${prods.length} product${prods.length === 1 ? "" : "s"}</small></span></div></div>
+<div class="gbstats"><div class="gbtot"><small>Partners pay</small><b>${money(tSales)}</b></div><div class="gbcounts"><span><b>${nOrders}</b> order${nOrders === 1 ? "" : "s"}<small>${inRows.length} partner${inRows.length === 1 ? "" : "s"}${lk.length ? ` · ${lk.length} linked` : ""}</small></span><span><b>${tKits}</b> kit${tKits === 1 ? "" : "s"}<small>${prods.length} product${prods.length === 1 ? "" : "s"}</small></span></div></div>
 ${open ? `<div class="gbact"><a class="gbbtn wa" href="https://wa.me/?text=${encodeURIComponent(groupMsg(g))}" target="_blank" rel="noopener">${IC.wa}<span>WhatsApp</span></a><button class="gbbtn" type="button" data-gcopy>${IC.link}<span>Copy link</span></button><button class="gbbtn" type="button" data-gmail>${IC.mail}<span>${g.announced_at ? "Email again" : "Email partners"}</span></button><button class="gbbtn" type="button" data-gremind>${IC.bell}<span>Remind now</span></button></div>
 <p class="gbmeta">${g.announced_at ? `Emailed ${esc(when(g.announced_at))}` : "Not emailed yet"} · ${g.reminded_at ? `reminder sent ${esc(when(g.reminded_at))}` : "reminder goes out about a day before the cutoff"}</p>` : ""}
 ${shut ? `<div class="gbnote" data-gshut><small>Closed out ${esc(day(new Date(g.closed_at).toLocaleDateString("en-CA", { timeZone: TZ })))}</small>${tracksOf(g).length && T ? T.linksHtml(tracksOf(g), { label: "Group shipment", box: tracksOf(g).length > 1 }) : ""}<button class="btn ghost sm" type="button" data-greopen style="margin-top:8px">Reopen</button></div>` : ""}
 ${g.note ? `<div class="gbnote"><small>Your note to partners</small><p>${esc(g.note)}</p></div>` : ""}
-${open ? `<button class="btn primary wide gbplace" type="button" data-gsubmit${nOrders ? "" : " disabled"}><span>Place the order</span><small>${nOrders} order${nOrders === 1 ? "" : "s"} · ${money(tSales)}</small></button><p class="gbmeta center">${past ? "The cutoff has passed." : "Closes changes now, even before the cutoff."} Partners get their payment email.</p>` : ""}
+${poBox()}${open ? `<button class="btn primary wide gbplace" type="button" data-gsubmit${nOrders ? "" : " disabled"}><span>Place the order</span><small>${nOrders} order${nOrders === 1 ? "" : "s"} · partners pay ${money(tSales)}</small>${poCosts().length ? `<small>${poCosts().length} PO${poCosts().length === 1 ? "" : "s"} · you pay ${money(poCosts().reduce((s, x) => s + x.t, 0))}</small>` : ""}</button><p class="gbmeta center">${past ? "The cutoff has passed." : "Closes changes now, even before the cutoff."} Partners get their payment email.</p>` : ""}
 ${g.status === "submitted" ? `${!groupPos().length && !storePos().length ? `<button class="btn ghost wide" type="button" data-gsavepo>Save the group buy PO</button>` : ""}
 <form class="gbtrack" data-gtrack><h3>Shipment tracking <span>partners see this on their group order · opens the carrier's site</span></h3>
 ${linkedPoCount() > 1 ? `<p class="muted small" style="margin:0">Each linked PO keeps its own tracking. Saving here updates the group shipment partners see, and does not change the other POs.</p>` : ""}
@@ -287,11 +287,25 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     const { data } = await db().from("pst_vendor_catalog_items").select("vendor_item_number,kit_cost").eq("vendor_id", vid).in("vendor_item_number", skus);
     (data || []).forEach(r => { if (r.kit_cost != null) out[String(r.vendor_item_number).toUpperCase()] = Number(r.kit_cost); }); return out;
   }
-  async function savePO(g) {
+  // Dec 31 2026 (Jeff): what he pays the supplier for every PO on this group order
+  const poCosts = () => [...groupPos().map(po => ({ no: po.po_number, who: po.vendor_name, off: po.status === "cancelled", t: poTotal(po), miss: (po.lines || []).some(l => l.kit_cost == null) })),
+    ...storePos().map(po => ({ no: po.po_number, who: po.vendor_name, off: /cancel/i.test(po.status || ""), t: po.total, miss: (po.items || []).some(i => i.cost == null) }))].filter(x => !x.off);
+  function poBox() {
+    const l = poCosts(); if (!l.length) return "";
+    return `<div class="gbsum" data-gpocost style="margin:0 0 12px">${l.map(x => `<div><span>${esc(x.no)}${window.PPUPoName ? PPUPoName.tag(x.no) : ""}${x.miss ? ` <span class="short">some items have no cost</span>` : ""}</span><b>${money(x.t)}</b></div>`).join("")}<div class="tot"><span>You pay for ${l.length === 1 ? "this PO" : `all ${l.length} POs`}</span><b data-gpototal>${money(l.reduce((s, x) => s + x.t, 0))}</b></div></div>`;
+  }
+  // kits already on this group's own GB- PO are not put on another one
+  function notOnPO(g, lines) {
+    const base = `GB-${String(g.order_date).replace(/-/g, "")}`, key = x => `${x.sku || x.name} ${amt(x.amount)}`.toUpperCase(), have = {};
+    groupPos().filter(po => po.status !== "cancelled" && String(po.po_number).startsWith(base)).forEach(po => (po.lines || []).forEach(l => { have[key(l)] = (have[key(l)] || 0) + Number(l.kits || 0); }));
+    return lines.map(x => { const k = key(x), used = Math.min(have[k] || 0, x.kits); have[k] = (have[k] || 0) - used; return { ...x, kits: x.kits - used }; }).filter(x => x.kits > 0);
+  }
+  async function savePO(g, onlyNew) {
     const v = vendors.find(x => x.id === g.supplier_vendor_id), base = `GB-${String(g.order_date).replace(/-/g, "")}`;
     const { data: taken } = await db().from("ppu_group_pos").select("po_number").like("po_number", `${base}%`);
     let no = base, i = 2; while ((taken || []).some(x => x.po_number === no)) no = `${base}-${i++}`;
-    const lines = byProduct().map(x => ({ sku: x.sku, name: x.name, amount: x.amount, pack: x.pack, kits: x.kits, kit_cost: costOf(x) }));
+    const all = byProduct(), use = onlyNew ? notOnPO(g, all) : all; if (onlyNew && all.length && !use.length) return null; // everything is on a PO already
+    const lines = use.map(x => ({ sku: x.sku, name: x.name, amount: x.amount, pack: x.pack, kits: x.kits, kit_cost: costOf(x) }));
     const u = await P.getUser().catch(() => null);
     const first = !linkedPoCount(), inherit = first ? poStore(tracksOf(g)) : { tracking: null, carrier: null };
     const { data, error } = await db().from("ppu_group_pos").insert({ group_id: g.id, po_number: no, vendor_id: v?.id || null, vendor_name: v?.company_name || null, lines, tracking: inherit.tracking, carrier: inherit.carrier, ordered_at: new Date().toLocaleDateString("en-CA", { timeZone: TZ }), created_by: u?.id || null }).select("*").single();
@@ -450,7 +464,7 @@ ${storeTaken.error ? `<p class="muted small">Store POs can be linked after serve
       if (!confirm(`Place the group order now?\n\n${n ? `${n} new partner order${n === 1 ? "" : "s"} will be created, awaiting payment, and ${window.PPUQuiet?.on ? "nobody is emailed, because Quiet changes is on" : "each partner gets an email with their total and how to pay"}.` : "No new partner orders are created."}${ride}${wait}\n\nPartners can't change their kits after this.`)) return;
       const { data, error } = await db().rpc("ppu_group_submit", { p_group: g.id }); if (error) throw error;
       const quiet = await hush(); let sent = 0; if (quiet) P.toast("Placed. Nobody was emailed. Use \"Resend payment emails\" when you're ready."); else try { sent = (await callMail("placed", g.id)).filter(x => x.ok).length; } catch (er) { P.toast(`Placed, but the payment emails didn't go: ${er.message}. Use "Resend payment emails".`); }
-      let po = null; try { po = await savePO(g); } catch (er) { P.toast(`Placed, but the group buy PO didn't save: ${er.message}. Use "Save the group buy PO".`); }
+      let po = null; try { po = await savePO(g, true); } catch (er) { P.toast(`Placed, but the group buy PO didn't save: ${er.message}. Use "Save the group buy PO".`); }
       if (sent) P.toast(`Placed: ${(data || []).length} order${(data || []).length === 1 ? "" : "s"} · ${sent} payment email${sent === 1 ? "" : "s"} sent${po ? ` · ${po.po_number} saved` : ""}`);
       await loadList(); openBoard(g.id);
     });

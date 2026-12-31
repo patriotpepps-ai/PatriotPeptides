@@ -23,13 +23,14 @@
 <textarea data-poptext rows="3" maxlength="300" placeholder="Type your message" aria-label="Message" style="width:100%;font-size:16px"></textarea>
 <button type="button" class="btn primary wide" data-popsend style="margin-top:10px">Send</button><p class="status" data-popstat role="status"></p></div>`, { label: "Messages" });
     const $ = s => w.querySelector(s), t = $("[data-poptext]"), st = $("[data-popstat]"), log = $("[data-poplog]"), who = { p_user: user || null, p_visitor: user ? null : visitor };
-    let shown = "", timer = null;
+    let shown = "", timer = null, misses = 0; const BAD = "Your connection dropped for a moment. Trying again…";
     async function load() {
       clearTimeout(timer); if (!w.isConnected || !log.isConnected) return drawBox();
       if (!document.hidden) {
         const { data, error } = await P.client().rpc("ppu_popup_thread", who);
-        if (error) { st.className = "status bad"; st.textContent = "Couldn't load the messages: " + error.message; }
+        if (error) { if (++misses >= 3 && !st.textContent.startsWith("Not sent")) { st.className = "status bad"; st.textContent = BAD; } } // one dropped check isn't worth a warning (Jeff)
         else {
+          misses = 0; if (st.textContent === BAD) { st.className = "status"; st.textContent = ""; }
           const html = (data || []).map(m => `<div style="margin:0 0 10px;text-align:${m.mine ? "right" : "left"}"><p style="display:inline-block;max-width:88%;margin:0;padding:9px 12px;border-radius:14px;text-align:left;white-space:pre-line;overflow-wrap:anywhere;${m.mine ? "background:#C8102E;color:#fff" : "background:rgba(127,140,180,.2)"}">${esc(m.body)}</p><br><small class="muted">${m.mine ? "You" : esc(name || "Visitor")} · ${esc(when(m.at))}${m.mine ? (m.seen_at ? " · Seen" : " · Not seen yet") : ""}</small></div>`).join("");
           if (html !== shown) { shown = html; log.innerHTML = html; log.scrollTop = log.scrollHeight; }
         }

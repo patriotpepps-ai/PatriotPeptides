@@ -85,7 +85,17 @@ ${series.map(s => `<polyline fill="none" stroke="${s.color}" stroke-width="2" st
   };
   const table = (head, rows) => rows.length ? `<div class="mktbl"><table><thead><tr>${head.map((h, i) => `<th${i ? ' class="n"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => `<td${i ? ' class="n"' : ""}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>` : `<p class="muted small">No data in this period yet.</p>`;
   let NAMES = {};
-  const pageName = p => { const s = String(p || "").replace(/\.html.*$/, ""), m = s.match(/-(pstp\d+)$/i); if (m && NAMES[m[1].toUpperCase()]) return NAMES[m[1].toUpperCase()]; return s === "index" || !s ? "Home" : s === "product" ? "Product page" : s.replace(/-pstp\d+$/, "").replace(/-/g, " ").replace(/^\w/, c => c.toUpperCase()); };
+  /* Dec 31 2026 (Jeff): a product's page by its product name, even when the visitor left before the product itself was counted.
+     pp-glw-pp-glw-70mg = that exact size; pp-glw = the only single vial we sell of it, or just "PP-2-TZ" when there are several sizes. */
+  const slug = t => String(t || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), SIZE = /\s+(10-vial kit.*|[\d.]+\s*(mg|ml|mcg|iu|g)?)$/i;
+  function productOf(path, names) {
+    const s = slug(String(path || "").replace(/^\//, "").replace(/\.html.*$/, "")).replace(/-plus/, "-").replace(/-$/, ""); if (!s) return "";
+    const all = Object.entries(names || {}), hit = all.filter(([k]) => s.endsWith("-" + slug(k))).sort((a, b) => b[0].length - a[0].length)[0]; if (hit) return hit[1];
+    const fam = all.map(x => String(x[1] || "")).filter(n => SIZE.test(n) && slug(n.replace(SIZE, "")) === s); if (!fam.length) return "";
+    const one = fam.filter(n => !/10-vial kit/i.test(n)); return one.length === 1 ? one[0] : fam[0].replace(SIZE, "");
+  }
+  window.PPUPageProduct = productOf;
+  const pageName = p => { const s = String(p || "").replace(/\.html.*$/, ""), pr = productOf(s, NAMES); if (pr) return pr; return s === "index" || !s ? "Home" : s === "product" ? "Product page" : s.replace(/-pstp\d+$/, "").replace(/-/g, " ").replace(/^\w/, c => c.toUpperCase()); };
   const group = (arr, key) => { const m = new Map(); arr.forEach(x => { const k = key(x); if (k == null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return [...m.entries()]; };
 
   const RANGES = [[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"]];

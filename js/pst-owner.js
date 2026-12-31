@@ -47,7 +47,7 @@
         : `<div class="empty"><h1 class="serif">Owners only</h1><p>This page is for Patriot Peptides USA staff. You're signed in as ${esc(me.email || "")}.</p><a class="btn ghost" href="index.html">Go to the shop</a></div>`;
       return;
     }
-    document.body.classList.add("oapp");
+    document.body.classList.add("oapp"); document.documentElement.classList.add("oshell");
     P.mountFlip?.("owner");
     root.innerHTML = `<header class="ohd"><div><small>Patriot Peptides USA</small><h1 class="serif" data-otitle>Today</h1></div><div class="ohr"><button class="btn ghost sm othb" type="button" data-othb aria-label="Switch light or dark"></button><button class="btn ghost sm" type="button" data-q="lookup" aria-label="Look up anything">${P.icon("search", 18)}</button><button class="btn ghost sm bell" type="button" data-bell data-act="inbox" aria-label="Notifications">${P.icon("bell", 18)}<i hidden>0</i></button><a class="btn ghost sm shopsw" href="index.html?from=owner" aria-label="Open the shop as a customer">${P.icon("shop", 18)}<span>Shop</span></a></div></header>
 ${window.PPUQuiet ? PPUQuiet.slot("on") : ""}<section class="opane" data-pane="today"><p class="vibe" data-vibe></p>${window.PPUIntake ? PPUIntake.slot() : ""}<div data-rels></div><div data-tix></div><div data-cheer></div><div data-alerts></div><div class="tiles otiles" data-stats></div>
@@ -646,56 +646,46 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
   });
   document.addEventListener("touchcancel", () => { pulling = false; d = 0; draw(); });
 })();
-/* Dec 29 2026 (Jeff): the bottom tabs got stuck partway up and scrolled with the page. iPhone can keep the shorter, keyboard-open
-   screen after typing or after coming back from Mail. The tabs step aside while typing (html.okb), then are pinned again. */
+/* Dec 30 2026 (Jeff): the bottom tabs still moved while scrolling. On phones the page itself no longer scrolls: #main scrolls inside a
+   fixed frame (html.oshell in patriot.css) and the tabs sit outside it, so scrolling can't carry them. window.scrollTo/scrollY and
+   document.scrollingElement point at #main here, so the rest of the app works unchanged. The tabs step aside while typing (html.okb). */
 (() => {
-  const root = document.documentElement, vv = window.visualViewport, phone = matchMedia("(pointer:coarse) and (max-width:899px)");
+  const root = document.documentElement, main = document.getElementById("main"), vv = window.visualViewport, small = matchMedia("(max-width:899px)");
   const TEXT = "textarea,select,[contenteditable=true],input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]):not([type=range]):not([type=color])";
-  let typing = false, touching = false, timers = [], idle;
-  const bar = () => document.querySelector(".otabbar");
-  /* Dec 30 2026: iPhone can also keep reporting the short, keyboard-open height itself, so the tabs look right to the checks below while
-     sitting mid-screen. The real screen height gives it away (home-screen app, upright only). Until iPhone recovers, the tabs are placed on
-     the page at the true bottom and follow the scroll. */
+  if (!main) return;
+  const real = window.scrollTo.bind(window), realY = () => root.scrollTop || document.body.scrollTop || 0;
+  const shell = () => small.matches && document.body.classList.contains("oapp");
+  const docEl = Object.getOwnPropertyDescriptor(Document.prototype, "scrollingElement")?.get;
+  const wy = Object.getOwnPropertyDescriptor(window, "scrollY")?.get, wx = Object.getOwnPropertyDescriptor(window, "scrollX")?.get;
+  Object.defineProperty(document, "scrollingElement", { configurable: true, get: () => shell() ? main : docEl ? docEl.call(document) : root });
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => shell() ? main.scrollTop : wy ? wy.call(window) : realY() });
+  Object.defineProperty(window, "scrollX", { configurable: true, get: () => shell() ? 0 : wx ? wx.call(window) : 0 });
+  window.scrollTo = (...a) => shell() ? main.scrollTo(...a) : real(...a);
+  main.addEventListener("scroll", () => { if (shell()) document.dispatchEvent(new Event("scroll", { bubbles: true })); }, { passive: true });
+  let typing = false, timers = [], seen = 0;
+  /* iPhone can keep reporting the short, keyboard-open height after typing, which would leave the frame (and the tabs) ending mid-screen.
+     The real screen height gives it away (home-screen app, upright only): until iPhone recovers, the frame is given its full height. */
   const upright = matchMedia("(orientation:portrait)"), app = () => navigator.standalone === true || matchMedia("(display-mode:standalone)").matches;
-  let floating = false, seen = 0, raf = 0;
-  const short = () => app() && phone.matches && upright.matches && !typing && !(vv && vv.scale > 1.01) && screen.height - window.innerHeight > 120;
-  function place() {
-    const b = bar(); if (!b) return;
-    if (!short()) {
-      if (upright.matches && !typing) seen = Math.max(seen, window.innerHeight);
-      if (floating) { floating = false; ["position", "top", "bottom", "overflow"].forEach(k => { b.style[k] = ""; }); document.body.style.minHeight = ""; }
-      return;
-    }
+  function fit() {
+    const b = document.body, up = shell() && upright.matches && !typing && !(vv && vv.scale > 1.01), stuck = up && app() && screen.height - window.innerHeight > 120;
+    if (up && !stuck) seen = window.innerHeight;
     const full = seen > screen.height - 120 && seen <= screen.height ? seen : screen.height;
-    if (!floating) { floating = true; document.body.style.minHeight = `${full}px`; Object.assign(b.style, { position: "absolute", bottom: "auto", top: "0px", overflow: "hidden" }); }
-    const want = Math.min((vv ? vv.offsetTop : 0) + full, document.body.getBoundingClientRect().bottom); // never past the page end, or the page would keep growing
-    b.style.top = `${(parseFloat(b.style.top) || 0) + want - b.getBoundingClientRect().bottom}px`;
+    b.style.bottom = stuck ? "auto" : ""; b.style.height = stuck ? `${full}px` : "";
   }
-  const follow = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; place(); }); };
-  window.addEventListener("scroll", follow, { passive: true }); window.addEventListener("resize", follow);
-  vv?.addEventListener("scroll", follow);
-  function pin() {
-    const b = bar(); if (!b || typing || !phone.matches) return;
-    place();
-    b.style.display = "none"; void b.offsetHeight; b.style.display = ""; // attaches it to the screen again
-    if (touching || document.body.classList.contains("noscroll") || (vv && vv.scale > 1.01)) return;
-    const x = window.scrollX, y = window.scrollY; // a scroll to the same spot does nothing, so move one pixel and back
-    window.scrollTo(x, y > 0 ? y - 1 : 1); requestAnimationFrame(() => { if (!touching) window.scrollTo(x, y); });
-  }
-  const repin = () => { timers.forEach(clearTimeout); timers = [...[60, 400].map(t => setTimeout(pin, t)), setTimeout(place, 900)]; }; // the keyboard takes about a third of a second to close
+  document.body.addEventListener("scroll", () => { if (shell() && !typing && document.body.scrollTop) document.body.scrollTop = 0; }, { passive: true }); // the frame itself never scrolls
+  // the iPhone keyboard can push the whole frame up and leave it there: put it back once typing is done
+  const settle = () => { fit(); if (shell() && !typing && !(vv && vv.scale > 1.01)) { root.scrollTop = 0; document.body.scrollTop = 0; real(0, 0); } };
+  const settleSoon = () => { timers.forEach(clearTimeout); timers = [60, 400, 900].map(t => setTimeout(settle, t)); }; // the keyboard takes about a third of a second to close
   function sync() { // asks what has focus right now, so the tabs can't stay hidden if a field is removed while typing
-    const now = phone.matches && !!document.activeElement?.matches?.(TEXT); if (now === typing) return;
-    typing = now; root.classList.toggle("okb", now); if (!now) repin();
+    const now = shell() && matchMedia("(pointer:coarse)").matches && !!document.activeElement?.matches?.(TEXT); if (now === typing) return;
+    typing = now; root.classList.toggle("okb", now); fit(); if (!now) settleSoon();
   }
   const later = () => setTimeout(sync, 0);
-  ["focusin", "focusout", "click"].forEach(n => document.addEventListener(n, later));
-  document.addEventListener("touchstart", () => { touching = true; }, { passive: true });
-  ["touchend", "touchcancel"].forEach(n => document.addEventListener(n, e => { touching = !!e.touches?.length; later(); }, { passive: true }));
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { touching = false; sync(); repin(); } });
-  window.addEventListener("pageshow", () => { sync(); repin(); });
-  window.addEventListener("orientationchange", repin);
-  vv?.addEventListener("resize", () => { sync(); if (!typing) repin(); });
-  window.addEventListener("scroll", () => { clearTimeout(idle); idle = setTimeout(() => { // still off after a scroll stops: pin it
-    sync(); place(); const b = bar(); if (!b || floating || typing || touching || !phone.matches || (vv && vv.scale > 1.01)) return;
-    if ((vv && vv.offsetTop > 1) || Math.abs(b.getBoundingClientRect().bottom - window.innerHeight) > 2) pin(); }, 180); }, { passive: true });
+  ["focusin", "focusout", "click", "touchend"].forEach(n => document.addEventListener(n, later, { passive: true }));
+  document.addEventListener("scroll", later, { passive: true });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { sync(); settleSoon(); } });
+  window.addEventListener("pageshow", () => { sync(); settleSoon(); });
+  window.addEventListener("orientationchange", settleSoon);
+  window.addEventListener("resize", fit);
+  vv?.addEventListener("resize", () => { sync(); if (!typing) settleSoon(); });
 })();

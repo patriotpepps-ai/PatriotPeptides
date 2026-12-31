@@ -424,26 +424,43 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   /* Dec 31 2026 (Jeff): a message he sends from Insights pops up here within about 10 seconds (ppu_popup_next, only while the page is showing). */
   function popWatch() {
     if (ANALYTICS_OFF() || window.PST_DEMO || IS_BOT()) return;
-    let busy = false;
+    let busy = false, last = 0;
     const look = async () => {
-      if (busy || document.hidden || document.querySelector(".ppumsg,#gate")) return; busy = true;
+      const talking = document.querySelector(".ppumsg[data-talking]"); // they wrote back: look more often, so his answer comes quickly
+      if (busy || document.hidden || document.querySelector("#gate") || Date.now() - last < (talking ? 3500 : 9500)) return; busy = true; last = Date.now();
       try {
         const v = ids().v, { data } = await client().rpc("ppu_popup_next", { p_visitor: v });
-        if (data?.id && !document.hidden) { showMsg(data.body); client().rpc("ppu_popup_seen", { p_id: data.id, p_visitor: v }).then(() => {}, () => {}); }
+        if (data?.id && !document.hidden) { showMsg(data, v); await client().rpc("ppu_popup_seen", { p_id: data.id, p_visitor: v }); }
       } catch {}
       busy = false;
     };
-    setTimeout(look, 1500); setInterval(look, 10e3); document.addEventListener("visibilitychange", look);
+    setTimeout(look, 1500); setInterval(look, 2e3); document.addEventListener("visibilitychange", look);
   }
-  function showMsg(body) {
+  /* Dec 31 2026 (Jeff): they can write back. The reply goes to his bell, phone and Insights (ppu_popup_reply); his next message joins the same box. */
+  function showMsg(m, visitor) {
+    const mine = "margin:0 0 10px auto;background:#C8102E;color:#fff", his = "margin:0 auto 10px 0;background:rgba(127,140,180,.18)";
+    const line = (t, st) => { const d = document.createElement("p"); d.style.cssText = `max-width:88%;width:fit-content;padding:10px 13px;border-radius:14px;font-size:17px;line-height:1.4;text-align:left;white-space:pre-line;overflow-wrap:anywhere;${st}`; d.textContent = t; return d; };
+    const open = document.querySelector(".ppumsg");
+    if (open) { const log = open.querySelector("#ppumsgb"); log.appendChild(line(m.body, his)); open.dataset.id = m.id; open.querySelector("[data-msgst]").textContent = ""; log.scrollTop = log.scrollHeight; document.dispatchEvent(new CustomEvent("ppu:message")); return; }
     const w = document.createElement("div"), was = document.activeElement; w.className = "ppumsg";
     w.setAttribute("role", "alertdialog"); w.setAttribute("aria-modal", "true"); w.setAttribute("aria-labelledby", "ppumsgh"); w.setAttribute("aria-describedby", "ppumsgb");
     w.style.cssText = "position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;background:rgba(6,10,30,.55);padding:16px";
     w.innerHTML = `<div style="width:100%;max-width:400px;max-height:86vh;overflow:auto;background:var(--card,#0f1733);color:var(--ink,#fff);border:1px solid var(--line,#2a3566);border-top:4px solid #C8102E;border-radius:18px;padding:22px 20px 18px;box-shadow:0 18px 50px rgba(0,0,0,.45);text-align:center">
 <img src="${EMB2}" alt="" width="52" height="52" style="display:block;margin:0 auto 10px"><h2 id="ppumsgh" style="margin:0 0 8px;font-size:13px;letter-spacing:.08em;font-weight:700">MESSAGE FROM PATRIOT PEPTIDES USA</h2>
-<p id="ppumsgb" style="margin:0 0 16px;font-size:18px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere">${esc(body)}</p><button type="button" class="btn primary wide">OK</button></div>`;
-    const ok = w.querySelector("button"), close = () => { w.remove(); document.removeEventListener("keydown", key, true); was?.focus?.({ preventScroll: true }); };
-    const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "Tab") { e.preventDefault(); ok.focus(); } };
+<div id="ppumsgb" aria-live="polite" style="max-height:38vh;overflow:auto;margin:0 0 10px"></div>
+<form><textarea rows="2" maxlength="500" aria-label="Write back to Jeff" placeholder="Write back to Jeff" style="width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line,#2a3566);background:var(--bg,#0a1020);color:inherit;resize:none"></textarea>
+<p data-msgst role="status" style="margin:6px 0 10px;font-size:14px;min-height:1.3em"></p><div style="display:flex;gap:10px"><button type="button" class="btn ghost" data-msgx style="flex:1">Close</button><button type="submit" class="btn primary" style="flex:1">Send</button></div></form></div>`;
+    w.dataset.id = m.id; const log = w.querySelector("#ppumsgb"); log.appendChild(line(m.body, his));
+    const ok = w.querySelector("[data-msgx]"), f = w.querySelector("form"), box = f.querySelector("textarea"), send = f.querySelector("[type=submit]"), st = w.querySelector("[data-msgst]");
+    const close = () => { w.remove(); document.removeEventListener("keydown", key, true); was?.focus?.({ preventScroll: true }); };
+    const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "Tab") { const a = [box, ok, send], i = a.indexOf(document.activeElement); e.preventDefault(); a[(i + (e.shiftKey ? a.length - 1 : 1)) % a.length].focus(); } };
+    f.addEventListener("submit", async e => {
+      e.preventDefault(); const t = box.value.trim(); if (!t) { st.textContent = "Type a message first."; return; }
+      send.disabled = true; st.textContent = "Sending…"; let error = null;
+      try { ({ error } = await client().rpc("ppu_popup_reply", { p_id: w.dataset.id, p_visitor: visitor, p_body: t })); } catch (x) { error = x; }
+      send.disabled = false; if (error) { st.textContent = "Not sent: " + (error.message || "please try again."); return; }
+      box.value = ""; log.appendChild(line(t, mine)); log.scrollTop = log.scrollHeight; w.dataset.talking = ""; st.textContent = "Sent to Jeff. Keep this open and his answer shows here.";
+    });
     ok.onclick = close; document.addEventListener("keydown", key, true); document.body.appendChild(w); ok.focus({ preventScroll: true });
     document.dispatchEvent(new CustomEvent("ppu:message"));
   }

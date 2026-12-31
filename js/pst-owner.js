@@ -468,7 +468,7 @@ ${isNew ? `<p class="muted small">New products start with 0 in stock. Add stock 
       : `<b>Visitor</b><small>not signed in${r.came_from ? ` · came from ${esc(r.came_from)}` : ""}</small>`;
     const tags = r => [r.is_partner ? `<span class="gchip">Partner</span>` : "", r.in_checkout ? `<span class="gchip warn">In checkout</span>` : r.added_to_bag ? `<span class="gchip ok">${r.added_to_bag} in bag</span>` : ""].join(" ");
     list.innerHTML = `<div class="gbox" style="margin:8px 0 14px"><table class="pctab"><thead><tr><th>Who</th><th>Looking at</th><th>Seen</th></tr></thead><tbody>${rows.map(r => `<tr>
-<td>${who(r)} ${tags(r)}</td>
+<td>${who(r)} ${tags(r)}${window.PPUPopup && r.visitor ? `<p style="margin:6px 0 0">${window.PPUPopup.button({ visitor: r.visitor })}</p>` : ""}</td>
 <td>${esc(page(r))}<small class="muted"> · ${r.pages} page${r.pages === 1 ? "" : "s"}${(r.products_viewed || []).length > 1 ? ` · viewed ${r.products_viewed.length} products` : ""}</small></td>
 <td><small>${ago(r.seconds_ago)} · ${esc(r.app ? "app" : (r.device || ""))}</small></td></tr>`).join("")}</tbody></table></div>`;
   }

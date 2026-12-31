@@ -4,14 +4,19 @@
 (function () {
   "use strict";
   const P = window.PST, { esc } = P;
-  const QUICK = [["Review credit", "Thanks for your review! $10 store credit was just added to your account. Check \"Use my store credit\" in your bag to use it."],
-    ["Need help?", "Hi, it's Jeff at Patriot Peptides USA. If you need help with anything, just reply to any of our emails."],
-    ["Thank you", "Thanks for shopping with Patriot Peptides USA!"]];
+  // name, message, who it's for ("m" = signed-in members only, "v" = not signed in only). Help messages point to the store's chat button, which reaches Jeff.
+  const CHAT = "Tap the red chat button and choose \"Talk to Jeff live.\"";
+  const QUICK = [["Can I help?", `Hi, it's Jeff at Patriot Peptides USA. Can I help you with anything? ${CHAT}`],
+    ["Need some help?", `Hi, it's Jeff at Patriot Peptides USA. Do you need some help? ${CHAT}`],
+    ["Checkout help", `Hi, it's Jeff at Patriot Peptides USA. Do you need a hand checking out? ${CHAT}`],
+    ["Thank you", "Thanks for shopping with Patriot Peptides USA!"],
+    ["Welcome 10%", "Welcome to Patriot Peptides! Enjoy 10% off your first order. Create a free account and use code WELCOME10.", "v"],
+    ["Review credit", "Thanks for your review! $10 store credit was just added to your account. Check \"Use my store credit\" in your bag to use it.", "m"]];
   const button = m => `<button type="button" class="btn ghost sm" ${m.user ? `data-pop-user="${esc(m.user)}"` : `data-pop-visitor="${esc(m.visitor)}"`} data-pop-name="${esc(m.name || "")}">Send message</button>`;
   function compose(user, visitor, name) {
     const w = P.sheet(`<div class="osheet"><div class="oshead"><div><small class="muted">Pop-up message</small><h2 class="serif" style="overflow-wrap:anywhere">${esc(name || "Visitor, not signed in")}</h2></div></div>
 <div data-popform><p class="muted small">It pops up on their screen in about 10 seconds. If they've left, it shows if they come back within 24 hours.</p>
-<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">${QUICK.map((q, i) => user || i === 2 ? `<button type="button" class="btn ghost sm" data-popq="${i}">${esc(q[0])}</button>` : "").join("")}</div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">${QUICK.map((q, i) => !q[2] || q[2] === (user ? "m" : "v") ? `<button type="button" class="btn ghost sm" data-popq="${i}">${esc(q[0])}</button>` : "").join("")}</div>
 <textarea data-poptext rows="4" maxlength="300" placeholder="Type your message" aria-label="Message" style="width:100%;font-size:16px"></textarea>
 <button type="button" class="btn primary wide" data-popsend style="margin-top:10px">Send</button></div><p class="status" data-popstat role="status"></p></div>`, { label: "Send a message" });
     const $ = s => w.querySelector(s), t = $("[data-poptext]"), st = $("[data-popstat]");

@@ -1110,7 +1110,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     if (force) { try { sessionStorage.removeItem(PROMO_PILL_X); } catch {} dismissed = ""; }
     if (dismissed === code) { pill?.remove(); return; }
     if (!pill) { pill = document.createElement("div"); pill.className = "promopill"; pill.dataset.promoPill = ""; pill.setAttribute("role", "status"); grid.insertAdjacentElement("beforebegin", pill); }
-    pill.innerHTML = `<span>Code <b>${esc(code)}</b> active — discount applies automatically in your bag</span><button type="button" class="promopillx" data-promo-pill-x aria-label="Dismiss">×</button>`;
+    pill.innerHTML = `<span>Code <b>${esc(code)}</b> is saved and applies in your bag. Percent-off codes don't come off wholesale kits.</span><button type="button" class="promopillx" data-promo-pill-x aria-label="Dismiss">×</button>`;
   }
   function scrollToSale() {
     const t = document.querySelector("[data-grid]") || document.getElementById("main");
@@ -1136,7 +1136,12 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     }
     scrollToSale();
   });
-  const bootPromoUi = () => { if (promoFromLink) showPromoToast(promoFromLink); mountPromoPill(); };
+  // Dec 31 2026 (Jeff): a code saved on a phone kept saying "active" after it was turned off. Ask first, and forget it if it's off or expired (99bi).
+  const bootPromoUi = async () => {
+    const code = activePromoCode(); if (!code) return;
+    try { const { data, error } = await client().rpc("ppu_code_state", { p_code: code }); if (error || data === "later") return; if (data === "dead") { if (activePromoCode() === code) pendingCode.clear(); return; } } catch { return; }
+    if (promoFromLink) showPromoToast(promoFromLink); mountPromoPill();
+  };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootPromoUi);
   else bootPromoUi();
   // v5.2: real scroll lock for sheets on iPhone (overflow:hidden alone lets the page underneath scroll and shift fixed bars)

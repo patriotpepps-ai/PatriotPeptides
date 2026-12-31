@@ -121,6 +121,8 @@ ${pkBox()}
     return `<div class="smsopt"><label class="chk"><input type="checkbox" data-sms ${smsOn ? "checked" : ""}><span>${esc(P.SMS_CONSENT)} <a href="privacy.html#texts" target="_blank" rel="noopener">Privacy</a></span></label>
 ${smsOn ? (has && !smsCustom ? `<p class="muted small">Texts go to ${esc(P.fmtPhone(profile.phone))}. <button type="button" class="linkish" data-smsedit>Use a different number</button></p>` : `<input data-smsph type="tel" inputmode="tel" autocomplete="tel" placeholder="Mobile number" value="${esc(smsPhone)}" aria-label="Mobile number for texts">`) : ""}</div>`;
   }
+  // Dec 31 2026: a pop-up message may say credit was just added, so the bag picks it up without a refresh
+  document.addEventListener("ppu:message", async () => { if (!user || busy || !$("[data-side]")) return; const c = await P.creditBalance().catch(() => credit); if (c !== credit && !busy) { credit = c; redrawSide(); } });
   const redrawSide = () => { const s = $("[data-side]"); if (s) s.innerHTML = sideHtml(); };
 
   async function load() {

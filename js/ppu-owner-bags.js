@@ -17,7 +17,7 @@
 <br><small>${s(b.items.reduce((n, i) => n + i.qty, 0), "item")}${v ? ` · about ${money(v)}` : ""} · ${b.now ? "here now" : `last here ${ago(b.last_seen)}`}</small></summary>
 <div style="padding:8px 0 0 14px;overflow-wrap:anywhere">${b.items.map(i => `<div style="display:flex;justify-content:space-between;gap:12px;padding:3px 0"><span>${esc(nm(i.key))} ×${i.qty}</span>${PRICE[i.key] ? `<span style="white-space:nowrap">${money(PRICE[i.key] * i.qty)}</span>` : ""}</div>`).join("")}
 <p class="muted small" style="margin:8px 0 0">Bag last changed ${ago(b.updated_at)}<br>${[s(b.visits, "visit") + " in 30 days", dev, b.came_from ? `came from ${esc(b.came_from)}` : ""].filter(Boolean).join(" · ")}${looked.length ? `<br>Also looked at: ${esc(list(looked, 8))}` : ""}${b.searched?.length ? `<br>Searched for: ${esc(list(b.searched, 6))}` : ""}</p>
-${b.user_id ? `<p style="margin:8px 0 0"><button type="button" class="btn ghost sm" data-ppl="${esc(b.user_id)}">See activity</button></p>` : ""}</div></details>`;
+${b.user_id ? `<p style="margin:8px 0 0"><button type="button" class="btn ghost sm" data-ppl="${esc(b.user_id)}">See activity</button>${b.now && !b.probably && window.PPUPopup ? ` ${window.PPUPopup.button({ user: b.user_id, name: who })}` : ""}</p>` : ""}</div></details>`;
   }
   function render(box) {
     const tot = rows.reduce((n, b) => n + worth(b), 0), pop = new Map();

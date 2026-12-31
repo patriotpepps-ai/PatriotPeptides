@@ -68,7 +68,7 @@ ${CARDS.map(([k, t, d, f]) => { const a = data[k] || [], cut = all.has(k) ? a : 
     let n = 15;
     const w = P.sheet(`<div class="osheet"><div class="oshead"><div><small class="muted">${esc(who.kind || "Customer")}${d.joined ? ` · joined ${esc(P.fmtDate(d.joined))}` : ""}</small><h2 class="serif">${esc(name)}</h2></div></div>
 <div class="tiles"><div class="tile"><small>Paid orders</small><b>${paid.length}</b><span class="muted small">${money(paid.reduce((t, o) => t + Number(o.total || 0), 0))}</span></div><div class="tile"><small>Visits, 90 days</small><b>${v.length}${d.events.length >= 400 ? "+" : ""}</b><span class="muted small">${v.length ? `last ${ago(d.events[0].at)}` : "none"}</span></div></div>
-<button class="btn ghost sm wide" type="button" data-pplcust style="margin-top:12px">Open customer page</button>
+<button class="btn ghost sm wide" type="button" data-pplcust style="margin-top:12px">Open customer page</button>${window.PPUPopup ? `<p style="margin:8px 0 0">${window.PPUPopup.button({ user: id, name })}</p>` : ""}
 <h3 class="kick" style="margin-top:18px">Activity</h3><div data-pplfeed></div><p class="muted small">Shows visits where they were signed in, or used a phone or computer only they sign in on.</p></div>`, { label: name });
     w.classList.add("full");
     const box = w.querySelector("[data-pplfeed]"), show = () => { box.innerHTML = feed.length ? feed.slice(0, n).map(f => f.html).join("") + (feed.length > n ? `<button type="button" class="btn ghost sm wide" data-pplmore>Show older</button>` : "") : `<p class="muted small">Nothing recorded yet.</p>`; }; show();

@@ -421,6 +421,32 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
       client().auth.onAuthStateChange(ev => { if (ev === "SIGNED_IN") setTimeout(seen, 0); });
     } catch {}
   }
+  /* Dec 31 2026 (Jeff): a message he sends from Insights pops up here within about 10 seconds (ppu_popup_next, only while the page is showing). */
+  function popWatch() {
+    if (ANALYTICS_OFF() || window.PST_DEMO || IS_BOT()) return;
+    let busy = false;
+    const look = async () => {
+      if (busy || document.hidden || document.querySelector(".ppumsg,#gate")) return; busy = true;
+      try {
+        const v = ids().v, { data } = await client().rpc("ppu_popup_next", { p_visitor: v });
+        if (data?.id && !document.hidden) { showMsg(data.body); client().rpc("ppu_popup_seen", { p_id: data.id, p_visitor: v }).then(() => {}, () => {}); }
+      } catch {}
+      busy = false;
+    };
+    setTimeout(look, 1500); setInterval(look, 10e3); document.addEventListener("visibilitychange", look);
+  }
+  function showMsg(body) {
+    const w = document.createElement("div"), was = document.activeElement; w.className = "ppumsg";
+    w.setAttribute("role", "alertdialog"); w.setAttribute("aria-modal", "true"); w.setAttribute("aria-labelledby", "ppumsgh"); w.setAttribute("aria-describedby", "ppumsgb");
+    w.style.cssText = "position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;background:rgba(6,10,30,.55);padding:16px";
+    w.innerHTML = `<div style="width:100%;max-width:400px;max-height:86vh;overflow:auto;background:var(--card,#0f1733);color:var(--ink,#fff);border:1px solid var(--line,#2a3566);border-top:4px solid #C8102E;border-radius:18px;padding:22px 20px 18px;box-shadow:0 18px 50px rgba(0,0,0,.45);text-align:center">
+<img src="${EMB2}" alt="" width="52" height="52" style="display:block;margin:0 auto 10px"><h2 id="ppumsgh" style="margin:0 0 8px;font-size:13px;letter-spacing:.08em;font-weight:700">MESSAGE FROM PATRIOT PEPTIDES USA</h2>
+<p id="ppumsgb" style="margin:0 0 16px;font-size:18px;line-height:1.45;white-space:pre-line;overflow-wrap:anywhere">${esc(body)}</p><button type="button" class="btn primary wide">OK</button></div>`;
+    const ok = w.querySelector("button"), close = () => { w.remove(); document.removeEventListener("keydown", key, true); was?.focus?.({ preventScroll: true }); };
+    const key = e => { if (e.key === "Escape") { e.stopPropagation(); close(); } else if (e.key === "Tab") { e.preventDefault(); ok.focus(); } };
+    ok.onclick = close; document.addEventListener("keydown", key, true); document.body.appendChild(w); ok.focus({ preventScroll: true });
+    document.dispatchEvent(new CustomEvent("ppu:message"));
+  }
   // Dec 15 2026: carrier tracking page for a number (carrier given, or guessed from the number's shape; anything else → 17TRACK, which covers international mail)
   function trackLink(num, carrier) {
     const n = String(num || "").replace(/\s+/g, ""), e = encodeURIComponent(n); let c = String(carrier || "").toLowerCase();
@@ -1448,7 +1474,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     else if (a === "minibag") miniBag();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("[data-bell]:not([hidden])")) refreshBell(); });
-  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); bagSoon(); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
+  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); bagSoon(); popWatch(); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
 
   // v5.8: the exact words a customer agrees to when they turn on promo texts (saved with their opt-in)
   const SMS_CONSENT = "Text me deals and restocks from Patriot Peptides USA at this number. Up to 4 texts a month. Msg & data rates may apply. Reply STOP to cancel, HELP for help. Consent isn't required to buy.";

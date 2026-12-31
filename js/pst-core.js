@@ -1003,8 +1003,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
         $("#drawer nav")?.insertAdjacentHTML("afterend", `<div class="dsign"><span>Signed in as <b>${esc(u.email || "")}</b></span><button type="button" class="btn ghost wide" data-signout-g>Sign out</button></div>`);
         if (await isAdmin(u)) { // same as his old header: staff see an Admin link (plus the order inbox)
           a.insertAdjacentHTML("beforebegin", `<details class="ownmenu" data-adminlink><summary>Owner</summary><div><a href="owner.html">Owner app</a><a href="admin.html">Admin dashboard</a></div></details>`);
-          // owner-only bar with the Shop | Owner switch (phones too), and remember this page so the owner app's "Shop" comes back here
-          try { sessionStorage.setItem("pst-last-shop", (location.pathname.split("/").pop() || "index.html") + location.search); } catch {}
+          // owner-only bar with the Shop | Owner switch (phones too)
           mountFlip("shop");
           document.addEventListener("click", e => { const d = document.querySelector(".ownmenu[open]"); if (d && !d.contains(e.target)) d.open = false; });
           $("#drawer nav")?.insertAdjacentHTML("afterbegin", `<details open><summary>Store owner</summary><a href="owner.html">Owner app (phone)</a><a href="admin.html">Admin dashboard</a></details>`);
@@ -1019,8 +1018,8 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
 
   /* ---------- Shop | Owner switch (store owner only) ---------- */
   function flipper(on) {
-    let back = "index.html"; try { back = sessionStorage.getItem("pst-last-shop") || back; } catch {}
-    return `<nav class="flip" aria-label="Switch between the shop and the owner app"><a href="${esc(back)}"${on === "shop" ? ' aria-current="page" class="on"' : ""}>Shop</a><a href="owner.html"${on === "owner" ? ' aria-current="page" class="on"' : ""}>Owner</a></nav>`;
+    // Dec 31 2026 (Jeff): Shop always opens the front page. It used to reopen the last page, even a "See what they see" one
+    return `<nav class="flip" aria-label="Switch between the shop and the owner app"><a href="index.html"${on === "shop" ? ' aria-current="page" class="on"' : ""}>Shop</a><a href="owner.html"${on === "owner" ? ' aria-current="page" class="on"' : ""}>Owner</a></nav>`;
   }
   /* Floating, movable switch: drag the grip to put it anywhere; each device remembers its own spot (screens differ) */
   const FLIPKEY = "ppu-flip-pos";

@@ -195,6 +195,7 @@ function trackCard(a:any){if(!(a.trackingNumber||a.trackingUrl))return ""; retur
 // Vendors, Partners and Business Partners don't earn the credit (server/sql/99bc_review_credit.sql), so they get the ask without it.
 const NEW_ORDER=["order_received","order_placed","hand_requested","custom_payment"];
 const reviewAsk=(credit:boolean)=>credit?"When your order arrives, please leave a review. You'll get $10 store credit to use on your next purchase.":"When your order arrives, please leave a review.";
+const NO_WHOLESALE="Percent-off codes don't apply to wholesale kits."; // a friend's $10 REF code and FREESHIP still do (Jeff)
 async function earnsReviewCredit(email:string,prof:Rec){ // unsure = no promise
   if(!prof?.user_id)return false;
   try{const off=await sbRpc("ppu_review_credit_off",{p_emails:[...new Set([email,first(prof.email,email)].map(e=>e.toLowerCase()))]}); return Array.isArray(off)&&!off.length;}catch(_){return false;}
@@ -216,7 +217,7 @@ function customerEmail(args:any){
   const rateHref=args.rateUrl&&args.orderNo&&/delivered/.test(String(args.type))?`${args.rateUrl}?order=${encodeURIComponent(args.orderNo)}`:"";
   const rate=rateHref?card(`<p style="margin:0;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#6b7385">How did we do?</p><p style="margin:6px 0 2px;font-size:30px;line-height:1;letter-spacing:4px"><a href="${esc(rateHref)}" style="color:#E8B23A;text-decoration:none">&#9733;&#9733;&#9733;&#9733;</a></p><p style="margin:6px 0 12px;font-size:14px;line-height:1.5;color:#3a4356">Rate this order on accuracy, shipping speed, packaging and communication. Four taps, about 20 seconds.</p>${btn(rateHref,"Rate your order",NAVY_DEEP)}`,"#fffaf0","#f1e2bd"):"";
   const ask=NEW_ORDER.includes(String(args.type))?reviewAsk(args.reviewCredit===true):"";
-  const thanks=ask?card(`<p style="margin:0 0 6px;font-size:17px;font-weight:800;color:${NAVY_DEEP}">Thank you for your purchase.</p><p style="margin:0;font-size:15px;line-height:1.55;color:${INK}">${esc(ask)}</p>`,"#f4f6fb","#d9deea"):"";
+  const thanks=ask?card(`<p style="margin:0 0 6px;font-size:17px;font-weight:800;color:${NAVY_DEEP}">Thank you for your purchase.</p><p style="margin:0;font-size:15px;line-height:1.55;color:${INK}">${esc(ask)}</p>${args.reviewCredit===true&&!custom?`<p style="margin:10px 0 0;font-size:13px;line-height:1.5;color:#6b7385">${esc(NO_WHOLESALE)}</p>`:""}`,"#f4f6fb","#d9deea"):"";
   const inner=`<tr><td style="padding:26px 22px 8px;font-family:${FONT}">${pill}<h1 style="margin:12px 0 0;font-size:25px;line-height:1.2;font-weight:800;color:${NAVY_DEEP}">${esc(c.heading)}</h1><p style="margin:8px 0 0;font-size:16px;line-height:1.5;color:#3a4356">${hi}</p>${meta}${progress(c.step)}${custom&&args.message?card(`<p style="margin:0;font-size:15px;line-height:1.55;color:${INK};white-space:pre-line">${esc(args.message)}</p>`):""}${custom?payChoices(choices,args.orderNo,args.total):c.showPayment?payCard(args.payment,args.orderNo,args.total):""}${c.showTracking?trackCard(args):""}${note}${rate}${list}${earlier}${pending}${thanks}${cta}${args.promoHtml||""}<div style="height:16px;line-height:16px">&nbsp;</div></td></tr>`;
   const t=[c.heading+(args.orderNo?` · ${args.orderNo}`:""),"",args.name?`Hi ${args.name}, ${c.intro.charAt(0).toLowerCase()+c.intro.slice(1)}`:c.intro];
   if(custom)t.push(...(args.message?["",String(args.message)]:[]),"",`Send ${money(args.total)} one of these ways:`,...choices.filter((m:any)=>first(m.label)&&methodAccount(m)).map((m:any)=>[`${m.label}: ${methodAccount(m)}`,methodNote(m),payLink(m,args.orderNo,args.total)].filter(Boolean).join("\n")),`Put only ${args.orderNo||"your order number"} in the payment note.`);
@@ -229,7 +230,7 @@ function customerEmail(args:any){
   if(c.items==="full")t.push(...(custom?[`Shipping: ${args.shippingLabel||(args.shipping?money(args.shipping):"Free")}`,...(args.discount?[`Discount: -${money(args.discount)}`]:[])]:[]),`Total: ${money(args.total)}`);
   if(Array.isArray(args.earlierItems)&&args.earlierItems.length)t.push("","Already sent to you earlier:",...args.earlierItems.map((i:Rec)=>`${itemQty(i)}x ${lineName(i)}`));
   if(rest.length)t.push("","Still to come:",...rest.map((i:Rec)=>`${itemQty(i)}x ${lineName(i)}`));
-  if(ask)t.push("",`Thank you for your purchase. ${ask}`);
+  if(ask)t.push("",`Thank you for your purchase. ${ask}`,...(args.reviewCredit===true&&!custom?[NO_WHOLESALE]:[]));
   if(!inquiry&&!custom)t.push("",account?`${SITE_URL}/login.html`:`View your order: ${SITE_URL}/account.html#orders`);
   if(args.promoText)t.push("",args.promoText);
   t.push("","Questions? Just reply to this email.");

@@ -82,6 +82,8 @@ function featurable(d: Rec) { // a code everybody on the list can actually use
   if (d.max_uses && Math.max(Number(d.times_used || 0), Number(d.uses || 0)) >= Number(d.max_uses)) return false;
   return !!(Number(d.percent_off) > 0 || Number(d.amount_off) > 0 || d.free_shipping);
 }
+// Dec 30 2026 (Jeff): say plainly that codes don't come off wholesale kits
+const NOT_ON = "Doesn't apply to wholesale kits, items already on sale or kit-priced items.";
 const offText = (d: Rec) => Number(d.percent_off) > 0 ? `${Number(d.percent_off)}% off` : Number(d.amount_off) > 0 ? `${money(d.amount_off)} off` : "free shipping";
 
 // Dec 17 2026 (Jeff): announce date-run sales (ppu_auto_promos: WEEKEND10 every first weekend, NEWYEAR15 Jan 1-4)
@@ -212,11 +214,11 @@ function compose(g: Rec, tz: string) {
   const feature: Rec = d ? {
     feature_label: "This week's code",
     feature_title: `Use code ${String(d.code).toUpperCase()} for ${offText(d)}`,
-    feature_body: [d.promotion_description || "", d.free_shipping && !(Number(d.percent_off) > 0 || Number(d.amount_off) > 0) ? "" : "Comes off items that aren't already on sale or kit-priced.", d.first_order_only ? "First order only." : "", d.expires_at ? `Good through ${prettyDate(d.expires_at, tz)}.` : ""].filter(Boolean).join("\n"),
+    feature_body: [d.promotion_description || "", d.free_shipping && !(Number(d.percent_off) > 0 || Number(d.amount_off) > 0) ? "" : NOT_ON, d.first_order_only ? "First order only." : "", d.expires_at ? `Good through ${prettyDate(d.expires_at, tz)}.` : ""].filter(Boolean).join("\n"),
   } : sale ? {
     feature_label: sale.live ? "On now" : "Coming up",
     feature_title: `${sale.off[0].toUpperCase()}${sale.off.slice(1)} with code ${sale.code}`,
-    feature_body: `${saleDates(sale)} only. Enter ${sale.code} in your bag.\nComes off items that aren't already on sale or kit-priced.`,
+    feature_body: `${saleDates(sale)} only. Enter ${sale.code} in your bag.\n${NOT_ON}`,
   } : promo ? { feature_label: "Promotion", feature_title: String(promo.title).slice(0, 160), feature_body: String(promo.body || "").slice(0, 1500) } : {};
   const code = d ? String(d.code).toUpperCase() : sale?.live ? sale.code : "";
   return {
@@ -226,7 +228,7 @@ function compose(g: Rec, tz: string) {
     promo_code: code || "",
     promo_label: d ? "This week's code" : sale?.live ? "On now" : "",
     promo_headline: d ? `${offText(d)[0].toUpperCase()}${offText(d).slice(1)} this week` : sale?.live ? `${sale.off[0].toUpperCase()}${sale.off.slice(1)} this weekend` : "",
-    promo_subtext: d || sale?.live ? "Enter the code in your bag. Comes off items that aren't already on sale or kit-priced." : "",
+    promo_subtext: d || sale?.live ? `Enter the code in your bag.${d && !(Number(d.percent_off) > 0 || Number(d.amount_off) > 0) ? "" : ` ${NOT_ON}`}` : "",
     show_hero: true,
     show_vials: true,
     final_note: "Every lot is third-party tested before it ships. Products are for research use only.",

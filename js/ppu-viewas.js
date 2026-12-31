@@ -25,7 +25,7 @@
     bp_me: () => from(d => ({ member, orders: [], products: d.products, list_note: d.list_note, pay: d.pay })), bp_tests: () => from(d => d.tests),
     bp_test_request: a => a?.p ? no() : ok([]),
     ppu_my_partner: () => from(d => ({ id: "sample", name: "Sample", company: "", email: member.email, tier: d.tier, tier_name: d.tier_name, has_prices: d.has_prices, status: "active", discount_code: d.tier === 1 ? "THEIRCODE" : null })),
-    ppu_partner_stats: () => ok([zero]), ppu_tests_mine: () => from(d => ({ tests: d.tests, this_month: 0, last_month: 0 })), ppu_group_mine: () => from(d => d.groups)
+    ppu_partner_stats: () => ok([zero]), ppu_promoter_mine: () => ok({ signed_in: true, spent: 240, orders: 3, to_next: 60, earned: 20, balance: 20, cash: 20, paid_out: 0, asked: 0, request: null, history: [] }), ppu_tests_mine: () => from(d => ({ tests: d.tests, this_month: 0, last_month: 0 })), ppu_group_mine: () => from(d => d.groups)
   };
   const empty = new Proxy({}, { get: (_, k, me) => k === "then" ? (res, rej) => ok([]).then(res, rej) : ["insert", "update", "upsert", "delete"].includes(k) ? no : () => me });
   const client = {

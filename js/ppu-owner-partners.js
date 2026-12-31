@@ -1,5 +1,5 @@
 /* Patriot Peptides USA · Owner app → More → Partner program (v1, Oct 31 2026; v4 Nov 19 2026 adds the Group orders tab, js/ppu-owner-group.js; v6 adds Sold as: kit of 10 / each).
-   Partners are people Jeff sells to (not his suppliers): Tier 1 Promoter (10% code), Tier 2 Partner and Tier 3 Vendor (own price sheets).
+   Partners are people Jeff sells to (not his suppliers): Tier 1 Promoter (10% code for shoppers; earns $10 per $100 they spend), Tier 2 Partner and Tier 3 Vendor (own price sheets).
    Changing a partner's tier switches their price sheet the next time their portal loads. Price sheets are locked on the server:
    only Jeff and active partners of that tier can read them. */
 (() => {
@@ -7,7 +7,7 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const PORTAL = new URL("vendor.html", location.href).href; // same site the owner is on (staging links to staging)
   let apps = []; // Dec 18 2026: wholesale applications (ppu_wholesale_applications)
-  let host = null, tab = "people", tiers = [], people = [], prices = [], stats = {}, tierPick = 2, tierFilter = 0, q = ""; let shipFee = 25, homeFee = 15;
+  let host = null, tab = "people", tiers = [], people = [], prices = [], stats = {}, promo = {}, tierPick = 2, tierFilter = 0, q = ""; let shipFee = 25, homeFee = 15;
   const tierName = id => tiers.find(t => t.id === id)?.name || `Tier ${id}`;
   const db = () => P.client();
 
@@ -18,6 +18,7 @@
     tiers = t.data || []; people = p.data || []; prices = s.data || [];
     apps = (await db().from("ppu_wholesale_applications").select("*").eq("status", "pending").order("created_at", { ascending: false }).then(r => r.data || [], () => []));
     const st = await db().rpc("ppu_partner_stats"); stats = Object.fromEntries((st.data || []).map(x => [x.partner_id, x]));
+    const pr = await db().rpc("ppu_promoters_owner"); promo = pr.data || {}; // Dec 31 2026: promoter accounts (99be)
     // Dec 3 2026: flat shipping on every vendor order, set here (ppu_partner_settings.ship_fee)
     const sf = await db().from("ppu_partner_settings").select("*").eq("id", 1).maybeSingle(); shipFee = sf.data ? Number(sf.data.ship_fee) : 25; homeFee = Number(sf.data?.home_fee ?? 15);
     if (!tiers.some(x => x.id === tierPick && x.has_prices)) tierPick = (tiers.find(x => x.has_prices) || {}).id || 2;
@@ -41,8 +42,8 @@
   const lastStart = () => { const d = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles" })); return new Date(d.getFullYear(), d.getMonth() - 1, 1); };
   const countsLast = p => new Date(p.joined_at || p.created_at) < lastStart(); // only judge last month if they were around for it
   function line(p) {
+    if (p.tier === 1) { const m = promo[p.id]; return !m ? "" : m.request ? ` · <b>wants ${money(m.request.amount)} cash</b>` : Number(m.earned) > 0 ? ` · balance ${money(m.balance)}` : ""; }
     const s = stats[p.id]; if (!s) return "";
-    if (p.tier === 1) return Number(s.balance) > 0 ? ` · owed ${money(s.balance)}` : Number(s.earned) > 0 ? " · paid up" : "";
     const have = p.tier === 2 ? `${s.kits_month}/5 kits` : `${money(s.spend_month)}/${money(1000)}`;
     return ` · ${MONTH()} ${have}`;
   }
@@ -59,11 +60,11 @@
   });
   function drawPeople() {
     const list = people.filter(p => !tierFilter || p.tier === tierFilter);
-    const shorts = people.filter(short), owed = people.filter(p => p.tier === 1).reduce((s, p) => s + Math.max(0, Number(stats[p.id]?.balance || 0)), 0);
+    const shorts = people.filter(short), asks = people.filter(p => p.tier === 1 && promo[p.id]?.request);
     $("[data-pbody]", host).innerHTML = `<div class="pmtop"><p class="muted small" style="margin:0;flex:1">${people.length} partner${people.length === 1 ? "" : "s"}. Their tier sets what they see when they sign in at the vendor portal. <a href="vendor.html?see=vendor">See what they see</a></p><button class="btn primary sm" type="button" data-padd>+ Add partner</button></div>
 ${apps.length ? `<section class="osheet" style="margin:10px 0"><h3 class="serif" style="margin:0 0 6px">Wholesale applications <span class="muted small">(${apps.length})</span></h3>${apps.map(a => `<div class="tmrow" style="display:block;padding:10px 0;border-top:1px solid var(--line)" data-wapp="${esc(a.id)}"><b>${esc(a.business_name)}</b> <span class="muted small">· ${esc(a.contact_name)} · ${esc(a.email)}${a.phone ? ` · ${esc(a.phone)}` : ""}${a.state ? ` · ${esc(a.state)}` : ""}</span><br><small class="muted">${esc([a.business_type, a.monthly_volume, a.interests].filter(Boolean).join(" · "))}${a.website ? ` · <a href="${esc(a.website)}" target="_blank" rel="noopener">site</a>` : ""}</small>${a.notes ? `<p class="small" style="margin:4px 0">${esc(a.notes)}</p>` : ""}<div class="hask" style="margin-top:6px;flex-wrap:wrap;gap:6px"><button class="btn primary sm" type="button" data-wdo="2">Approve as Partner</button><button class="btn ghost sm" type="button" data-wdo="3">Approve as Vendor</button><button class="gtext" type="button" data-wdo="no">Decline</button></div></div>`).join("")}</section>` : ""}
 ${shorts.length ? `<p class="notice err small">${shorts.length} partner${shorts.length === 1 ? " was" : "s were"} short of the monthly minimum last month: ${shorts.map(p => esc(p.name || p.email)).join(", ")}. Nothing changes on its own; move them to another tier if you decide to.</p>` : ""}
-${owed > 0 ? `<p class="notice small">You owe promoters ${money(owed)} in all. Open a promoter to record a payout.</p>` : ""}
+${asks.map(p => `<button type="button" class="notice small" style="display:block;width:100%;text-align:left" data-pedit="${esc(p.id)}"><b>${esc(p.name || p.email)}</b> wants ${money(promo[p.id].request.amount)} cash back. Tap to pay it.</button>`).join("")}
 <div class="schips" role="tablist">${[[0, "All"], ...tiers.map(t => [t.id, t.name])].map(([id, n]) => `<button type="button" class="${tierFilter === id ? "on" : ""}" data-pfilter="${id}">${esc(n)} <small>${id ? people.filter(p => p.tier === id).length : people.length}</small></button>`).join("")}</div>
 ${list.length ? `<div class="pmlist">${list.map(p => { const [s, k] = statusOf(p); return `<div class="pmrow"><button type="button" class="pmmain" data-pedit="${esc(p.id)}"><span class="ptier t${p.tier}">${p.tier}</span><span><b>${esc(p.name || p.email)}${p.company ? ` <span class="muted">· ${esc(p.company)}</span>` : ""}</b><small>${esc(tierName(p.tier))}${p.tier === 1 && p.discount_code ? ` · code ${esc(p.discount_code)}` : ""}${line(p)}</small></span></button><span class="opill ${short(p) ? "bad" : k}">${short(p) ? "Short" : s}</span></div>`; }).join("")}</div>`
   : `<div class="nalbox"><p class="muted small" style="margin:0">${people.length ? "No partners in this tier yet." : "No partners yet. Add one, then send them the invite: they sign in with the same email and their tier's pricing is waiting."}</p></div>`}`;
@@ -72,22 +73,24 @@ ${list.length ? `<div class="pmlist">${list.map(p => { const [s, k] = statusOf(p
   function invite(p) {
     const first = String(p.name || "").split(/\s+/)[0], t = tierName(p.tier);
     return p.tier === 1
-      ? `Hi${first ? " " + first : ""}, you're set up as a Patriot Peptides USA ${t}. Your 10% code is ${p.discount_code || "(coming soon)"}. Sign in with ${p.email} at ${PORTAL} to see it any time.`
+      ? `Hi${first ? " " + first : ""}, you're set up as a Patriot Peptides USA ${t}. Your code is ${p.discount_code || "(coming soon)"}. Shoppers save 10% with it, and you earn $10 for every $100 they spend, as store credit or cash back. Sign in with ${p.email} at ${PORTAL} to see it any time.`
       : `Hi${first ? " " + first : ""}, you're set up as a Patriot Peptides USA ${t}. Sign in with ${p.email} at ${PORTAL} to see your pricing and place orders.`;
   }
 
   function statsBox(p) {
+    if (p.tier === 1) { const m = promo[p.id]; if (!m) return ""; const q = m.request;
+      return `<div class="nalbox pearn"><p class="kick" style="margin:0 0 6px">Earnings from code ${esc(p.discount_code || "")}</p><div class="pstats"><div><small>Earned</small><b>${money(m.earned)}</b></div><div><small>Paid out</small><b>${money(m.paid_out)}</b></div><div><small>Balance</small><b>${money(m.balance)}</b></div></div>
+<p class="muted small">$10 for every $100 shoppers spend. ${m.orders} paid order${Number(m.orders) === 1 ? "" : "s"}, ${money(m.spent)} spent, ${money(m.to_next)} to the next $10. It goes in their account on its own, to use at checkout or take as cash.</p>
+${!m.signed_in ? `<p class="small">They need to sign in once before anything goes in their account.</p>` : q ? `<div class="notice small"><b>Cash back requested: ${money(q.amount)}</b><br>Send to: ${esc(q.pay_to)}</div><button class="btn primary wide" type="button" data-pcashpaid="${esc(q.id)}">I sent it, mark paid</button><button class="btn ghost wide" type="button" data-unpay="${esc(q.id)}" style="margin-top:8px">Decline request</button>`
+  : Number(m.cash) > 0 ? `<div class="pm2"><label>Pay out ($)<input name="pay_amt" type="number" min="0.01" step="0.01" max="${Number(m.cash)}" inputmode="decimal" value="${Number(m.cash).toFixed(2)}"></label><label>As<select name="pay_kind"><option value="cash">Cash</option><option value="product">Product</option></select></label></div>
+<label>Note <span class="muted small">(optional)</span><input name="pay_note" maxlength="120" placeholder="e.g. Venmo, or 2 vials BPC-157"></label><button class="btn ghost wide" type="button" data-ppay>Record payout</button>` : ""}<div data-payhist></div></div>`; }
     const s = stats[p.id]; if (!s) return "";
-    if (p.tier === 1) return `<div class="nalbox pearn"><p class="kick" style="margin:0 0 6px">Earnings from code ${esc(p.discount_code || "")}</p><div class="pstats"><div><small>Earned</small><b>${money(s.earned)}</b></div><div><small>Paid out</small><b>${money(s.paid_out)}</b></div><div><small>Owed</small><b>${money(s.balance)}</b></div></div>
-<p class="muted small">${s.code_orders} paid order${s.code_orders === 1 ? "" : "s"} used the code. They earn the 10% the shopper saved.</p>
-<div class="pm2"><label>Pay out ($)<input name="pay_amt" type="number" min="0.01" step="0.01" inputmode="decimal" value="${Number(s.balance) > 0 ? Number(s.balance).toFixed(2) : ""}"></label><label>As<select name="pay_kind"><option value="cash">Cash</option><option value="product">Product</option></select></label></div>
-<label>Note <span class="muted small">(optional)</span><input name="pay_note" maxlength="120" placeholder="e.g. Venmo, or 2 vials BPC-157"></label><button class="btn ghost wide" type="button" data-ppay>Record payout</button><div data-payhist></div></div>`;
     const kit = p.tier === 2, need = kit ? 5 : 1000, m = kit ? s.kits_month : s.spend_month, l = kit ? s.kits_last : s.spend_last, fmt = x => kit ? `${x} kit${Number(x) === 1 ? "" : "s"}` : money(x);
     return `<div class="nalbox"><p class="kick" style="margin:0 0 6px">Monthly minimum · ${kit ? "5 kits (PP-BAC-W doesn't count)" : money(1000)}</p><p class="small" style="margin:0">This month: <b>${fmt(m)}</b> of ${fmt(need)}${Number(m) >= need ? " ✓" : ""}<br>Last month: <b>${fmt(l)}</b>${countsLast(p) ? (Number(l) >= need ? " ✓ met" : ` <span style="color:var(--bad)">· short</span>`) : " · joined this month"}</p><p class="muted small" style="margin:6px 0 0">Paid partner orders only. Nothing changes on its own.</p></div>`;
   }
   async function payHist(w, p) {
     const box = $("[data-payhist]", w); if (!box) return;
-    const { data } = await db().from("ppu_partner_payouts").select("*").eq("partner_id", p.id).order("paid_at", { ascending: false }).limit(20);
+    const { data } = await db().from("ppu_partner_payouts").select("*").eq("partner_id", p.id).eq("status", "paid").order("paid_at", { ascending: false }).limit(20);
     box.innerHTML = (data || []).length ? `<div class="vrl" style="margin-top:10px">${data.map(x => `<div class="r"><span>${P.fmtDate(x.paid_at)} · ${x.kind === "product" ? "Product" : "Cash"}${x.note ? ` · <span class="muted">${esc(x.note)}</span>` : ""}</span><b>${money(x.amount)}</b><button type="button" class="prm" data-unpay="${esc(x.id)}" aria-label="Delete this payout">${P.icon("x", 14)}</button></div>`).join("")}</div>` : "";
   }
   function editPerson(id) {
@@ -107,12 +110,14 @@ ${isNew ? "" : `<div class="pinv"><p class="kick" style="margin:14px 0 6px">Invi
     const f = $("form", w), st = $("[data-pst]", w); let tier = v.tier;
     if (!isNew && v.tier === 1) payHist(w, v);
     w.addEventListener("click", async e => {
-      const tb = e.target.closest("[data-tier]"), cp = e.target.closest("[data-pcopy]"), del = e.target.closest("[data-pdel]"), pay = e.target.closest("[data-ppay]"), un = e.target.closest("[data-unpay]");
+      const tb = e.target.closest("[data-tier]"), cp = e.target.closest("[data-pcopy]"), del = e.target.closest("[data-pdel]"), pay = e.target.closest("[data-ppay]"), un = e.target.closest("[data-unpay]"), sent = e.target.closest("[data-pcashpaid]");
       if (pay) { const amt = Math.round(Number(f.pay_amt.value) * 100) / 100; if (!(amt > 0)) { st.textContent = "Enter the payout amount."; st.className = "status bad"; return; }
         pay.disabled = true; const { error } = await db().from("ppu_partner_payouts").insert({ partner_id: v.id, amount: amt, kind: f.pay_kind.value, note: f.pay_note.value.trim() || null }); pay.disabled = false;
         if (error) { st.textContent = error.message; st.className = "status bad"; return; }
         P.toast(`${money(amt)} payout recorded`); await load(); P.closeSheet(); draw(); editPerson(v.id); return; }
-      if (un) { if (!confirm("Delete this payout record?")) return; const { error } = await db().from("ppu_partner_payouts").delete().eq("id", un.dataset.unpay); if (error) { st.textContent = error.message; st.className = "status bad"; return; } await load(); P.closeSheet(); draw(); editPerson(v.id); return; }
+      if (sent) { if (!confirm("Did you already send the money? This marks it paid.")) return; sent.disabled = true; const { error } = await db().rpc("ppu_promoter_cash_paid", { p_id: sent.dataset.pcashpaid });
+        if (error) { sent.disabled = false; st.textContent = error.message; st.className = "status bad"; return; } P.toast("Marked paid"); await load(); P.closeSheet(); draw(); editPerson(v.id); return; }
+      if (un) { if (!confirm("Take this off and put the money back in their account?")) return; const { error } = await db().from("ppu_partner_payouts").delete().eq("id", un.dataset.unpay); if (error) { st.textContent = error.message; st.className = "status bad"; return; } await load(); P.closeSheet(); draw(); editPerson(v.id); return; }
       if (tb) { tier = Number(tb.dataset.tier); $$("[data-tier]", w).forEach(b => { const on = Number(b.dataset.tier) === tier; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); $("[data-codebox]", w).hidden = tier !== 1; }
       if (cp) { try { await navigator.clipboard.writeText(invite({ ...v, tier })); P.toast("Invite copied"); } catch { P.toast("Couldn't copy. Press and hold the text instead."); } }
       if (del) { if (!confirm(`Remove ${v.name || v.email} from the partner program? Their past orders stay.`)) return;

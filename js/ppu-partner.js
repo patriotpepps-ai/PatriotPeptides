@@ -173,17 +173,42 @@ ${out ? "" : `<p class="muted small" style="text-align:center">We'll email you a
     P.sheet(`<div class="vrev"><h2 class="serif">Pay for ${esc(g.order_number || "your order")}</h2><p class="muted small">${esc(gName(g))} · ${money(amt)} for ${gCount(g)}${amt > gSum(g) ? `, including ${money(amt - gSum(g))} shipping` : ""}.</p>${card || `<p>Check your email for payment instructions, or <a href="account.html#orders">open your orders</a>.</p>`}</div>`, { label: "Pay" });
   }
 
-  function promoter() {
+  // Dec 31 2026 (Jeff): shoppers still save 10% with the code. The promoter earns $10 for every $100 they spend (99be), as store credit or cash back
+  let mine = null;
+  async function promoter() {
     const code = me.discount_code || "";
     const share = `Save 10% at Patriot Peptides USA with my code ${code}: https://www.patriotpeptides-usa.com`;
-    el().innerHTML = `<div class="phead"><span class="ptier t1">1</span><div><span class="kick">Tier 1 · ${esc(me.tier_name)}</span><h1 class="serif">Welcome${me.name ? `, ${esc(String(me.name).split(/\s+/)[0])}` : ""}</h1></div></div>
-<div class="pcode"><small>Your code</small><b>${esc(code || "Coming soon")}</b><p class="muted small">Shoppers get 10% off when they use it. You earn the same 10% back as cash or product.</p>
+    const r = await P.client().rpc("ppu_promoter_mine"); mine = r.error ? null : r.data;
+    const paint = () => { el().innerHTML = `<div class="phead"><span class="ptier t1">1</span><div><span class="kick">Tier 1 · ${esc(me.tier_name)}</span><h1 class="serif">Welcome${me.name ? `, ${esc(String(me.name).split(/\s+/)[0])}` : ""}</h1></div></div>
+<div class="pcode"><small>Your code</small><b>${esc(code || "Coming soon")}</b><p class="muted small">Shoppers get 10% off when they use it. You earn $10 for every $100 they spend.</p>
 ${code ? `<div class="pinvb"><button class="btn primary" type="button" data-pshare>Share my code</button><button class="btn ghost" type="button" data-pcopy>Copy</button></div>` : ""}</div>
-${stats ? `<div class="pstats"><div><small>Earned</small><b>${money(stats.earned)}</b></div><div><small>Paid to you</small><b>${money(stats.paid_out)}</b></div><div><small>Balance</small><b>${money(stats.balance)}</b></div></div><p class="muted small">${stats.code_orders} paid order${stats.code_orders === 1 ? "" : "s"} used your code${Number(stats.earned_month) ? `, ${money(stats.earned_month)} earned this month` : ""}. Earnings count once an order is paid.</p>` : ""}
-<p class="muted small">Questions about your earnings? <a href="contact.html">Contact us</a>.</p>`;
+${mine ? account() : `<p class="notice err small">Your balance didn't load. Please refresh.</p>`}
+<p class="muted small">Questions about your earnings? <a href="contact.html">Contact us</a>.</p>`; };
+    const account = () => { const m = mine, into = 100 - Number(m.to_next), q = m.request;
+      return `<div class="pstats"><div><small>Earned</small><b>${money(m.earned)}</b></div><div><small>Cash paid</small><b>${money(m.paid_out)}</b></div><div><small>Balance</small><b>${money(m.balance)}</b></div></div>
+<div class="pmin"><div class="pmint"><b>${money(into)} of $100 toward your next $10</b><small>${m.orders} paid order${Number(m.orders) === 1 ? "" : "s"} counted. Product totals after discounts count. Shipping and your own orders don't.</small></div><div class="shipbar"><i style="width:${into}%"></i></div></div>
+<h2 class="serif osec" style="margin-top:20px">Use your balance</h2>
+<p class="small">Spend it on product: tick <b>Use my store credit</b> in your bag. Or take it as cash back.</p>
+${q ? `<div class="notice small" data-pwait><b>${money(q.amount)} cash back requested</b><br>We'll send it to ${esc(q.pay_to)}. <button type="button" class="gtext" data-pcashx>Cancel request</button></div>` : ""}
+<div class="pinvb"><a class="btn ghost" href="products.html">Shop with it</a>${q ? "" : `<button class="btn primary" type="button" data-pcash${Number(m.cash) > 0 ? "" : " disabled"}>Ask for cash back</button>`}</div>
+${(m.history || []).length ? `<h3 class="kick" style="margin:18px 0 6px">Paid to you</h3><div class="vrl">${m.history.map(x => `<div class="r"><span>${esc(P.fmtDate(x.paid_at + "T12:00:00"))} · ${x.kind === "product" ? "Product" : "Cash"}</span><b>${money(x.amount)}</b></div>`).join("")}</div>` : ""}`; };
+    const ask = () => {
+      const w = P.sheet(`<form class="pmform" novalidate><h2 class="serif">Ask for cash back</h2><p class="muted small">You can take up to ${money(mine.cash)}. It comes off your balance now, and Jeff sends it to you.</p>
+<label>Amount ($)<input name="amt" type="number" min="0.01" step="0.01" max="${Number(mine.cash)}" inputmode="decimal" value="${Number(mine.cash).toFixed(2)}"></label>
+<label>How should we pay you?<input name="to" maxlength="120" placeholder="e.g. Venmo @yourname"></label>
+<button class="btn primary wide" type="submit">Send request</button><p class="status" role="status" data-cst></p></form>`, { label: "Ask for cash back" });
+      const f = $("form", w), st = $("[data-cst]", w), bad = t => { st.textContent = t; st.className = "status bad"; };
+      f.addEventListener("submit", async e => { e.preventDefault(); const amt = Math.round(Number(f.amt.value) * 100) / 100, to = f.to.value.trim();
+        if (!(amt > 0)) return bad("Enter an amount."); if (amt > Number(mine.cash)) return bad(`The most you can take is ${money(mine.cash)}.`); if (to.length < 3) return bad("Tell us how to pay you, like your Venmo name.");
+        const b = $("[type=submit]", f); b.disabled = true; const { data, error } = await P.client().rpc("ppu_promoter_cash_out", { p_amount: amt, p_pay_to: to });
+        if (error) { b.disabled = false; return bad(error.message); } mine = data; P.closeSheet(); paint(); P.toast("Request sent"); });
+    };
+    paint();
     el().onclick = async e => {
       if (e.target.closest("[data-pshare]")) { try { if (navigator.share) await navigator.share({ text: share }); else { await navigator.clipboard.writeText(share); P.toast("Copied. Paste it anywhere."); } } catch {} }
       if (e.target.closest("[data-pcopy]")) { try { await navigator.clipboard.writeText(code); P.toast("Code copied"); } catch {} }
+      if (e.target.closest("[data-pcash]")) ask();
+      const x = e.target.closest("[data-pcashx]"); if (x && confirm("Cancel this request? The money goes back to your balance.")) { x.disabled = true; const { data, error } = await P.client().rpc("ppu_promoter_cash_cancel"); if (error) { x.disabled = false; return P.toast(error.message); } mine = data; paint(); P.toast("Request cancelled"); }
     };
   }
 

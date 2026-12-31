@@ -662,14 +662,23 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
   Object.defineProperty(window, "scrollX", { configurable: true, get: () => shell() ? 0 : wx ? wx.call(window) : 0 });
   window.scrollTo = (...a) => shell() ? main.scrollTo(...a) : real(...a);
   main.addEventListener("scroll", () => { if (shell()) document.dispatchEvent(new Event("scroll", { bubbles: true })); }, { passive: true });
-  let typing = false, timers = [];
+  let typing = false, timers = [], seen = 0;
+  /* iPhone can keep reporting the short, keyboard-open height after typing, which would leave the frame (and the tabs) ending mid-screen.
+     The real screen height gives it away (home-screen app, upright only): until iPhone recovers, the frame is given its full height. */
+  const upright = matchMedia("(orientation:portrait)"), app = () => navigator.standalone === true || matchMedia("(display-mode:standalone)").matches;
+  function fit() {
+    const b = document.body, up = shell() && upright.matches && !typing && !(vv && vv.scale > 1.01), stuck = up && app() && screen.height - window.innerHeight > 120;
+    if (up && !stuck) seen = window.innerHeight;
+    const full = seen > screen.height - 120 && seen <= screen.height ? seen : screen.height;
+    b.style.bottom = stuck ? "auto" : ""; b.style.height = stuck ? `${full}px` : "";
+  }
   document.body.addEventListener("scroll", () => { if (shell() && !typing && document.body.scrollTop) document.body.scrollTop = 0; }, { passive: true }); // the frame itself never scrolls
   // the iPhone keyboard can push the whole frame up and leave it there: put it back once typing is done
-  const settle = () => { if (shell() && !typing && !(vv && vv.scale > 1.01)) { root.scrollTop = 0; document.body.scrollTop = 0; real(0, 0); } };
-  const settleSoon = () => { timers.forEach(clearTimeout); timers = [60, 400].map(t => setTimeout(settle, t)); }; // the keyboard takes about a third of a second to close
+  const settle = () => { fit(); if (shell() && !typing && !(vv && vv.scale > 1.01)) { root.scrollTop = 0; document.body.scrollTop = 0; real(0, 0); } };
+  const settleSoon = () => { timers.forEach(clearTimeout); timers = [60, 400, 900].map(t => setTimeout(settle, t)); }; // the keyboard takes about a third of a second to close
   function sync() { // asks what has focus right now, so the tabs can't stay hidden if a field is removed while typing
     const now = shell() && matchMedia("(pointer:coarse)").matches && !!document.activeElement?.matches?.(TEXT); if (now === typing) return;
-    typing = now; root.classList.toggle("okb", now); if (!now) settleSoon();
+    typing = now; root.classList.toggle("okb", now); fit(); if (!now) settleSoon();
   }
   const later = () => setTimeout(sync, 0);
   ["focusin", "focusout", "click", "touchend"].forEach(n => document.addEventListener(n, later, { passive: true }));
@@ -677,5 +686,6 @@ ${stale.length ? `<div class="notice">${stale.length} protocol${stale.length ===
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { sync(); settleSoon(); } });
   window.addEventListener("pageshow", () => { sync(); settleSoon(); });
   window.addEventListener("orientationchange", settleSoon);
+  window.addEventListener("resize", fit);
   vv?.addEventListener("resize", () => { sync(); if (!typing) settleSoon(); });
 })();

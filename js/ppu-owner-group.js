@@ -111,6 +111,12 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const storeLinked = await loadStorePOs(id);
     const linked = await loadLinked(id);
     board = { g, po: pos[0] || null, pos, storePos: storeLinked, cat: [], linked, extra: linked.flatMap(o => o.lines), members: m.data || [], lines: (l.data || []).map(x => ({ ...x, pr: x.ppu_partner_prices || {} })), orders: o };
+    // Dec 31 2026 (Jeff): a Business Partner whose PO is on this group order pays too
+    const nos = [...new Set(pos.filter(p => p.status !== "cancelled").map(bizNo).filter(Boolean))];
+    const biz = await Promise.all(nos.map(n => Promise.resolve(window.PPUBizPartnersOwner?.findNo?.(n)).catch(() => null)));
+    board.bizMissing = nos.filter((n, i) => !biz[i]);
+    board.biz = biz.filter(o => o && o.status !== "cancelled").map(o => { const total = (o.items || []).reduce((s, i) => s + Number(i.qty || 0) * Number(i.unit_price || 0), 0) + Number(o.shipping_quote || 0); return { no: o.order_number, name: o.name, kits: (o.items || []).reduce((s, i) => s + Number(i.qty || 0), 0), total, paid: total > 0 && Number(o.paid || 0) >= total - .005, rec: o }; });
+    readyToPrint(board);
     await loadCosts(g.supplier_vendor_id);
   }
   // linked orders (ppu_group_linked): partner orders placed on their own that ride with this group; their kits join the combined PO
@@ -127,7 +133,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const cost = r.kit_cost == null ? null : Number(r.kit_cost), size = Number(r.kit_vial_count || 0) || 10, hit = items.find(i => i.name === r.product_name && i.cost === cost && i.size === size);
     if (hit) hit.vials += Number(r.ordered_quantity || 0); else items.push({ name: r.product_name || "Item", cost, size, vials: Number(r.ordered_quantity || 0) });
   }
-  document.head.insertAdjacentHTML("beforeend", `<style>.gpoi{border:1px solid var(--line);border-radius:10px;padding:4px 12px}.gpoi summary{cursor:pointer;padding:8px 0;font-weight:700;font-size:14px}.gpoi ul{list-style:none;margin:0;padding:0}.gpoi li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.gpoi li small{display:block;color:var(--muted)}.gpoi li>span:last-child{white-space:nowrap}.gpoi .t{font-weight:700}</style>`);
+  document.head.insertAdjacentHTML("beforeend", `<style>.gpoi{border:1px solid var(--line);border-radius:10px;padding:4px 12px}.gpoi summary{cursor:pointer;padding:8px 0;font-weight:700;font-size:14px}.gpoi ul{list-style:none;margin:0;padding:0}.gpoi li{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line);font-size:14px}.gpoi li small{display:block;color:var(--muted)}.gpoi li>span:last-child{white-space:nowrap}.gpoi .t{font-weight:700}.gbsum .gpobtn{display:flex;justify-content:flex-start;gap:8px;padding:0 0 8px}.gpobtn .btn{flex:1;min-height:42px}</style>`);
   const storeItems = po => !po.items?.length ? "" : `<details class="gpoi" open><summary>Items and your cost</summary><ul>${po.items.map(i => { const k = i.vials / i.size, n = Number.isInteger(k) ? `${k} kit${k === 1 ? "" : "s"}` : `${i.vials} vials`; return `<li><span><b>${esc(i.name)}</b><small>${n}${i.cost == null ? " · no cost entered" : ` × ${money(i.cost)}${Number.isInteger(k) ? "" : " a kit"}`}</small></span><span>${i.cost == null ? "" : money(k * i.cost)}</span></li>`; }).join("")}${po.ship ? `<li><span>Shipping</span><span>${money(po.ship)}</span></li>` : ""}<li class="t"><span>Your cost</span><span>${money(po.total)}</span></li></ul></details>`;
   // cancelled lines don't count, unless the whole PO was cancelled
   const live = rows => { const off = r => /cancel/i.test(r.status || ""), on = new Set((rows || []).filter(r => !off(r)).map(r => r.po_number)); return (rows || []).filter(r => !off(r) || !on.has(r.po_number)); };
@@ -135,9 +141,9 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const ln = await db().from("ppu_group_store_pos").select("po_number").eq("group_id", id);
     if (ln.error) return []; // table appears after server/sql/99aa_group_multi_pos.sql
     const nos = (ln.data || []).map(x => x.po_number).filter(Boolean); if (!nos.length) return [];
-    const { data } = await db().from("incoming_inventory").select("po_number,tracking_number,vendor_name,supplier_name,ordered_at,status,ordered_quantity,total_cost,product_name,kit_cost,kit_vial_count,shipping_cost").in("po_number", nos).order("product_name");
-    const map = {}; live(data).forEach(r => { const k = r.po_number; if (!k) return; (map[k] ||= { kind: "store", po_number: k, vendor_name: r.vendor_name || r.supplier_name || "", ordered_at: r.ordered_at, status: r.status, tracking_number: r.tracking_number || "", lines: 0, qty: 0, total: 0, ship: 0, items: [] }); map[k].lines += 1; map[k].ship += Number(r.shipping_cost || 0); addItem(map[k].items, r); map[k].qty += Number(r.ordered_quantity || 0); map[k].total += Number(r.total_cost || 0); if (!map[k].tracking_number && r.tracking_number) map[k].tracking_number = r.tracking_number; });
-    return nos.map(n => map[n] || { kind: "store", po_number: n, vendor_name: "", tracking_number: "", lines: 0, qty: 0, total: 0, ship: 0, items: [] });
+    const { data } = await db().from("incoming_inventory").select("*").in("po_number", nos).order("product_name");
+    const map = {}; live(data).forEach(r => { const k = r.po_number; if (!k) return; (map[k] ||= { kind: "store", po_number: k, vendor_name: r.vendor_name || r.supplier_name || "", ordered_at: r.ordered_at, status: r.status, tracking_number: r.tracking_number || "", lines: 0, qty: 0, total: 0, ship: 0, items: [], rows: [] }); map[k].rows.push(r); map[k].lines += 1; map[k].ship += Number(r.shipping_cost || 0); addItem(map[k].items, r); map[k].qty += Number(r.ordered_quantity || 0); map[k].total += Number(r.total_cost || 0); if (!map[k].tracking_number && r.tracking_number) map[k].tracking_number = r.tracking_number; });
+    return nos.map(n => map[n] || { kind: "store", po_number: n, vendor_name: "", tracking_number: "", lines: 0, qty: 0, total: 0, ship: 0, items: [], rows: [] });
   }
   async function linkSheet() {
     const g = board.g, since = new Date(Date.now() - 60 * 864e5).toISOString();
@@ -222,6 +228,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const open = g.status === "open", rows = byPartner(), inRows = rows.filter(r => r.n || r.lk.length), outRows = rows.filter(r => !r.n && !r.lk.length), prods = byProduct();
     const lk = board.linked || [], lkKits = (board.extra || []).reduce((s, l) => s + l.qty, 0), lkSales = lk.reduce((s, o) => s + Number(o.total || 0), 0);
     const tKits = inRows.reduce((s, r) => s + r.n, 0) + lkKits, tSales = inRows.reduce((s, r) => s + r.sub, 0) + lkSales, nOrders = inRows.filter(r => r.n).length + lk.length;
+    const biz = board.biz || [], bizPay = biz.reduce((s, o) => s + o.total, 0), bizKits = biz.reduce((s, o) => s + o.kits, 0), allPay = tSales + bizPay, allOrders = nOrders + biz.length;
     const costKnown = prods.every(x => costOf(x) != null), lkShip = lk.reduce((s, o) => s + Number(o.shipping || 0), 0), pays = tSales - lkShip;
     const cost = prods.reduce((s, x) => s + (costOf(x) || 0) * x.kits, 0), missing = prods.filter(x => costOf(x) == null);
     const supSel = label => `<label class="gbsel"><small>${label}</small><select data-gvendor><option value="">Choose a supplier</option>${vendors.map(v => `<option value="${esc(v.id)}"${v.id === g.supplier_vendor_id ? " selected" : ""}>${esc(v.company_name)}</option>`).join("")}</select></label>`;
@@ -241,12 +248,12 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
 <div class="gbtop"><button class="gback" type="button" data-glist>‹ Group orders</button>${open ? `<button class="gtext" type="button" data-gedit>Edit</button>` : ""}</div>
 <header class="gbhead"><span class="gbdate">${esc(day(g.order_date))}</span><h2 class="serif">${esc(g.title || "Group order")}</h2>${statusChip(g)}</header>
 ${open ? `<div class="gbcut${soon ? " soon" : ""}${past ? " past" : ""}">${IC.clock}<span>${past ? "Changes closed" : "Changes close"} <b>${esc(when(g.cutoff_at))}</b> PT</span>${left(g.cutoff_at) ? `<em>${left(g.cutoff_at)}</em>` : ""}</div>` : ""}
-<div class="gbstats"><div class="gbtot"><small>Partners pay</small><b>${money(tSales)}</b></div><div class="gbcounts"><span><b>${nOrders}</b> order${nOrders === 1 ? "" : "s"}<small>${inRows.length} partner${inRows.length === 1 ? "" : "s"}${lk.length ? ` · ${lk.length} linked` : ""}</small></span><span><b>${tKits}</b> kit${tKits === 1 ? "" : "s"}<small>${prods.length} product${prods.length === 1 ? "" : "s"}</small></span></div></div>
+<div class="gbstats"><div class="gbtot"><small>Partners pay</small><b data-gpaytop>${money(allPay)}</b></div><div class="gbcounts"><span><b>${allOrders}</b> order${allOrders === 1 ? "" : "s"}<small>${inRows.length + biz.length} partner${inRows.length + biz.length === 1 ? "" : "s"}${lk.length ? ` · ${lk.length} linked` : ""}</small></span><span><b>${tKits + bizKits}</b> kit${tKits + bizKits === 1 ? "" : "s"}<small>${prods.length} product${prods.length === 1 ? "" : "s"}</small></span></div></div>
 ${open ? `<div class="gbact"><a class="gbbtn wa" href="https://wa.me/?text=${encodeURIComponent(groupMsg(g))}" target="_blank" rel="noopener">${IC.wa}<span>WhatsApp</span></a><button class="gbbtn" type="button" data-gcopy>${IC.link}<span>Copy link</span></button><button class="gbbtn" type="button" data-gmail>${IC.mail}<span>${g.announced_at ? "Email again" : "Email partners"}</span></button><button class="gbbtn" type="button" data-gremind>${IC.bell}<span>Remind now</span></button></div>
 <p class="gbmeta">${g.announced_at ? `Emailed ${esc(when(g.announced_at))}` : "Not emailed yet"} · ${g.reminded_at ? `reminder sent ${esc(when(g.reminded_at))}` : "reminder goes out about a day before the cutoff"}</p>` : ""}
 ${shut ? `<div class="gbnote" data-gshut><small>Closed out ${esc(day(new Date(g.closed_at).toLocaleDateString("en-CA", { timeZone: TZ })))}</small>${tracksOf(g).length && T ? T.linksHtml(tracksOf(g), { label: "Group shipment", box: tracksOf(g).length > 1 }) : ""}<button class="btn ghost sm" type="button" data-greopen style="margin-top:8px">Reopen</button></div>` : ""}
 ${g.note ? `<div class="gbnote"><small>Your note to partners</small><p>${esc(g.note)}</p></div>` : ""}
-${poBox()}${open ? `<button class="btn primary wide gbplace" type="button" data-gsubmit${nOrders ? "" : " disabled"}><span>Place the order</span><small>${nOrders} order${nOrders === 1 ? "" : "s"} · partners pay ${money(tSales)}</small>${poCosts().length ? `<small>${poCosts().length} PO${poCosts().length === 1 ? "" : "s"} · you pay ${money(poCosts().reduce((s, x) => s + x.t, 0))}</small>` : ""}</button><p class="gbmeta center">${past ? "The cutoff has passed." : "Closes changes now, even before the cutoff."} Partners get their payment email.</p>` : ""}
+${payBox(inRows)}${poBox()}${open ? `<button class="btn primary wide gbplace" type="button" data-gsubmit${nOrders ? "" : " disabled"}><span>Place the order</span><small>${allOrders} order${allOrders === 1 ? "" : "s"} · partners pay ${money(allPay)}</small>${poCosts().length ? `<small>${poCosts().length} PO${poCosts().length === 1 ? "" : "s"} · you pay ${money(poCosts().reduce((s, x) => s + x.t, 0))}</small>` : ""}</button><p class="gbmeta center">${past ? "The cutoff has passed." : "Closes changes now, even before the cutoff."} Partners get their payment email.</p>` : ""}
 ${g.status === "submitted" ? `${!groupPos().length && !storePos().length ? `<button class="btn ghost wide" type="button" data-gsavepo>Save the group buy PO</button>` : ""}
 <form class="gbtrack" data-gtrack><h3>Shipment tracking <span>partners see this on their group order · opens the carrier's site</span></h3>
 ${linkedPoCount() > 1 ? `<p class="muted small" style="margin:0">Each linked PO keeps its own tracking. Saving here updates the group shipment partners see, and does not change the other POs.</p>` : ""}
@@ -290,9 +297,30 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
   // Dec 31 2026 (Jeff): what he pays the supplier for every PO on this group order
   const poCosts = () => [...groupPos().map(po => ({ no: po.po_number, who: po.vendor_name, off: po.status === "cancelled", t: poTotal(po), miss: (po.lines || []).some(l => l.kit_cost == null) })),
     ...storePos().map(po => ({ no: po.po_number, who: po.vendor_name, off: /cancel/i.test(po.status || ""), t: po.total, miss: (po.items || []).some(i => i.cost == null) }))].filter(x => !x.off);
+  // who pays what: kits added here, orders linked here, and Business Partner orders that came in with their PO
+  function payBox(rows) {
+    const l = [...rows.filter(r => r.n).map(r => ({ who: r.p.name || r.p.email, no: r.o?.order_number || "", t: r.sub, paid: String(r.o?.payment_status).toLowerCase() === "paid" })),
+      ...(board.linked || []).map(o => ({ who: o.shipping_name || o.customer_email || "", no: o.order_number, t: Number(o.total || 0), paid: String(o.payment_status).toLowerCase() === "paid" })), ...(board.biz || []).map(o => ({ who: o.name, no: o.no, t: o.total, paid: o.paid }))];
+    const warn = board.bizMissing?.length ? `<small class="short">Couldn't load ${esc(board.bizMissing.join(", "))}, so it isn't counted here.</small>` : "";
+    if (!l.length) return warn;
+    return `<div class="gbsum" data-gpaybox style="margin:0 0 12px">${l.map(x => `<div><span>${esc(x.who)}${x.no ? ` <small>${esc(x.no)} · ${x.paid ? "paid" : "not paid yet"}</small>` : ""}</span><b>${money(x.t)}</b></div>`).join("")}<div class="tot"><span>Partners pay</span><b data-gpaytotal>${money(l.reduce((s, x) => s + x.t, 0))}</b></div>${warn}</div>`;
+  }
+  // names, addresses and item numbers load with the page, so Print stays inside the tap (Safari needs that)
+  function readyToPrint(b) {
+    b.skus = {}; const bad = () => { b.printBad = true; };
+    b.printReady = Promise.all([loadShipBook(), window.PPUPoName?.load?.(), ...(b.storePos || []).map(async po => { b.skus[po.po_number] = await PSTOps3.poSkus(po.rows); })].map(p => Promise.resolve(p).catch(bad))).then(() => { b.printDone = true; });
+  }
+  async function printFrom(no, send) {
+    const b = board; if (!b.printDone) { P.toast("Getting the PO ready…"); await b.printReady; }
+    if (b.printBad) P.toast("Couldn't load everyone's details. Check the PO before you send it.");
+    const st = (b.storePos || []).find(x => x.po_number === no); if (st) return window.PSTOps3?.poPrint ? PSTOps3.poPrint(no, st.rows, b.skus[no] || {}, { pdf: send }) : P.toast("The PO printer didn't load. Refresh and try again.");
+    const po = groupPos().find(x => x.po_number === no); if (!po) return;
+    const biz = bizNo(po), rec = biz && (b.biz || []).find(o => o.no === biz)?.rec; if (biz && !rec) return P.toast(`Couldn't load ${biz}, so the customer's info is missing. Close this and open it again.`);
+    printSavedPO(po, send, rec || null);
+  }
   function poBox() {
     const l = poCosts(); if (!l.length) return "";
-    return `<div class="gbsum" data-gpocost style="margin:0 0 12px">${l.map(x => `<div><span>${esc(x.no)}${window.PPUPoName ? PPUPoName.tag(x.no) : ""}${x.miss ? ` <span class="short">some items have no cost</span>` : ""}</span><b>${money(x.t)}</b></div>`).join("")}<div class="tot"><span>You pay for ${l.length === 1 ? "this PO" : `all ${l.length} POs`}</span><b data-gpototal>${money(l.reduce((s, x) => s + x.t, 0))}</b></div></div>`;
+    return `<div class="gbsum" data-gpocost style="margin:0 0 12px">${l.map(x => `<div><span>${esc(x.no)}${window.PPUPoName ? PPUPoName.tag(x.no) : ""}${x.miss ? ` <span class="short">some items have no cost</span>` : ""}</span><b>${money(x.t)}</b></div><div class="gpobtn"><button class="btn ghost sm" type="button" data-gpoprint="${esc(x.no)}">Print</button><button class="btn ghost sm" type="button" data-gposend="${esc(x.no)}">Send PDF</button></div>`).join("")}<div class="tot"><span>You pay for ${l.length === 1 ? "this PO" : `all ${l.length} POs`}</span><b data-gpototal>${money(l.reduce((s, x) => s + x.t, 0))}</b></div></div>`;
   }
   // kits already on this group's own GB- PO are not put on another one
   function notOnPO(g, lines) {
@@ -445,6 +473,8 @@ ${storeTaken.error ? `<p class="muted small">Store POs can be linked after serve
     if (b("[data-gplaced]")) return busy(b("[data-gplaced]"), async () => { if (!confirm("Send each partner their payment email again?")) return; const s = await callMail("placed", g.id); P.toast(`Sent ${s.filter(x => x.ok).length} payment email${s.length === 1 ? "" : "s"}`); });
     if (b("[data-gtshare]")) return shareTrack(g);
     if (b("[data-gpo]")) return printPO();
+    if (b("[data-gpoprint]")) return printFrom(b("[data-gpoprint]").dataset.gpoprint, false);
+    if (b("[data-gposend]")) return printFrom(b("[data-gposend]").dataset.gposend, true);
     if (b("[data-glink]")) return linkSheet();
     if (b("[data-gpolink]")) return linkPOSheet();
     if (b("[data-gunlink]")) return busy(b("[data-gunlink]"), async () => { if (!confirm("Unlink this order from the group order? The order itself isn't changed.")) return; const { error } = await db().from("ppu_group_linked").delete().eq("group_id", g.id).eq("order_id", b("[data-gunlink]").dataset.gunlink); if (error) throw error; P.toast("Unlinked"); openBoard(g.id); });

@@ -803,9 +803,16 @@ ${po !== "(no PO number)" ? `<button class="btn primary wide" type="button" data
   }
   async function editItemsFlow(o) {
     if (isLocked(o)) { P.toast("Items can be edited before payment or packing. Use \"Remove unshipped items\" instead."); return; }
-    const cat = (await P.client().from("product_catalog").select("*").order("display_name")).data || [];
+    // Dec 31 2026 (Jeff): partner and vendor orders add from their own price list, in kits. The store list sells single vials.
+    const tier = o.storefront === "partner_portal" ? Number((/^Partner order: Tier (\d+)/m.exec(o.customer_notes || "") || [])[1]) || 0 : 0;
+    let cat;
+    if (tier) {
+      const { data, error } = await P.client().from("ppu_partner_prices").select("*").eq("tier", tier).eq("active", true).order("sort").order("name");
+      if (error || !data?.length) { P.toast("Couldn't load the partner price list. Try again."); return; }
+      cat = data.map(x => ({ kit: true, rid: x.id, sku: x.sku, product_key: x.product_key || `PTR-${x.sku}`, display_name: x.name, strength: [x.amount, Number(x.pack ?? 10) <= 1 ? "each" : `kit of ${Number(x.pack ?? 10)}`].filter(Boolean).join(" · "), price: x.price })); // same words as ppu_pack_label
+    } else cat = (await P.client().from("product_catalog").select("*").order("display_name")).data || [];
     const rows = (ctx.items[o.id] || []).map(i => ({ id: i.id, product_id: i.product_id || null, product_key: i.product_key || "", product_name: i.product_name || "", product_strength: i.product_strength || "", quantity: Number(i.quantity || 1), unit_price: Number(i.unit_price || 0) }));
-    const w = P.sheet(`<div class="osheet" data-edf><h2 class="serif">Edit items · ${esc(o.order_number || "")}</h2><p class="muted small">Change quantities or prices, remove a line or add one. The customer isn't emailed.</p>
+    const w = P.sheet(`<div class="osheet" data-edf><h2 class="serif">Edit items · ${esc(o.order_number || "")}</h2><p class="muted small">Change quantities or prices, remove a line or add one.${tier ? " New items come from their price list, in kits." : ""} The customer isn't emailed.</p>
 <div data-edrows></div><div class="csearch nopick">${P.icon("search", 18)}<input type="search" data-edq placeholder="Add a product" autocomplete="off" aria-label="Add a product"></div><div class="sres" data-edr></div>
 <div class="ntot" data-edtot></div><p class="status" data-eds role="status"></p><button class="btn primary wide" type="button" data-edsave>Save item changes</button></div>`, { label: "Edit items" });
     w.classList.add("full");
@@ -816,10 +823,10 @@ ${po !== "(no PO number)" ? `<button class="btn primary wide" type="button" data
 <div class="edctl"><span class="qstep"><button type="button" data-edq2="${k}" data-d="-1" aria-label="Less">−</button><b>${r.quantity}</b><button type="button" data-edq2="${k}" data-d="1" aria-label="More">+</button></span><label class="edp">$<input type="number" min="0" step="0.01" inputmode="decimal" value="${r.unit_price.toFixed(2)}" data-edp="${k}" aria-label="Unit price"></label><button type="button" class="linkish" data-edx="${k}">Remove</button></div></div>`).join("") || `<p class="muted small">No items. Add at least one.</p>`;
       const t = total(); root.querySelector("[data-edtot]").innerHTML = `<div><span>Items</span><b>${money(t.sub)}</b></div><div class="big"><span>New total</span><b>${money(t.tot)}</b></div><small class="muted">Was ${money(o.total)}</small>`;
     };
-    q.addEventListener("input", () => { const s = q.value.trim().toLowerCase(); root.querySelector("[data-edr]").innerHTML = s ? cat.filter(p => `${p.display_name} ${p.strength} ${p.product_key}`.toLowerCase().includes(s)).slice(0, 8).map(p => `<button type="button" class="sr1" data-edadd="${esc(p.product_key)}">${P.vial(p, 26)}<span><b>${esc(p.display_name)}</b><small>${esc(p.strength || "")} · ${P.qty(p)} in stock</small></span><span class="srr"><em>${money(P.unitPrice(p))}</em></span></button>`).join("") || `<p class="muted small">No match.</p>` : ""; });
+    q.addEventListener("input", () => { const s = q.value.trim().toLowerCase(); root.querySelector("[data-edr]").innerHTML = s ? cat.filter(p => `${p.display_name} ${p.strength} ${p.product_key} ${p.sku || ""}`.toLowerCase().includes(s)).slice(0, 8).map(p => `<button type="button" class="sr1" data-edadd="${esc(p.rid || p.product_key)}">${p.kit ? "" : P.vial(p, 26)}<span><b>${esc(p.display_name)}</b><small>${esc(p.strength || "")}${p.kit ? "" : ` · ${P.qty(p)} in stock`}</small></span><span class="srr"><em>${money(p.kit ? p.price : P.unitPrice(p))}</em></span></button>`).join("") || `<p class="muted small">No match.</p>` : ""; });
     root.addEventListener("input", e => { const p = e.target.closest("[data-edp]"); if (p) { rows[+p.dataset.edp].unit_price = Number(p.value); const t = total(); root.querySelector("[data-edtot] .big b").textContent = money(t.tot); } });
     root.addEventListener("click", async e => {
-      const a = e.target.closest("[data-edadd]"); if (a) { const p = cat.find(x => x.product_key === a.dataset.edadd); rows.push({ isNew: true, product_id: p.id || null, product_key: p.product_key, product_name: p.display_name, product_strength: p.strength || "", quantity: 1, unit_price: Number(p.price ?? 0) }); q.value = ""; root.querySelector("[data-edr]").innerHTML = ""; draw(); return; }
+      const a = e.target.closest("[data-edadd]"); if (a) { const p = cat.find(x => (x.rid || x.product_key) === a.dataset.edadd); rows.push({ isNew: true, kit: !!p.kit, product_id: p.id || null, product_key: p.product_key, product_name: p.display_name, product_strength: p.strength || "", quantity: 1, unit_price: Number(p.price ?? 0) }); q.value = ""; root.querySelector("[data-edr]").innerHTML = ""; draw(); return; }
       const s = e.target.closest("[data-edq2]"); if (s) { const r = rows[+s.dataset.edq2]; r.quantity = Math.max(1, r.quantity + Number(s.dataset.d)); draw(); return; }
       const x = e.target.closest("[data-edx]"); if (x) { rows.splice(+x.dataset.edx, 1); draw(); return; }
       const sv = e.target.closest("[data-edsave]"); if (!sv) return;
@@ -840,11 +847,14 @@ ${po !== "(no PO number)" ? `<button class="btn primary wide" type="button" data
           const pl = { product_name: r.product_name, product_strength: r.product_strength, quantity: r.quantity, unit_price: r.unit_price, line_total: money2(r.quantity * r.unit_price) };
           if (r.id) { const { data, error } = await P.client().from("order_items").update(pl).eq("id", r.id).eq("order_id", o.id).select("id"); if (error) throw error; if (!data?.length) throw new Error("Could not update an existing item."); }
           else {
-            const { data: stock, error: se } = await P.client().from("product_inventory").select("product_key,current_inventory,is_active").eq("product_key", r.product_key).maybeSingle();
-            if (se) throw se; if (!stock) throw new Error(`No inventory record for ${r.product_name} ${r.product_strength}.`);
-            if (r.unit_price > 0 && (!stock.is_active || Number(stock.current_inventory) < r.quantity)) throw new Error(`Not enough ${r.product_name} ${r.product_strength} in stock.`);
+            if (!r.kit) { // kits come off the partner list, not the store's vial count
+              const { data: stock, error: se } = await P.client().from("product_inventory").select("product_key,current_inventory,is_active").eq("product_key", r.product_key).maybeSingle();
+              if (se) throw se; if (!stock) throw new Error(`No inventory record for ${r.product_name} ${r.product_strength}.`);
+              if (r.unit_price > 0 && (!stock.is_active || Number(stock.current_inventory) < r.quantity)) throw new Error(`Not enough ${r.product_name} ${r.product_strength} in stock.`);
+            }
             const ins = { order_id: o.id, product_name: r.product_name, product_strength: r.product_strength, quantity: r.quantity, unit_price: r.unit_price, line_total: pl.line_total, created_at: now, product_key: r.product_key };
             if (r.product_id) ins.product_id = r.product_id;
+            if (r.kit) ins.product_category = "Partner";
             const { error } = await P.client().from("order_items").insert(ins); if (error) throw error;
           }
         }

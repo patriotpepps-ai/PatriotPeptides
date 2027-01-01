@@ -308,7 +308,7 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
   // names, addresses and item numbers load with the page, so Print stays inside the tap (Safari needs that)
   function readyToPrint(b) {
     b.skus = {}; const bad = () => { b.printBad = true; };
-    b.printReady = Promise.all([loadShipBook(), window.PPUPoName?.load?.(), ...(b.storePos || []).map(async po => { b.skus[po.po_number] = await PSTOps3.poSkus(po.rows); }), db().from("ppu_ship_settings").select("from_street1,from_street2,from_city,from_state,from_zip").eq("id", 1).maybeSingle().then(r => { if (r.error) throw r.error; b.home = r.data; })].map(p => Promise.resolve(p).catch(bad))).then(() => { b.printDone = true; });
+    b.printReady = Promise.all([loadShipBook(), window.PPUPoName?.load?.(), ...(b.storePos || []).map(async po => { b.skus[po.po_number] = await PSTOps3.poSkus(po.rows); })].map(p => Promise.resolve(p).catch(bad))).then(() => { b.printDone = true; });
   }
   async function printFrom(no, send) {
     const b = board; if (!b.printDone) { window.PPUOrderPrint?.iosApp?.() ? PPUOrderPrint.waiting() : P.toast("Getting the PO ready…"); await Promise.race([b.printReady, new Promise(r => setTimeout(r, 15000))]); if (!b.printDone) b.printBad = true; }
@@ -318,7 +318,7 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     const biz = bizNo(po), rec = biz && (b.biz || []).find(o => o.no === biz)?.rec; if (biz && !rec) return P.toast(`Couldn't load ${biz}, so the customer's info is missing. Close this and open it again.`);
     printSavedPO(po, send, rec || null);
   }
-  /* Dec 31 2026 (Jeff): one PO for the supplier with every PO on this group order: his name, his address, his cost. The same item on two POs is one line.
+  /* Dec 31 2026 (Jeff): one PO for the supplier with every PO on this group order: PP USA as the Buyer, his cost. The same item on two POs is one line.
      Only POs for the same supplier go together. */
   function combined() {
     const out = {}, add = (v, no, x) => { const k = String(v || "").trim().toLowerCase(), g = out[k] ||= { vendor: v || "", nos: [], lines: {}, ship: 0, total: 0, store: "" }; if (!g.nos.includes(no)) g.nos.push(no); if (x) { const id = [x.sku || x.name, x.sku ? amt(x.amount) : "", x.pack, x.cost].join("|").toUpperCase(), l = g.lines[id] ||= { ...x, vials: 0, total: 0 }; l.vials += x.vials; l.total += x.total; } return g; };
@@ -332,11 +332,11 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     if (b.printBad) return (window.PPUOrderPrint?.failed || P.toast)("Couldn't load everything for this PO. Close the group order and open it again.");
     if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
     const all = combined(), g = all[i]; if (!g) return;
-    const skus = {}, h = b.home || {}, name = String(window.PPUPoName?.get(g.store) || "").trim() || "PP USA";
+    const skus = {};
     const rows = g.lines.map((l, n) => { const id = `c${n}`, sh = n ? 0 : g.ship; skus[id] = l.sku || "—"; return { id, product_name: l.name, ordered_quantity: l.vials, kit_vial_count: l.pack, kit_cost: l.cost, shipping_cost: sh, total_cost: l.total + sh, status: "ordered", ordered_at: b.g.order_date ? `${b.g.order_date}T12:00:00Z` : new Date().toISOString(), vendor_name: g.vendor }; });
-    PSTOps3.poPrint(`GO-${String(b.g.order_date).replace(/-/g, "")}${i ? `-${i + 1}` : ""}`, rows, skus, { pdf: send, who: h.from_street1 ? { name, address1: h.from_street1, address2: h.from_street2, city: h.from_city, state: h.from_state, zip: h.from_zip } : { name } });
+    PSTOps3.poPrint(`GO-${String(b.g.order_date).replace(/-/g, "")}${i ? `-${i + 1}` : ""}`, rows, skus, { pdf: send }); // Dec 31 2026 (Jeff): his own POs show the Buyer only, no Customer or Ship to
   }
-  const allBox = () => combined().map((g, i, a) => `<div class="gpoall" data-gpoall><b>One PO for ${esc(a.length > 1 || g.vendor ? g.vendor || "supplier not set" : "your supplier")}</b><small>All ${g.nos.length} POs together · your name, your cost · ${money(g.total)}</small><div class="gpobtn"><button class="btn ghost sm" type="button" data-gpoallprint="${i}">Print</button><button class="btn primary sm" type="button" data-gpoallsend="${i}">Send PDF</button></div><small>Send this one or the separate POs, not both, so nothing gets ordered twice.</small></div>`).join("");
+  const allBox = () => combined().map((g, i, a) => `<div class="gpoall" data-gpoall><b>One PO for ${esc(a.length > 1 || g.vendor ? g.vendor || "supplier not set" : "your supplier")}</b><small>All ${g.nos.length} POs together · Buyer is PP USA, your cost · ${money(g.total)}</small><div class="gpobtn"><button class="btn ghost sm" type="button" data-gpoallprint="${i}">Print</button><button class="btn primary sm" type="button" data-gpoallsend="${i}">Send PDF</button></div><small>Send this one or the separate POs, not both, so nothing gets ordered twice.</small></div>`).join("");
   function poBox() {
     const l = poCosts(); if (!l.length) return "";
     return `<div class="gbsum" data-gpocost style="margin:0 0 12px">${l.map(x => `<div><span>${esc(x.no)}${window.PPUPoName ? PPUPoName.tag(x.no) : ""}${x.miss ? ` <span class="short">some items have no cost</span>` : ""}</span><b>${money(x.t)}</b></div><div class="gpobtn"><button class="btn ghost sm" type="button" data-gpoprint="${esc(x.no)}">Print</button><button class="btn ghost sm" type="button" data-gposend="${esc(x.no)}">Send PDF</button></div>`).join("")}<div class="tot"><span>You pay for ${l.length === 1 ? "this PO" : `all ${l.length} POs`}</span><b data-gpototal>${money(l.reduce((s, x) => s + x.t, 0))}</b></div>${allBox()}</div>`;

@@ -17,7 +17,7 @@
     const user = await P.getUser().catch(() => null);
     if (!user) {
       const to = encodeURIComponent(HERE);
-      box.innerHTML = `<p><a class="btn primary" href="login.html?redirect=${to}">Sign in to see the program</a> <a class="btn ghost" href="register.html?redirect=${to}">Create an account</a></p>
+      box.innerHTML = `<p style="display:flex;flex-wrap:wrap;gap:10px"><a class="btn primary" href="login.html?redirect=${to}">Sign in to see the program</a> <a class="btn ghost" href="register.html?redirect=${to}">Create an account</a></p>
 <div class="pgsteps"><div><b>1. Sign in</b><span class="muted small">Use your Patriot Peptides USA account, or make one. It's free.</span></div><div><b>2. See the details</b><span class="muted small">Each tier, what you get and what's expected.</span></div><div><b>3. Apply</b><span class="muted small">Every applicant has to be approved before they join.</span></div></div>`; return; }
     const partner = await P.client().rpc("ppu_my_partner").then(r => r.data, () => null);
     if (partner && partner.has_prices) { box.innerHTML = `<div class="notice ok"><p>You're already in the program. Your terms are on your partner page.</p><a class="btn primary" href="vendor.html">Open my partner page</a></div>`; return; }

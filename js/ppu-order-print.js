@@ -139,7 +139,7 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
   function fitPrint(d, four) {
     const WIDE = four ? 354 : 710, TALL = four ? 535 : 925;
     const w = d.querySelector(".ppw"); if (!w) return; // the site leaves room on top for its header bar: not on paper
-    d.insertAdjacentHTML("afterbegin", "<style>@media print{html,body{padding:0!important;margin:0!important;background:#fff!important}}" + (four ? "@page{size:4in 6in;margin:.15in}" : "") + "</style>"); d.classList.add("pdfmode"); d.style.setProperty("width", WIDE + "px", "important");
+    d.insertAdjacentHTML("afterbegin", "<style>@media print{html,body{padding:0!important;margin:0!important;background:#fff!important;color-scheme:light!important}}" + (four ? "@page{size:4in 6in;margin:.15in}" : "") + "</style>"); d.classList.add("pdfmode"); d.style.setProperty("width", WIDE + "px", "important");
     const tall = () => w.getBoundingClientRect().height + (d.querySelector(".pplogo")?.complete === false ? 30 : 0);
     let z = 1; while (tall() > TALL && z > SMALL) { z = Math.round((z - .02) * 100) / 100; w.style.zoom = z; }
     if (tall() > TALL) w.style.zoom = ""; d.style.removeProperty("width"); d.classList.remove("pdfmode");

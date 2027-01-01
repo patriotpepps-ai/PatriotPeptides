@@ -61,6 +61,7 @@
     if (me.status !== "active") return msg("lock", "Account paused", "Your partner account is paused right now. Reach out and we'll get it sorted.", `<a class="btn primary" href="contact.html">Contact us</a>`);
     document.title = `${me.tier_name} portal | Patriot Peptides USA`;
     await loadStats().catch(() => {});
+    if (me.tier === 5) return msg("user", esc(me.tier_name), "You have your own vetted supplier, with no minimums and no maximums. Jeff sets you up with them, and you order from them directly. Your only requirement is to join every test in the Business Partners shared testing pool.", `<a class="btn primary" href="contact.html">Contact Jeff</a> <a class="btn ghost" href="index.html">Go to the shop</a>`);
     if (!me.has_prices) return promoter();
     profile = await P.getProfile(user).catch(() => null);
     const [s, m] = await Promise.all([P.client().rpc("ppu_price_list") /* v112: their own list at their own prices (new program people pay more per kit) */, P.paymentMethods().catch(() => [])]);

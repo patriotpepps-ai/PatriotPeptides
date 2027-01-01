@@ -973,6 +973,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     return `<a class="skip" href="#main">Skip to content</a>
 <div class="annc" data-annc>${ANNC_DEFAULT}</div>
 <div class="sister"><a href="https://starnstone.com/" target="_blank" rel="noopener noreferrer">Looking for skincare? Check out <b>Star &amp; Stone</b> ↗</a></div>
+<style>.hd .nav.r .pgnav{flex:none;background:var(--red);color:#fff;font-weight:800;letter-spacing:.06em;padding:9px 13px;border-radius:999px}.hd .nav.r .pgnav:hover{background:#a50d26;color:#fff}@media(min-width:900px){.hd .hrow>.nav.r{gap:16px;padding-left:16px}.hd .nav.r:has(.ownmenu) [data-act=search] span{display:none}}@media(max-width:1599px){.hd .nav.r [data-act=search] span{display:none}}@media(max-width:1199px){.hd .nav.r .pgnav span,.hd .nav.r .thb,.hd .nav.r:has(.ownmenu) .pgnav{display:none}}@media(max-width:1359px){.hd .nav.r:has(.ownmenu) :is(.pgnav span,.thb){display:none}}</style>
 <header class="hd"><div class="wrap hrow">
   <button class="mobi" type="button" data-act="drawer" aria-label="Menu" aria-controls="drawer">${icon("menu")}</button>
   <nav class="nav l" aria-label="Shop">
@@ -980,6 +981,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     ${a("kit.html", "Build a kit", "kit")}${a("catalog.html?category=Multi-Peptide%20Product", "Blends", "blends")}${a("testing.html", "Lab reports", "testing")}${a("rewards.html", "Rewards", "rewards")}</nav>
   <a href="index.html" class="brand" aria-label="Patriot Peptides USA home"><img src="${EMB}" alt="" width="40" height="40"><span>PATRIOT <em>PEPTIDES</em></span></a>
   <nav class="nav r" aria-label="Account">
+    <a href="partner-program.html"${page === "partner-program" ? ' aria-current="page"' : ""} class="pgnav" aria-label="Partner Program">Partner<span> Program</span></a>
     <button type="button" class="hbtn" data-act="search" aria-label="Search">${icon("search", 18)} <span>Search</span></button>
     <button type="button" class="hbtn thb" data-act="theme" aria-label="Switch light or dark">${themeIcon()}</button>
     <a href="account.html" data-acct${page === "account" ? ' aria-current="page"' : ""}>Sign in</a>
@@ -997,12 +999,12 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
 <div class="drawerwrap" id="drawer" hidden><aside class="drawer" role="dialog" aria-modal="true" aria-label="Menu">
   <div class="dh"><a href="index.html" class="brand"><img src="${EMB}" alt="" width="34" height="34"><span>PATRIOT <em>PEPTIDES</em></span></a><button type="button" class="sx" data-act="drawer-close" aria-label="Close">${icon("x")}</button></div>
   <button type="button" class="dsearch" data-act="search">${icon("search", 18)} Search peptides, blends, strengths</button>
+  <a class="btn primary wide" href="partner-program.html" style="margin:0 0 12px">★ Partner Program</a>
   <nav aria-label="Menu">
   <details open><summary>Shop</summary><a href="catalog.html">All products</a><a href="kit.html">Build a kit</a><a href="catalog.html?sort=new">New arrivals</a><a href="catalog.html?sort=best">Best sellers</a><a href="catalog.html?category=Multi-Peptide%20Product">Research blends</a><a href="catalog.html?category=Supply">Supplies</a><a href="catalog.html?category=Wholesale">Wholesale kits</a><a href="merch.html">Merch</a></details>
   <details><summary>Research focus</summary><a href="catalog.html?focus=performance">Performance</a><a href="catalog.html?focus=recovery">Recovery</a><a href="catalog.html?focus=longevity">Longevity</a></details>
   <details><summary>My account</summary><a href="index.html">My products</a><a href="account.html#orders">Orders &amp; tracking</a><a href="saved.html">Saved items</a><a href="account.html#rewards">Rewards &amp; credit</a><a href="account.html#refer">Refer a friend — Give $10, Get $10</a><a href="account.html#alerts">Notifications</a></details>
   <details><summary>Help</summary><a href="testing.html">Lab reports</a><a href="research-library.html">Research notes</a><a href="research-peptides-a-z.html">Peptides A–Z</a><a href="shipping.html">Shipping &amp; returns</a><a href="faq.html">FAQ</a><a href="contact.html">Contact</a><a href="about.html">About us</a><a href="kit.html">Build a kit</a><a href="wholesale.html">Wholesale</a><a href="bulk-request.html">Bulk requests</a></details>
-  <a href="partner-program.html" class="dlink">Partner Program</a>
   <a href="https://www.starnstone.com" class="dlink" target="_blank" rel="noopener">Skin care <span aria-hidden="true">↗</span><span class="sr"> (Star N Stone, opens in a new tab)</span></a>
   </nav>
   <button type="button" class="dtheme" data-act="theme">${themeIcon()}<span data-themelabel>${themeLabel()}</span></button>

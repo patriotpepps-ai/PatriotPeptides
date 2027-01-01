@@ -71,7 +71,7 @@ ${last ? `<p class="muted small" style="margin:6px 0 0">Last one went to ${last.
     let seg = "all", imageUrl = "";
     el.innerHTML = `<div data-rbox></div><div class="tiles otiles"><div class="tile"><small>Subscribed</small><b>${uniq.length}</b></div><div class="tile"><small>Opted out</small><b>${out}</b></div><div class="tile"><small>Never said</small><b>${unk}</b></div></div>
 <p class="muted small">Only people who said yes to emails can be picked. Their name, your branding, the research note and an unsubscribe link are added for you.</p>
-<form class="osheet bform" data-bf><button class="btn primary wide" type="button" data-bauto style="margin-bottom:6px">Write it for me</button><p class="muted small" style="margin:0 0 12px">Fills everything in from the last 7 days: new products, restocks, sales, lab results, and the discount code above if you picked one. Change anything before you send.</p><label>Subject<input name="subject" maxlength="140" placeholder="What they see in their inbox"></label>
+<form class="osheet bform" data-bf><button class="btn primary wide" type="button" data-bauto style="margin-bottom:6px">Write it for me</button><p class="muted small" style="margin:0 0 12px">Fills everything in from the last 7 days: new products, restocks, sales, lab results, and the discount code above if you picked one. Change anything before you send.</p><button class="btn ghost wide" type="button" data-bprog style="margin-bottom:12px">Use the Partner Program email</button><label>Subject<input name="subject" maxlength="140" placeholder="What they see in their inbox"></label>
 <div class="pm2"><label>Small heading<input name="category" maxlength="80" value="Patriot Peptides USA Update"></label><label>Headline<input name="headline" maxlength="140" placeholder="Main headline"></label></div>
 <label>Message<textarea name="message" rows="5" maxlength="3000" placeholder="Write the main message"></textarea></label>
 <details class="omore"><summary>Feature box, button, picture (optional)</summary>
@@ -113,6 +113,24 @@ ${last ? `<p class="muted small" style="margin:6px 0 0">Last one went to ${last.
         f.subject.scrollIntoView({ behavior: "smooth", block: "center" });
       } catch (err) { st.textContent = err.message; }
       b.disabled = false; b.textContent = "Write it for me";
+    });
+    /* Dec 31 2026 (Jeff): the Partner Program email, ready to send. People who are already partners are unticked. */
+    f.querySelector("[data-bprog]").addEventListener("click", async e => {
+      const b = e.currentTarget, c = { subject: "Now open: the Patriot Peptides Partner Program", category: "Partner Program", headline: "Tired of dealing with middlemen?",
+        message: "Patriot Peptides USA now offers a Partner Program.\n\nDo you want your own vetted supplier? Or your own price list, so you can buy by the kit and supply your own customers? Check out the Patriot Peptides Partner Program. There are five ways to join, so you can start small or go all in.",
+        feature_label: "How it works", feature_title: "Three steps to join", feature_body: "1. Sign in, or make a free account.\n2. See all five tiers and pick the one that fits you.\n3. Send your application. Every applicant has to be approved.",
+        button_text: "See the program", button_url: "https://www.patriotpeptides-usa.com/partner-program.html", final_note: "Questions? Just reply to this email." };
+      b.disabled = true;
+      ["subject", "category", "headline", "message", "feature_label", "feature_title", "feature_body", "button_text", "button_url", "final_note", "promo_code", "promo_label", "promo_headline", "promo_subtext"].forEach(k => { if (f[k]) f[k].value = c[k] || ""; });
+      f.show_hero.checked = f.show_vials.checked = false; imageUrl = ""; f.img.value = ""; f.querySelector("[data-bimg]").textContent = "";
+      try {
+        const [pt, bp] = await Promise.all([P.client().from("ppu_partners").select("email"), P.client().rpc("bp_admin")]);
+        if (pt.error || bp.error || !Array.isArray(bp.data?.members)) throw new Error();
+        const skip = new Set([...pt.data, ...bp.data.members].map(x => normEmail(x.email)).filter(Boolean)); let n = 0;
+        $$(".aurow input", list).forEach(i => { if (skip.has(normEmail(i.value))) { if (i.checked) n++; i.checked = false; } });
+        st.textContent = `Ready. ${n ? `${n} ${n === 1 ? "person is already a partner" : "people are already partners"}, so they're unticked. ` : ""}Tap Preview, then Send.`;
+      } catch { st.textContent = "Filled in, but I couldn't check who's already a partner. Look over the list before you send."; }
+      count(); b.disabled = false;
     });
     f.addEventListener("input", e => { if (e.target.matches("[data-bq]")) { filter(); count(); } });
     f.addEventListener("change", async e => {

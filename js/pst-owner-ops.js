@@ -338,6 +338,7 @@ ${pc.note ? `<div class="note">${esc(pc.note)}</div>` : ""}<footer>Follow, like 
       : st.k === "packed" ? (pk ? btn("pickedup", "Picked up", "primary") : sb() + hd)
       : st.k === "partial" ? sb("Ship the rest with Pirate Ship") + hd
       : st.k === "shipped" ? btn("delivered", pk ? "Mark picked up" : "Mark delivered", "primary") : "";
+    const slipOk = window.PPUOrderPrint?.slip && ["paid", "packed", "partial", "shipped"].includes(st.k); // Dec 31 2026 (Jeff): a packing slip for the box
     const w = P.sheet(`<div class="osheet" data-osheet="${o.id}">
 <div class="oshead"><div><small class="muted">${esc(o.order_number || "")} · ${P.fmtDate(o.created_at)}</small><h2 class="serif">${esc(custName(o))}</h2><b class="ostot">${money(o.total)}</b> <span class="opill ${st.cls}">${esc(st.t)}</span>${!pk && window.PPUShip?.isExpress(o) ? ` <span class="opill exp">EXPRESS</span>` : ""}${o.send_pepkeep ? ` <span class="pkchip" title="The customer asked to send this order to PepKeep">PepKeep ✓</span>` : ""} <span class="muted small">· ${pk ? "Pickup" : "Ship"} · ${esc(o.payment_method || "payment not chosen")}</span></div></div>
 ${o.storefront === "partner_portal" ? /* Dec 24 2026 (Jeff): group order or his stock, how they're getting it, and their notes */ `<div class="small" data-pnotes style="margin:8px 0;padding:10px 12px;border:1px solid var(--line);border-radius:6px">${String(o.customer_notes || "").split(/\r?\n/).map(s => s.trim()).filter(s => s && !/^Partner order:/i.test(s)).map(s => /^Order type:/i.test(s) ? `<b>${esc(s.replace(/^Order type:\s*/i, ""))}</b>` : esc(s)).join("<br>") || "Partner order"}</div>` : ""}
@@ -353,7 +354,7 @@ ${o.payment_deadline_at && st.k === "unpaid" ? (() => { const at = new Date(o.pa
 ${o.tracking_number ? `<p class="small">${P.icon("truck", 14)} ${esc(o.tracking_carrier || "")} ${esc(o.tracking_number)}</p>` : ""}<div data-lbmount></div>${!pk && (o.shipping_address || o.shipping_address_line1) ? `<p class="small muted">${P.icon("pin", 14)} ${esc([o.shipping_address || o.shipping_address_line1, o.shipping_city, o.shipping_state, o.shipping_zip].filter(Boolean).join(", "))}</p>` : ""}
 <p class="small muted">${esc(custEmail(o))}${ph ? ` · ${esc(o.customer_phone || o.shipping_phone)}` : ""}</p>
 ${shipTo(o)}<div class="ocontact">${ph ? `<button class="btn ghost sm" type="button" data-texts="${o.id}">${P.icon("chat", 15)} Text</button><a class="btn ghost sm" href="tel:${ph}">Call</a>` : ""}${custEmail(o) ? `<a class="btn ghost sm" href="mailto:${esc(custEmail(o))}?subject=${encodeURIComponent("Your Patriot Peptides USA order " + (o.order_number || ""))}">Email</a>` : ""}<button class="btn ghost sm" type="button" data-copy="${esc(o.order_number || o.id)}">Copy #</button>${window.PPUOrderPrint ? `<button class="btn ghost sm" type="button" data-oprint>${P.icon("doc", 15)} Print</button><button class="btn ghost sm" type="button" data-opdf>PDF</button>` : ""}</div>
-${noPayMail ? `<div class="notice" role="status" data-nopaybox style="margin:12px 0;border-color:#C8102E"><b>Payment email not sent yet</b><br>${custEmail(o) ? "They haven't been told how to pay. Tap Send for payment, then Send to customer." : "There's no email on this order. Tap Edit order to add one."}</div>` : ""}${gift && st.k !== "dead" ? `<div data-ogift>${giftBox(gift)}</div>` : ""}${window.PPUQuiet ? PPUQuiet.slot("always") : ""}${trk}<div class="obar">${next}</div>
+${noPayMail ? `<div class="notice" role="status" data-nopaybox style="margin:12px 0;border-color:#C8102E"><b>Payment email not sent yet</b><br>${custEmail(o) ? "They haven't been told how to pay. Tap Send for payment, then Send to customer." : "There's no email on this order. Tap Edit order to add one."}</div>` : ""}${gift && st.k !== "dead" ? `<div data-ogift>${giftBox(gift)}</div>` : ""}${window.PPUQuiet ? PPUQuiet.slot("always") : ""}${trk}${slipOk ? `<div class="shstep" data-oslip><b>Packing slip</b>${PPUOrderPrint.slipPick("ghost")}</div>` : ""}<div class="obar">${next}</div>
 ${/^(shipped|partially_shipped|delivered|complete|completed)$/.test(nm(o.order_status || o.status || "")) && custEmail(o) && !/^hand delivered$/i.test(String(o.tracking_number || "")) ? `<div class="resendrow">${P.icon("truck", 16)}<span>${o.shipping_email_sent_at ? `Shipped email sent ${esc(P.fmtDate(o.shipping_email_sent_at))}` : "Shipped email not sent yet"}</span><button class="btn ${o.shipping_email_sent_at ? "ghost" : "primary"} sm" type="button" data-oa="resendship">${o.shipping_email_sent_at ? "Resend" : "Send shipped email"}</button></div>` : ""}
 <details class="omore omail"${mails.some(x => x.action_type === "email_failed") ? " open" : ""}><summary>Emails to the customer${mails.length ? ` (${mails.filter(x => x.action_type === "email_sent").length} sent${mails.some(x => x.action_type === "email_failed") ? `, ${mails.filter(x => x.action_type === "email_failed").length} failed` : ""})` : ""}</summary>
 ${mails.length ? mails.map(x => { const ok = x.action_type === "email_sent", to = String(x.new_value || "").split("|")[1]?.trim() || "", why = String(x.new_value || "").split("|").slice(2).join("|").trim();
@@ -372,11 +373,12 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
     w.addEventListener("click", e => { const b = e.target.closest("[data-oa]"); if (b) act(o, b.dataset.oa, { match, hist, left });
       if (e.target.closest("[data-oprint]")) PPUOrderPrint.print(o, ctx.items[o.id] || []); // Dec 17 2026: print this order (ppu-order-print.js)
       if (e.target.closest("[data-opdf]")) PPUOrderPrint.pdf(o, ctx.items[o.id] || []); });
+    if (slipOk) PPUOrderPrint.slipWire(w.querySelector("[data-oslip]"), () => PPUOrderPrint.slip(o, slipLines(o, hist), hist.length ? { carrier: o.tracking_carrier, number: o.tracking_number } : null));
     if (trk) PPUShip.wireQuick(w.querySelector("[data-qtrk]"), (tracking, carrier) => shipFlow(o, { tracking, carrier }));
     if (window.PPUShip && !pk) PPUShip.mount(o, w.querySelector("[data-lbmount]")).catch(() => {});
     if (opt.pay && st.k === "unpaid") setTimeout(() => act(o, "paid", { match }), 200);
   }
-  async function done(o, msg) { const k = /picked up|delivered/i.test(msg) ? "delivered" : /shipped/i.test(msg) ? "shipped" : /packed|ready/i.test(msg) ? "packed" : /paid/i.test(msg) ? "paid" : "", v = k && window.PSTVibe ? PSTVibe.afterAction(ctx.me, k) : ""; P.toast(v ? `${msg} · ${v}` : msg); await ctx.reload(); const fresh = ctx.orders.find(x => x.id === o.id); if (fresh) openOrder(o.id); } // show the order again with its new status and next step
+  async function done(o, msg) { const k = /picked up|delivered/i.test(msg) ? "delivered" : /shipped/i.test(msg) ? "shipped" : /packed|ready/i.test(msg) ? "packed" : /paid/i.test(msg) ? "paid" : "", v = k && window.PSTVibe ? PSTVibe.afterAction(ctx.me, k) : ""; P.toast(v ? `${msg} · ${v}` : msg); await ctx.reload(); const fresh = ctx.orders.find(x => x.id === o.id); if (fresh) await openOrder(o.id); } // show the order again with its new status and next step
 
   async function act(o, a, extra = {}) {
     try {
@@ -455,18 +457,25 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
     await audit(o, `Shipment recorded: ${carrier} ${tracking}; ${lines.map(l => `${its.find(i => String(i.id) === String(l.id))?.product_name || "Item"} ×${l.qty}`).join(", ")}. ${complete ? "All items shipped" : "Remaining items backordered"}.`);
     return { complete, remaining: its.map(i => ({ ...i, remaining: Number(i.quantity || 1) - (m.get(String(i.id)) || 0) - (lines.find(l => String(l.id) === String(i.id))?.qty || 0) })).filter(i => i.remaining > 0) };
   }
+  // the packing slip from the order screen: the newest box once something shipped, otherwise everything that's in stock
+  const slipLines = (o, hist) => { const last = new Map(hist.length ? shippedMap([hist[hist.length - 1]]) : []), all = shippedMap(hist);
+    return (ctx.items[o.id] || []).map(i => { const q = Number(i.quantity || 1), qty = hist.length ? last.get(String(i.id)) || 0 : Math.max(0, q - Math.max(0, Number(i.backorder_quantity || 0))); return { name: i.product_name, size: i.product_strength, qty, rest: Math.max(0, q - (hist.length ? all.get(String(i.id)) || 0 : qty)) }; }); };
   async function shipFlow(o, own) { // own: they already have a tracking number, so skip the Pirate Ship part
     const hist = await shipHistory(o), m = shippedMap(hist), its = (ctx.items[o.id] || []).map(i => ({ ...i, left: Math.max(0, Number(i.quantity || 1) - (m.get(String(i.id)) || 0) - Math.max(0, Number(i.backorder_quantity || 0))) })).filter(i => Number(i.quantity || 1) - (m.get(String(i.id)) || 0) > 0);
     const sl0 = shipLines(o), addr = sl0.lines.length ? [sl0.n, ...sl0.lines].filter(Boolean) : [];
     const w = P.sheet(`<form class="osheet" data-shipf><h2 class="serif">Ship ${esc(o.order_number || "")}</h2>
 ${own ? "" : PPUShip.steps(o, addr)}
-<div class="shstep"><b>${own ? "Check the tracking number" : "2. Add the tracking number"}</b>${PPUShip.trackField}
+${window.PPUOrderPrint?.slip ? `<div class="shstep"><b>${own ? "Packing slip" : "2. Print the packing slip"}</b>${PPUOrderPrint.slipPick()}</div>` : ""}
+<div class="shstep"><b>${own ? "Check the tracking number" : "3. Add the tracking number"}</b>${PPUShip.trackField}
 <div class="chips" data-carrier style="margin-top:10px">${["USPS", "UPS", "FedEx", "DHL", "Other"].map((c, k) => `<label class="chip"><input type="radio" name="carrier" value="${c}"${(own ? c === own.carrier : k === 0) ? " checked" : ""}><span>${c}</span></label>`).join("")}</div>
 </div>
 <p class="kick" style="margin:14px 0 6px">What's in this box</p>${its.map(i => `<div class="shiprow"><span>${esc(i.product_name)} ${esc(i.product_strength || "")}${i.backorder_quantity ? ` <span class="bo">· ${i.backorder_quantity} waiting on stock</span>` : ""}</span><input type="number" min="0" max="${i.left}" value="${i.left}" inputmode="numeric" data-sq="${i.id}" aria-label="Quantity"><span class="muted small">of ${Number(i.quantity || 1) - (m.get(String(i.id)) || 0)}</span></div>`).join("")}
 <p class="status" data-shs role="status"></p><button class="btn primary wide" type="submit">Mark shipped</button><button class="btn ghost sm" type="button" data-shset style="margin-top:12px">Edit boxes or address</button></form>`, { label: "Ship order" });
     w.classList.add("full");
     const f = w.querySelector("form"); if (own) f.tracking.value = own.tracking; PPUShip.wire(f, o, addr); f.querySelector("[data-shset]").addEventListener("click", () => PPUShip.settingsSheet().catch(() => P.toast("Couldn't open that. Try again.")));
+    let slipped = false; // printed already: don't ask again after Mark shipped
+    const inBox = () => its.map(i => { const q = Math.max(0, Math.min(i.left, Number(f.querySelector(`[data-sq="${i.id}"]`).value || 0))); return { name: i.product_name, size: i.product_strength, qty: q, rest: Number(i.quantity || 1) - (m.get(String(i.id)) || 0) - q }; });
+    if (f.querySelector("[data-slip]")) PPUOrderPrint.slipWire(f, () => { slipped = PPUOrderPrint.slip(o, inBox(), { carrier: f.tracking.value.trim() ? f.carrier.value : "", number: f.tracking.value.trim() }) || slipped; });
     f.addEventListener("submit", async e => {
       e.preventDefault(); const b = f.querySelector("[type=submit]"), st = f.querySelector("[data-shs]");
       const carrier = f.carrier.value, tracking = f.tracking.value.replace(/\s+/g, "").toUpperCase();
@@ -476,10 +485,11 @@ ${own ? "" : PPUShip.steps(o, addr)}
       if (!lines.length || lines.some(x => !Number.isInteger(x.qty) || x.qty < 1 || x.qty > x.max)) { st.textContent = "Choose a valid quantity for at least one item."; return; }
       b.disabled = true; b.textContent = "Saving…";
       try {
-        const r = await recordShipment(o, carrier, tracking, lines, hist); P.closeSheet();
+        const box = inBox(), r = await recordShipment(o, carrier, tracking, lines, hist); P.closeSheet();
         const sl = (ctx.items[o.id] || []).filter(i => lines.some(l => String(l.id) === String(i.id))).map(i => ({ ...i, quantity: lines.find(l => String(l.id) === String(i.id)).qty, line_total: Math.round(Number(i.unit_price || 0) * lines.find(l => String(l.id) === String(i.id)).qty * 100) / 100 }));
         const sent = await sendEmail(o, r.complete ? "order_shipped" : "shipment_update", { carrier, tracking, lines: sl, remaining: r.remaining });
-        done(o, (r.complete ? "Shipped" : "Partial shipment recorded") + (sent ? " · email sent" : " · email not sent. Tap Send shipped email on the order to send it"));
+        await done(o, (r.complete ? "Shipped" : "Partial shipment recorded") + (sent ? " · email sent" : " · email not sent. Tap Send shipped email on the order to send it"));
+        if (!slipped && window.PPUOrderPrint?.slip) { const a = P.sheet(`<div class="osheet"><h2 class="serif">Put a packing slip in the box</h2>${PPUOrderPrint.slipPick()}<button class="btn ghost wide" type="button" data-slipno style="margin-top:10px">Not now</button></div>`, { label: "Packing slip" }); const back = () => { P.closeSheet(); openOrder(o.id); }; PPUOrderPrint.slipWire(a, () => PPUOrderPrint.slip(o, box, { carrier, number: tracking })); a.querySelector("[data-slipno]").addEventListener("click", back); }
       } catch (err) { st.textContent = err.message || "Couldn't record the shipment."; b.disabled = false; b.textContent = "Mark shipped"; }
     });
   }

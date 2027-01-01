@@ -807,7 +807,9 @@ ${po !== "(no PO number)" ? `<button class="btn primary wide" type="button" data
     const tier = o.storefront === "partner_portal" ? Number((/^Partner order: Tier (\d+)/m.exec(o.customer_notes || "") || [])[1]) || 0 : 0;
     let cat;
     if (tier) {
-      const { data, error } = await P.client().from("ppu_partner_prices").select("*").eq("tier", tier).eq("active", true).order("sort").order("name");
+      // at that person's own prices: people on the new program pay more per kit
+      let { data, error } = o.customer_id ? await P.client().rpc("ppu_price_list", { p_user: o.customer_id }) : { data: null };
+      if (!data?.length || data[0].tier !== tier) ({ data, error } = await P.client().from("ppu_partner_prices").select("*").eq("tier", tier).eq("active", true).order("sort").order("name"));
       if (error || !data?.length) { P.toast("Couldn't load the partner price list. Try again."); return; }
       cat = data.map(x => ({ kit: true, rid: x.id, sku: x.sku, product_key: x.product_key || `PTR-${x.sku}`, display_name: x.name, strength: [x.amount, Number(x.pack ?? 10) <= 1 ? "each" : `kit of ${Number(x.pack ?? 10)}`].filter(Boolean).join(" · "), price: x.price })); // same words as ppu_pack_label
     } else cat = (await P.client().from("product_catalog").select("*").order("display_name")).data || [];

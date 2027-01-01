@@ -54,14 +54,14 @@ async function send(to: string, subject: string, html: string, text: string) {
   const r = await fetch("https://api.resend.com/emails", { method: "POST", headers: { Authorization: `Bearer ${RESEND}`, "Content-Type": "application/json" }, body: JSON.stringify({ from: FROM, to: [to], reply_to: REPLY, subject, html, text }) });
   const d = await r.json().catch(() => ({})); return { ok: r.ok, id: d?.id || null, error: r.ok ? null : (d?.message || r.status) };
 }
-const partners = async () => (await rest("ppu_partners?select=id,name,email,tier,user_id&status=eq.active&tier=in.(2,3)&email=not.is.null")) as Rec[];
+const partners = async () => (await rest("ppu_partners?select=id,name,email,tier,user_id&status=eq.active&tier=in.(2,3,4)&email=not.is.null")) as Rec[];
 const group = async (id: string) => { if (!isUuid(id)) throw new Error("Unknown group order."); const g = (await rest(`ppu_group_orders?id=eq.${id}&select=*`))?.[0]; if (!g) throw new Error("Group order not found."); return g; };
 // one partner's own lines, priced from their own tier (never another tier's sheet)
 async function linesFor(g: Rec, pt: Rec) {
-  const ls = await rest(`ppu_group_lines?group_id=eq.${g.id}&partner_id=eq.${pt.id}&select=qty,price_id`) as Rec[];
+  const ls = await rest(`ppu_group_lines?group_id=eq.${g.id}&partner_id=eq.${pt.id}&select=qty,price_id,unit_price`) as Rec[];
   if (!ls.length) return [];
   const pr = await rest(`ppu_partner_prices?tier=eq.${pt.tier}&id=in.(${ls.map(l => l.price_id).join(",")})&select=id,name,amount,price,sort,pack`) as Rec[];
-  return ls.map(l => ({ ...l, x: pr.find(p => p.id === l.price_id) })).filter(l => l.x).sort((a, b) => (a.x.sort ?? 0) - (b.x.sort ?? 0) || String(a.x.name).localeCompare(b.x.name));
+  return ls.map(l => { const x = pr.find(p => p.id === l.price_id); return { ...l, x: x && { ...x, price: l.unit_price ?? x.price } }; }).filter(l => l.x).sort((a, b) => (a.x.sort ?? 0) - (b.x.sort ?? 0) || String(a.x.name).localeCompare(b.x.name));
 }
 const linesHtml = (ls: Rec[]) => { const sub = ls.reduce((s, l) => s + Number(l.x.price) * l.qty, 0), kits = ls.reduce((s, l) => s + l.qty, 0);
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:16px 0 0;border-top:1px solid #e8e3da">${ls.map(l => `<tr><td style="padding:9px 0;border-bottom:1px solid #e8e3da;font-size:15px"><b>${esc(l.x.name)}</b> ${esc(l.x.amount || "")}<br><span style="font-size:13px;color:#6b7385">${Number(l.x.pack ?? 10) <= 1 ? `${l.qty} × ${money(l.x.price)} each` : `${l.qty} kit${l.qty === 1 ? "" : "s"} × ${money(l.x.price)}`}</span></td><td align="right" style="padding:9px 0;border-bottom:1px solid #e8e3da;font-size:15px;font-weight:600">${money(Number(l.x.price) * l.qty)}</td></tr>`).join("")}
@@ -80,7 +80,7 @@ async function announce(g: Rec) {
   return out;
 }
 async function confirm(g: Rec, pt: Rec) {
-  const ls = await linesFor(g, pt), fee = Number(await rest("rpc/ppu_partner_ship_fee", { method: "POST", body: "{}" }).catch(() => 25)) || 0, home = Number(await rest("rpc/ppu_partner_home_fee", { method: "POST", body: "{}" }).catch(() => 15)) || 0;
+  const ls = await linesFor(g, pt), fee = Number(await rest("rpc/ppu_ship_fee_for", { method: "POST", body: JSON.stringify({ p_partner: pt.id }) }).catch(() => 25)) || 0, home = Number(await rest("rpc/ppu_partner_home_fee", { method: "POST", body: "{}" }).catch(() => 15)) || 0;
   // v10 (Dec 17 2026): a partner who picked "Jeff will hand deliver" doesn't pay the flat rate to them (Dec 22 2026: the supplier split stays)
   // v11 (Dec 22 2026): or has the supplier drop ship it, and pays the supplier's quote in place of both charges
   const mem = ((await rest(`ppu_group_members?group_id=eq.${g.id}&partner_id=eq.${pt.id}&select=hand_deliver,ship_mode,drop_ship_fee`).catch(() => [])) as Rec[])[0] || {}, hand = mem.hand_deliver === true, ships = mem.hand_deliver === false, /* v12 (Dec 24 2026): the flat rate is added only when they picked shipping from Jeff */ drop = mem.ship_mode === "drop_ship";

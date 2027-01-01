@@ -1,4 +1,4 @@
-/* Patriot Peptides USA · owner app: Gold Standard lab (ported from Pep Shop Texas v545 + v546, Nov 6 2026)
+/* Patriot Peptides USA · owner app: Gold Standard lab (ported from the old site v545 + v546, Nov 6 2026)
    More → Gold Standard lab. Everything goes through the pst-gsa server function (owners only):
    - Connect once: Gold Standard then tells the shop the moment a certificate is published.
    - Needs you: certificates the server couldn't place by item # (pick the product, or "Not ours").

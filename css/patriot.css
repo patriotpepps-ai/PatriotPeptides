@@ -313,7 +313,7 @@ html[data-theme=light] body .ft .pays span{color:#C9CFDC}
 .ocard.lgc>summary{list-style:none;cursor:pointer}.ocard.lgc>summary::-webkit-details-marker{display:none}
 .ocard.lgc .ob{display:block}.empty.slim{padding:18px}
 
-/* ===== v44: ported from Pep Shop Texas ===== */
+/* ===== v44: ported ===== */
 /* v5.12: live deals get real space (home card under the hero, note on product pages) */
 .deals{display:grid;gap:12px;margin-top:22px}
 @media(min-width:800px){.deals{grid-template-columns:repeat(auto-fit,minmax(340px,1fr))}}

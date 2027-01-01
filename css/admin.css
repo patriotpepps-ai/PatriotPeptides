@@ -4,7 +4,7 @@
    Page-specific card geometry remains owned by each page. */
 
 :root {
-  /* Patriot Peptides USA brand (was Pep Shop Texas navy + gold) */
+  /* Patriot Peptides USA brand */
   --pst-admin-navy: #12266E;
   --pst-admin-navy-deep: #0A1020;
   --pst-admin-gold: #C8102E;
@@ -33,7 +33,7 @@ a{color:inherit;text-decoration:none}
 /* ADMIN HEADER */
 .pst-admin-header,body>header.pst-admin-header{position:sticky!important;top:0!important;z-index:1000!important;width:100%!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;background:#fff!important;border:0!important;border-bottom:1px solid var(--pst-admin-line)!important;box-shadow:none!important}
 .pst-admin-nav-wrap{width:min(1180px,calc(100% - 40px))!important;min-height:92px!important;margin:0 auto!important;padding:14px 0!important;display:flex!important;align-items:center!important;justify-content:space-between!important;gap:28px!important}
-.pst-admin-logo-link{flex:0 0 190px!important;width:190px!important;height:62px!important;display:block!important;background:url("../pst-header-logo.png") center/contain no-repeat!important}
+.pst-admin-logo-link{flex:0 0 190px!important;width:190px!important;height:62px!important;display:block!important;background:url("../ppu-header-logo.png") center/contain no-repeat!important}
 .pst-admin-header-logo{width:100%!important;height:100%!important;opacity:0!important;display:block!important}
 .pst-admin-nav{min-width:0!important;display:flex!important;align-items:center!important;justify-content:flex-end!important;flex-wrap:wrap!important;gap:10px 22px!important}
 .pst-admin-nav a{position:relative!important;display:inline-flex!important;align-items:center!important;min-height:32px!important;padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;color:var(--pst-admin-navy)!important;font-family:var(--pst-admin-font)!important;font-size:12px!important;font-weight:650!important;line-height:1!important;letter-spacing:.055em!important;text-transform:uppercase!important;white-space:nowrap!important;box-shadow:none!important;transition:color .18s ease!important}

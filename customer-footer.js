@@ -137,7 +137,7 @@
     const logo = document.querySelector(".pst-customer-header-logo");
     if (!logo) return;
 
-    logo.src = "pst-header-logo.webp";
+    logo.src = "ppu-header-logo.png";
     logo.alt = "Patriot Peptides USA";
     logo.style.width = "54px";
     logo.style.height = "54px";

@@ -1,4 +1,4 @@
-/* Patriot Peptides USA · Gold Standard Analytics certificates (ported from Pep Shop Texas v543, Nov 6 2026)
+/* Patriot Peptides USA · Gold Standard Analytics certificates (ported v543, Nov 6 2026)
    A product's lab report link (coa_url) can be a Gold Standard certificate: the link to
    https://www.goldstandardanalytics.com/coa/GSA-YYYY-NNNNNN, or just the number GSA-YYYY-NNNNNN.
    The shop then reads the certificate live from the lab's free public lookup

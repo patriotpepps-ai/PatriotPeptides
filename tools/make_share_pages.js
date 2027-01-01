@@ -31,7 +31,7 @@ const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").re
     }
     return out;
   }, ONLY_CHANGED ? Object.values(index).map(v => v.sig) : []);
-  const emblem = SITE + "/img/pst-emblem-384.webp", flag = SITE + "/img/flag-texture.jpg";
+  const emblem = SITE + "/img/ppu-emblem-384.webp", flag = SITE + "/img/flag-texture.jpg";
   fs.mkdirSync(path.join(OUT, "img/share"), { recursive: true }); fs.mkdirSync(path.join(OUT, "img/email/vials"), { recursive: true });
   const card = await c.newPage();
   for (const x of list) {

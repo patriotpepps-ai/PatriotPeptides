@@ -2326,13 +2326,13 @@ button.btn[aria-disabled="true"],
 }
 </style>
 
-<link rel="stylesheet" href="css/admin.css?v=13">
+<link rel="stylesheet" href="css/admin.css?v=14">
 </head>
 <body>
 <header class="pst-admin-header">
   <div class="pst-admin-nav-wrap">
     <a class="pst-admin-logo-link" href="admin.html" aria-label="Patriot Peptides USA Admin Home">
-      <img src="pst-header-logo.png" alt="PST" class="pst-admin-header-logo">
+      <img src="ppu-header-logo.png" alt="PST" class="pst-admin-header-logo">
     </a>
     <nav class="pst-admin-nav" aria-label="Admin navigation">
       <a href="admin.html">Orders</a>
@@ -3347,7 +3347,7 @@ function inventoryRowForProduct(productName, item){
 
   // Order items store the product_catalog UUID. Resolve that UUID to its permanent
   // PST item number first, then match product_inventory by that exact item number.
-  // This prevents similarly named products such as PST-TX2 and PST-TX3 from being merged.
+  // This prevents similarly named products such as PP-TX2 and PP-TX3 from being merged.
   const storedProductId = cleanText(item?.product_id).toLowerCase();
   if (storedProductId) {
     const catalogMatch = (allCatalogRows || []).find(row => cleanText(row?.id).toLowerCase() === storedProductId);

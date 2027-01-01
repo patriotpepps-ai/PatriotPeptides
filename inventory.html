@@ -2508,7 +2508,7 @@ button:not(.secondary):not(.danger):not(.success):not(.warning).btn {
     }
   }
 </style>
-<link rel="stylesheet" href="css/admin.css?v=13">
+<link rel="stylesheet" href="css/admin.css?v=14">
 <style id="pst-incoming-form-layout-v2">
 .incoming-form-grid{display:flex!important;flex-direction:column!important;gap:20px!important;align-items:stretch!important;padding:22px!important;background:#f8fafc!important}
 .incoming-form-grid .field{display:flex!important;flex-direction:column!important;gap:7px!important;min-width:0!important}
@@ -2531,7 +2531,7 @@ button:not(.secondary):not(.danger):not(.success):not(.warning).btn {
 <header class="pst-admin-header">
   <div class="pst-admin-nav-wrap">
     <a class="pst-admin-logo-link" href="admin.html" aria-label="Patriot Peptides USA Admin Home">
-      <img src="pst-header-logo.png" alt="PST" class="pst-admin-header-logo">
+      <img src="ppu-header-logo.png" alt="PST" class="pst-admin-header-logo">
     </a>
     <nav class="pst-admin-nav" aria-label="Admin navigation">
       <a href="admin.html">Orders</a>
@@ -4684,7 +4684,7 @@ async function exportIncomingPurchaseOrderPDF(poNumber) {
       doc.text(String(value),x,y,{align});
     };
     const line=(y)=>{doc.setDrawColor(210,221,231);doc.setLineWidth(.55);doc.line(L,y,R,y);};
-    const logoUrl = new URL("pst-header-logo.png", window.location.href).href;
+    const logoUrl = new URL("ppu-header-logo.png", window.location.href).href;
     try {
       const logo = new Image(); logo.crossOrigin="anonymous";
       await new Promise((resolve,reject)=>{logo.onload=resolve;logo.onerror=reject;logo.src=logoUrl;});
@@ -4694,7 +4694,7 @@ async function exportIncomingPurchaseOrderPDF(poNumber) {
       doc.addImage(canvas.toDataURL("image/png"),"PNG",L,32,logo.naturalWidth*ratio,logo.naturalHeight*ratio);
     } catch(e) { txt("PATRIOT PEPTIDES USA",L,52,16,true); }
     txt("PURCHASE ORDER",R,51,16,true,"right");
-    const contact=["Patriot Peptides USA","info@patriotpeptides-usa.com","patriotpeptides-usa.com"]; // (was Pep Shop Texas's Waco address and phone)
+    const contact=["Patriot Peptides USA","info@patriotpeptides-usa.com","patriotpeptides-usa.com"];
     contact.forEach((t,i)=>txt(t,L,94+i*12,9));
     doc.setDrawColor(25,50,77);doc.setLineWidth(1.3);doc.line(L,173,R,173);
     txt("Supplier",L,192,9,true);txt(vendorName,L,206,9);

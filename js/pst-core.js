@@ -976,7 +976,7 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', out: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>'
   };
   const icon = (n, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n] || ""}</svg>`;
-  const EMB = "img/pst-emblem-96.webp", EMB2 = "img/pst-emblem-192.webp";
+  const EMB = "img/ppu-emblem-96.webp", EMB2 = "img/ppu-emblem-192.webp";
   // v107: the default announcement is drawn with the header, so the page doesn't jump down when it fills in (a promotion replaces it)
   const ANNC_DEFAULT = `<span><a href="kit.html" class="nw"><b>Build a kit</b> 3 vials 5% <i>★</i> 5 vials 10%</a> <span class="nw"><i>★</i> Free shipping over $200</span><span class="lg"> <i>★</i> Third-party tested</span></span>`;
   function header(page) {

@@ -1,4 +1,4 @@
-/* Patriot Peptides USA · COA peek (shared with Pep Shop Texas; Gold Standard certificates added Nov 6 2026)
+/* Patriot Peptides USA · COA peek (shared with the old site; Gold Standard certificates added Nov 6 2026)
    A "Lab report" badge sits on the product's vial ([data-coapeek="<url>"]).
    Computer (mouse): hovering the badge opens a large preview of that product's COA next to it; it stays open while the
    pointer is on the badge or the preview and closes when the pointer leaves. Clicking still opens the full report.

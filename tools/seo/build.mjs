@@ -14,6 +14,7 @@
 // Renamed products keep working: every address a product has had is kept in tools/seo/slugs.json and forwards to the new page.
 import { writeFileSync, readFileSync, existsSync, readdirSync, unlinkSync, mkdirSync } from "node:fs";
 import { execSync } from "node:child_process";
+import { mainData } from "./main-data.mjs"; // search data for the hand-made pages (Partner Program, Wholesale, FAQ…)
 
 const SITE = "https://www.patriotpeptides-usa.com", BRAND = "Patriot Peptides USA";
 const ROOT = new URL("../../", import.meta.url).pathname;
@@ -29,11 +30,11 @@ const hiddenP = p => NOINDEX.test(String(p?.display_name || "").trim()) || /^sup
 // Only codes that don't already show the name. Compounds on the NOINDEX list are left out on purpose. [short name, longer form if different]
 const PLAIN = { "pp-5am-1mq": ["5-Amino-1MQ"], "pp-aod": ["AOD-9604"], "pp-cjc-no dac": ["CJC-1295 No DAC"], "pp-cjc+ipa": ["CJC-1295 + Ipamorelin"], "pp-crtlx": ["Cartalax"], "pp-eptln": ["Epitalon", "Epitalon (Epithalon)"],
   "pp-gluta": ["Glutathione"], "pp-glw": ["GLOW Blend", "the GLOW blend: GHK-Cu, BPC-157 and TB-500"], "pp-igf1-lr3": ["IGF-1 LR3"], "pp-ipa": ["Ipamorelin"], "pp-kiss": ["Kisspeptin"], "pp-klw": ["KLOW Blend", "the KLOW blend: GHK-Cu, BPC-157, TB-500 and KPV"],
-  "pp-mltn-2": ["Melanotan II"], "pp-mltn-i": ["Melanotan I"], "pp-mts-c": ["MOTS-c"], "pp-pinln": ["Pinealon"], "pp-serm": ["Sermorelin"], "pp-slnk": ["Selank"], "pp-smx": ["Semax"], "pp-ta-1": ["Thymosin Alpha-1"], "pp-wlv": ["BPC-157 + TB-500 Blend", "a blend of BPC-157 and TB-500"] };
+  "pp-mltn-2": ["Melanotan II"], "pp-mltn-i": ["Melanotan I"], "pp-mts-c": ["MOTS-c"], "pp-pinln": ["Pinealon"], "pp-serm": ["Sermorelin"], "pp-slnk": ["Selank"], "pp-slu-332": ["SLU-PP-332"], "pp-smx": ["Semax"], "pp-ta-1": ["Thymosin Alpha-1"], "pp-wlv": ["BPC-157 + TB-500 Blend", "a blend of BPC-157 and TB-500"] };
 const plainOf = n => PLAIN[String(n || "").trim().toLowerCase()] || null;
 const withPlain = n => { const x = plainOf(n); return x ? `${n} (${x[0]})` : n; };
 const AZ = "research-peptides-a-z.html";
-const MAIN = ["", "catalog.html", "research-library.html", "testing.html", "about.html", "faq.html", "shipping.html", "contact.html", "rewards.html", "bulk-request.html", "wholesale-apply.html", "terms.html", "privacy.html"];
+const MAIN = ["", "catalog.html", "wholesale.html", "partner-program.html", "kit.html", "research-library.html", "testing.html", "coa.html", "about.html", "faq.html", "shipping.html", "returns.html", "contact.html", "rewards.html", "bulk-request.html", "install.html", "terms.html", "privacy.html"];
 
 const stripTags = s => String(s ?? "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -191,7 +192,8 @@ const articles = existsSync(ROOT + "research") ? readdirSync(ROOT + "research").
 const STOP = new Set("a an and the of to for in on vs versus how what why are is does do your research peptide peptides guide html usa".split(" "));
 const words = f => new Set(f.replace(/\.html$/, "").split("-").filter(w => !STOP.has(w) && w.length > 2));
 const PROD_FOR = {}; for (const [slug, fs] of Object.entries(ART_FOR)) if (indexable.includes(`${slug}.html`)) for (const f of fs) (PROD_FOR[f] ||= []).push(slug);
-const EXTRA = { "single-vials-versus-peptide-kits": [["kit.html", "Build a kit"]], "research-peptide-bulk-ordering": [["bulk-request.html", "Bulk requests"]], "wholesale-research-peptides-usa-buying-standards": [["bulk-request.html", "Bulk requests"], ["wholesale.html", "Wholesale kits"]] };
+const EXTRA = { "single-vials-versus-peptide-kits": [["kit.html", "Build a kit"]], "research-peptide-bulk-ordering": [["bulk-request.html", "Bulk requests"], ["partner-program.html", "Partner Program"]], "wholesale-research-peptides-usa-buying-standards": [["bulk-request.html", "Bulk requests"], ["wholesale.html", "Wholesale kits"], ["partner-program.html", "Partner Program"]],
+  "how-to-evaluate-peptide-vendors": [["partner-program.html", "Get your own supplier: Partner Program"]], "peptide-supplier-verification-checklist": [["partner-program.html", "Get your own supplier: Partner Program"]], "usa-research-peptide-supplier-standards": [["partner-program.html", "Partner Program"], ["wholesale.html", "Wholesale kits"]] };
 const pageName = f => { try { return stripTags((readFileSync(ROOT + f, "utf8").match(/<h1[^>]*>([\s\S]*?)<\/h1>/) || [])[1]); } catch { return f; } };
 let arts = 0;
 for (const f of articles) {
@@ -209,6 +211,7 @@ for (const f of articles) {
   out = /<p class="muted small"[^>]*>Research Use Only/.test(out) ? out.replace(/(<p class="muted small"[^>]*>Research Use Only)/, `${block}$1`) : out.replace(/(<\/div><\/section>\s*<\/main>)/, `${block}$1`);
   if (out !== src) { writeFileSync(path, out); arts++; }
 }
+console.log(`search data: ${mainData(ROOT)} main pages updated`);
 const urls = [...MAIN.map(u => `${SITE}/${u}`), ...indexable.map(f => `${SITE}/${f}`), `${SITE}/${AZ}`, ...articles.map(f => `${SITE}/research/${f}`)];
 // lastmod = the day the page last changed (git), not today on every page every night (Google ignores lastmod that always moves)
 const lastmod = {}; try {

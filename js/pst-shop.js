@@ -180,7 +180,7 @@ ${mine.length ? `<details class="myacc" data-myacc><summary><span class="myacc-t
       head.textContent = s ? `“${state.s.trim()}”` : state.f ? P.FOCUS[state.f] : state.sort === "new" ? "New arrivals" : state.sort === "best" ? "Best sellers" : state.c === "blend" ? "Research blends" : state.c === "supply" ? "Supplies" : state.only ? "Available now" : "The Collection";
       cnt.textContent = `${gs.length} ${gs.length === 1 ? "product" : "products"}`;
       grid.innerHTML = gs.map(g => card(g)).join("") || `<div class="empty" style="grid-column:1/-1">${P.icon("search", 28)}<p>Nothing matches that. <button class="linkish" type="button" data-clear>Clear filters</button></p></div>`;
-      syncUrl(); document.title = `${head.textContent} | Patriot Peptides USA`;
+      syncUrl(); document.title = `${head.textContent === "The Collection" ? "Shop Research Peptides and Blends" : head.textContent} | Patriot Peptides USA`;
     }
     tabs.addEventListener("click", e => { const b = e.target.closest(".tab"); if (!b || !b.dataset.k && b.dataset.k !== "") return; const { k, v } = b.dataset;
       // Dec 19 2026: picking a category leaves New arrivals / Best sellers, so the tab shows its full list (it was showing empty)

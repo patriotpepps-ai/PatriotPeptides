@@ -311,7 +311,7 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     b.printReady = Promise.all([loadShipBook(), window.PPUPoName?.load?.(), ...(b.storePos || []).map(async po => { b.skus[po.po_number] = await PSTOps3.poSkus(po.rows); }), db().from("ppu_ship_settings").select("from_street1,from_street2,from_city,from_state,from_zip").eq("id", 1).maybeSingle().then(r => { if (r.error) throw r.error; b.home = r.data; })].map(p => Promise.resolve(p).catch(bad))).then(() => { b.printDone = true; });
   }
   async function printFrom(no, send) {
-    const b = board; if (!b.printDone) { P.toast("Getting the PO ready…"); await b.printReady; }
+    const b = board; if (!b.printDone) { window.PPUOrderPrint?.iosApp?.() ? PPUOrderPrint.waiting() : P.toast("Getting the PO ready…"); await Promise.race([b.printReady, new Promise(r => setTimeout(r, 15000))]); if (!b.printDone) b.printBad = true; }
     if (b.printBad) P.toast("Couldn't load everyone's details. Check the PO before you send it.");
     const st = (b.storePos || []).find(x => x.po_number === no); if (st) return window.PSTOps3?.poPrint ? PSTOps3.poPrint(no, st.rows, b.skus[no] || {}, { pdf: send }) : P.toast("The PO printer didn't load. Refresh and try again.");
     const po = groupPos().find(x => x.po_number === no); if (!po) return;
@@ -328,8 +328,8 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
     return Object.values(out).filter(g => g.nos.length > 1).map(g => { const lines = Object.values(g.lines).sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true })); return { ...g, lines, total: lines.reduce((s, l) => s + l.total, 0) + g.ship }; });
   }
   async function printAll(i, send) {
-    const b = board; if (!b.printDone) { P.toast("Getting the PO ready…"); await b.printReady; }
-    if (b.printBad) return P.toast("Couldn't load everything for this PO. Close this and open it again.");
+    const b = board; if (!b.printDone) { window.PPUOrderPrint?.iosApp?.() ? PPUOrderPrint.waiting() : P.toast("Getting the PO ready…"); await Promise.race([b.printReady, new Promise(r => setTimeout(r, 15000))]); if (!b.printDone) b.printBad = true; }
+    if (b.printBad) return (window.PPUOrderPrint?.failed || P.toast)("Couldn't load everything for this PO. Close the group order and open it again.");
     if (!window.PSTOps3?.poPrint) return P.toast("The PO printer didn't load. Refresh and try again.");
     const all = combined(), g = all[i]; if (!g) return;
     const skus = {}, h = b.home || {}, name = String(window.PPUPoName?.get(g.store) || "").trim() || "PP USA";

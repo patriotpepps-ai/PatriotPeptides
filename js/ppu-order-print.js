@@ -46,26 +46,32 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
   }
 
 
-  /* Dec 18 2026 (Jeff): the owner app saved to an iPhone home screen ignores window.print(), so there Print and
-     Download PDF make the PDF and hand it to the phone's share sheet (Print, AirPrint, Save to Files, Messages…). */
-  const iosApp = () => navigator.standalone === true;
-  /* Dec 27 2026 (Jeff): goes straight to the phone's share sheet. If the phone wants another tap first, a box with plain buttons asks for it. */
-  async function sharePdf(doc, name) {
-    let file = null;
-    try { file = new File([doc.output("blob")], name, { type: "application/pdf" }); } catch {}
-    if (!file || !(navigator.canShare && navigator.canShare({ files: [file] }))) { doc.save(name); return; }
-    P.toast("Ready. Choose Print.");
-    try { await navigator.share({ files: [file] }); return; } catch (err) { if (err?.name === "AbortError") return; }
-    document.getElementById("ppushare")?.remove();
-    const w = document.createElement("div"); w.id = "ppushare";
-    w.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(10,20,40,.7);display:grid;place-items:center;padding:20px";
-    const btn = "display:block;width:100%;padding:14px;border-radius:8px;font:700 16px/1.2 Inter,-apple-system,sans-serif;cursor:pointer;";
-    w.innerHTML = `<div role="dialog" aria-label="Ready to print" style="background:#fff;border-radius:12px;padding:22px;max-width:340px;width:100%;text-align:center;color:#24303b"><b style="display:block;font-size:18px;margin-bottom:6px">Ready to print</b><p style="margin:0 0 16px;font-size:14px;color:#4a5560">Tap the red button, then choose <b>Print</b>. You can also save it or send it.</p><button type="button" data-go style="${btn}margin-bottom:10px;border:0;background:#C8102E;color:#fff">Print</button><button type="button" data-x style="${btn}border:1px solid #66717d;background:#fff;color:#24303b">Close</button></div>`;
-    w.addEventListener("click", async e => {
-      if (e.target.closest("[data-go]")) { try { await navigator.share({ files: [file] }); } catch (err) { if (err?.name !== "AbortError") doc.save(name); } w.remove(); }
-      else if (e.target.closest("[data-x]") || e.target === w) w.remove();
-    });
+  /* Dec 31 2026 (Jeff: "won't pull up a print page or PDF page"): an iPhone only opens its print and share screens inside a fresh tap,
+     and drops them without a word otherwise. So on iPhone and iPad, Print and PDF open this page right away, show the paper when
+     it's ready, and the red button (a fresh tap) opens the phone's own Print / Save / Send screen. */
+  const iosApp = () => navigator.standalone === true || /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const box = () => document.getElementById("ppushare");
+  function waiting() {
+    if (!iosApp()) return; box()?.remove();
+    const w = document.createElement("div"); w.id = "ppushare"; w.setAttribute("role", "dialog"); w.setAttribute("aria-label", "Print page");
+    w.style.cssText = "position:fixed;inset:0;z-index:99999;background:#0B1224;color:#fff;display:flex;flex-direction:column;font:16px/1.4 Inter,-apple-system,sans-serif;padding:calc(env(safe-area-inset-top) + 12px) 14px calc(env(safe-area-inset-bottom) + 14px)";
+    const btn = "flex:1;min-height:50px;padding:12px;border-radius:8px;font:700 16px/1.2 Inter,-apple-system,sans-serif;cursor:pointer;";
+    w.innerHTML = `<p data-say role="status" style="margin:0 0 10px;text-align:center;font-weight:600">Making your page…</p><div data-pages style="flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch"></div><div style="display:flex;gap:10px;margin-top:12px"><button type="button" data-x style="${btn}border:1px solid #8b97ad;background:transparent;color:#fff">Close</button><button type="button" data-go hidden style="${btn}border:0;background:#C8102E;color:#fff">Print or send</button></div>`;
+    w.addEventListener("click", e => { if (e.target.closest("[data-x]")) w.remove(); });
     document.body.appendChild(w);
+  }
+  const failed = msg => { const say = box()?.querySelector("[data-say]"); if (say) say.textContent = msg; else P.toast(msg); };
+  function sharePdf(doc, name, pages = []) {
+    if (!iosApp()) { doc.save(name); return; }
+    const w = box(); if (!w) return; // closed while it was being made
+    let file = null; try { file = new File([doc.output("blob")], name, { type: "application/pdf" }); } catch {}
+    const say = w.querySelector("[data-say]"), go = w.querySelector("[data-go]");
+    w.querySelector("[data-pages]").innerHTML = pages.map((src, i) => `<img src="${src}" alt="Page ${i + 1}" style="display:block;width:100%;height:auto;background:#fff;padding:12px;box-sizing:border-box;border-radius:6px;margin-bottom:10px">`).join("");
+    say.textContent = "Ready. Tap Print or send."; go.hidden = false;
+    go.onclick = async () => {
+      if (!file || !navigator.canShare?.({ files: [file] })) { doc.save(name); return; }
+      try { await navigator.share({ files: [file] }); } catch (err) { if (err?.name !== "AbortError") { say.textContent = "Opening the PDF instead…"; doc.save(name); } }
+    };
   }
   // never wait forever: soft = carry on without it, otherwise say what to do
   const within = (job, ms, soft) => new Promise((ok, no) => { const t = setTimeout(() => soft ? ok() : no(new Error("That took too long. Check your connection and tap Print again.")), ms); Promise.resolve(job).then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); soft ? ok() : no(e); }); });
@@ -82,26 +88,28 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
   }
 
   const loadJs = src => new Promise((ok, no) => { const had = document.querySelector(`script[src="${src}"]`); if (had?.dataset.ok) return ok(); const s = document.createElement("script"); s.src = src; s.onload = () => { s.dataset.ok = "1"; ok(); }; s.onerror = () => no(new Error("Couldn't load the PDF maker. Check your connection.")); document.head.appendChild(s); });
+  // copy only the paper, not the whole owner app behind it: much quicker on a phone
+  const skip = d => el => el.parentElement === document.body && el !== d && !/^(STYLE|LINK)$/.test(el.tagName);
   async function pdfDoc(make) {
     document.getElementById("poprint")?.remove();
-    const { d, no } = make(); d.classList.add("pdfmode"); document.body.appendChild(d);
+    const { d, no } = make(); d.classList.add("pdfmode"); document.body.appendChild(d); waiting();
     try {
-      P.toast(iosApp() ? "Getting it ready to print…" : "Making the PDF…");
+      if (!iosApp()) P.toast("Making the PDF…");
       await within(Promise.all([window.jspdf?.jsPDF ? 0 : loadJs("https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"), window.html2canvas ? 0 : loadJs("https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js")]), 15000);
       await within(Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), 5000, true);
       await within(document.fonts?.ready, 2000, true);
-      const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000 }), 20000);
-      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), W = 612 - 80, H = 792 - 80, pxPerPt = c.width / W, pageH = Math.floor(H * pxPerPt);
+      const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000, ignoreElements: skip(d) }), 20000);
+      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), W = 612 - 80, H = 792 - 80, pxPerPt = c.width / W, pageH = Math.floor(H * pxPerPt), pages = [];
       for (let y = 0, n = 0; y < c.height; y += pageH, n++) { // long orders run onto more pages
         const part = document.createElement("canvas"); part.width = c.width; part.height = Math.min(pageH, c.height - y);
         part.getContext("2d").drawImage(c, 0, y, c.width, part.height, 0, 0, c.width, part.height);
         if (n) doc.addPage();
-        doc.addImage(part.toDataURL("image/jpeg", 0.92), "JPEG", 40, 40, W, part.height / pxPerPt);
+        pages.push(part.toDataURL("image/jpeg", 0.92)); doc.addImage(pages[n], "JPEG", 40, 40, W, part.height / pxPerPt);
       }
-      { const nm = `${String(no).replace(/[^\w.-]+/g, "_")}.pdf`; iosApp() ? sharePdf(doc, nm) : doc.save(nm); }
-    } catch (err) { P.toast(err.message || "Couldn't make the PDF."); }
+      { const nm = `${String(no).replace(/[^\w.-]+/g, "_")}.pdf`; if (d.isConnected) sharePdf(doc, nm, pages); }
+    } catch (err) { if (d.isConnected) failed(err.message || "Couldn't make the PDF."); }
     finally { d.classList.remove("pdfmode"); }
   }
 
-  window.PPUOrderPrint = { print, pdf, printDoc, pdfDoc, sharePdf, within };
+  window.PPUOrderPrint = { print, pdf, printDoc, pdfDoc, sharePdf, within, iosApp, waiting, failed, skip };
 })();

@@ -99,12 +99,13 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
       await within(Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), 5000, true);
       await within(document.fonts?.ready, 2000, true);
       const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000, ignoreElements: skip(d) }), 20000);
-      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), W = 612 - 80, H = 792 - 80, pxPerPt = c.width / W, pageH = Math.floor(H * pxPerPt), pages = [];
+      // a page that runs a little long shrinks to fit one sheet
+      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), H = 792 - 80, fit = c.width * H / c.height, W = fit >= 425 && fit < 532 ? fit : 532, L = (612 - W) / 2, pxPerPt = c.width / W, pageH = Math.ceil(H * pxPerPt), pages = [];
       for (let y = 0, n = 0; y < c.height; y += pageH, n++) { // long orders run onto more pages
         const part = document.createElement("canvas"); part.width = c.width; part.height = Math.min(pageH, c.height - y);
         part.getContext("2d").drawImage(c, 0, y, c.width, part.height, 0, 0, c.width, part.height);
         if (n) doc.addPage();
-        pages.push(part.toDataURL("image/jpeg", 0.92)); doc.addImage(pages[n], "JPEG", 40, 40, W, part.height / pxPerPt);
+        pages.push(part.toDataURL("image/jpeg", 0.92)); doc.addImage(pages[n], "JPEG", L, 40, W, part.height / pxPerPt);
       }
       { const nm = `${String(no).replace(/[^\w.-]+/g, "_")}.pdf`; if (d.isConnected) sharePdf(doc, nm, pages); }
     } catch (err) { if (d.isConnected) failed(err.message || "Couldn't make the PDF."); }

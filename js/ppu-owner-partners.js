@@ -7,7 +7,7 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const PORTAL = new URL("vendor.html", location.href).href; // same site the owner is on (staging links to staging)
   let apps = []; // Dec 18 2026: wholesale applications (ppu_wholesale_applications)
-  let host = null, tab = "people", tiers = [], people = [], prices = [], stats = {}, promo = {}, tierPick = 2, tierFilter = 0, q = ""; let shipFee = 25, homeFee = 15;
+  let host = null, tab = "people", tiers = [], people = [], prices = [], stats = {}, promo = {}, tierPick = 2, tierFilter = 0, q = ""; let shipFee = 30, homeFee = 15;
   const tierName = id => tiers.find(t => t.id === id)?.name || `Tier ${id}`;
   const db = () => P.client();
 
@@ -20,7 +20,7 @@
     const st = await db().rpc("ppu_partner_stats"); stats = Object.fromEntries((st.data || []).map(x => [x.partner_id, x]));
     const pr = await db().rpc("ppu_promoters_owner"); promo = pr.data || {}; // Dec 31 2026: promoter accounts (99be)
     // Dec 3 2026: flat shipping on every vendor order, set here (ppu_partner_settings.ship_fee)
-    const sf = await db().from("ppu_partner_settings").select("*").eq("id", 1).maybeSingle(); shipFee = sf.data ? Number(sf.data.ship_fee) : 25; homeFee = Number(sf.data?.home_fee ?? 15);
+    const sf = await db().from("ppu_partner_settings").select("*").eq("id", 1).maybeSingle(); shipFee = sf.data ? Number(sf.data.ship_fee) : 30; homeFee = Number(sf.data?.home_fee ?? 15);
     if (!tiers.some(x => x.id === tierPick && x.has_prices)) tierPick = (tiers.find(x => x.has_prices) || {}).id || 2;
   }
 
@@ -44,7 +44,7 @@
   function line(p) {
     if (p.tier === 1) { const m = promo[p.id]; return !m ? "" : m.request ? ` · <b>wants ${money(m.request.amount)} cash</b>` : Number(m.earned) > 0 ? ` · balance ${money(m.balance)}` : ""; }
     const s = stats[p.id]; if (!s) return "";
-    const have = p.tier === 2 ? `${s.kits_month}/5 kits` : `${money(s.spend_month)}/${money(1000)}`;
+    const have = p.tier === 2 ? `${s.kits_month}/${Number(s.minimum_kits) || 6} kits` : `${money(s.spend_month)}/${money(Number(s.minimum_spend) || 1500)}`;
     return ` · ${MONTH()} ${have}`;
   }
   const short = p => { const s = stats[p.id]; return !!s && p.status === "active" && p.user_id && (p.tier === 2 || p.tier === 3) && s.short_last && countsLast(p); };
@@ -85,8 +85,8 @@ ${!m.signed_in ? `<p class="small">They need to sign in once before anything goe
   : Number(m.cash) > 0 ? `<div class="pm2"><label>Pay out ($)<input name="pay_amt" type="number" min="0.01" step="0.01" max="${Number(m.cash)}" inputmode="decimal" value="${Number(m.cash).toFixed(2)}"></label><label>As<select name="pay_kind"><option value="cash">Cash</option><option value="product">Product</option></select></label></div>
 <label>Note <span class="muted small">(optional)</span><input name="pay_note" maxlength="120" placeholder="e.g. Venmo, or 2 vials BPC-157"></label><button class="btn ghost wide" type="button" data-ppay>Record payout</button>` : ""}<div data-payhist></div></div>`; }
     const s = stats[p.id]; if (!s) return "";
-    const kit = p.tier === 2, need = kit ? 5 : 1000, m = kit ? s.kits_month : s.spend_month, l = kit ? s.kits_last : s.spend_last, fmt = x => kit ? `${x} kit${Number(x) === 1 ? "" : "s"}` : money(x);
-    return `<div class="nalbox"><p class="kick" style="margin:0 0 6px">Monthly minimum · ${kit ? "5 kits (PP-BAC-W doesn't count)" : money(1000)}</p><p class="small" style="margin:0">This month: <b>${fmt(m)}</b> of ${fmt(need)}${Number(m) >= need ? " ✓" : ""}<br>Last month: <b>${fmt(l)}</b>${countsLast(p) ? (Number(l) >= need ? " ✓ met" : ` <span style="color:var(--bad)">· short</span>`) : " · joined this month"}</p><p class="muted small" style="margin:6px 0 0">Paid partner orders only. Nothing changes on its own.</p></div>`;
+    const kit = p.tier === 2, need = kit ? Number(s.minimum_kits) || 6 : Number(s.minimum_spend) || 1500, m = kit ? s.kits_month : s.spend_month, l = kit ? s.kits_last : s.spend_last, fmt = x => kit ? `${x} kit${Number(x) === 1 ? "" : "s"}` : money(x);
+    return `<div class="nalbox"><p class="kick" style="margin:0 0 6px">Monthly minimum · ${kit ? `${need} kits (PP-BAC-W and PP-AA-W don't count)` : money(need)}</p><p class="small" style="margin:0">This month: <b>${fmt(m)}</b> of ${fmt(need)}${Number(m) >= need ? " ✓" : ""}<br>Last month: <b>${fmt(l)}</b>${countsLast(p) ? (!s.short_last ? " ✓ met" : ` <span style="color:var(--bad)">· short</span>`) : " · joined this month"}</p><p class="muted small" style="margin:6px 0 0">Paid partner orders only. Nothing changes on its own.</p></div>`;
   }
   async function payHist(w, p) {
     const box = $("[data-payhist]", w); if (!box) return;

@@ -17,7 +17,7 @@
   const state = () => P.stateCode(profile?.shipping_state || profile?.state || "");
   // Dec 3 2026: flat shipping on every partner order (direct, and each partner's part of a group order); the database adds the same fee
   // Dec 22 2026 (Jeff): two charges. SHIP = their split of the supplier's shipping; HOME = flat rate from Jeff to them
-  let SHIP = 25, HOME = 15; // owner settings (owner app > Partners > Prices), read at load
+  let SHIP = 30, HOME = 15; // owner settings (owner app > Partners > Prices), read at load
   // Dec 24 2026 (Jeff): SHIP is automatic on a group order. HOME is added only when they pick "Jeff ships it to me" (own orders: dlv; group part: ghand, true/false/null = not picked).
   // An own order also says what it is (src): "group" = part of the group order, "stock" = from Jeff's stock, no SHIP. Nothing is picked for them.
   let src = "", dlv = "", ghand = null;
@@ -29,7 +29,7 @@
   const shipNow = () => P.round((grp || src === "group" ? SHIP : 0) + (dlvOn() === "ship" ? HOME : 0));
   const totals = () => { const ls = lines(), sub = ls.reduce((s, l) => s + Number(l.x.price) * l.n, 0), n = ls.reduce((s, l) => s + l.n, 0), ship = !n ? 0 : dropOn() ? quote(grp) || 0 : shipNow(); return { sub: P.round(sub), ship, total: P.round(sub + ship), n, label: count(ls.map(l => l.x), n) }; };
   const pick = (name, title, opts, cur) => `<fieldset class="ship-choice" style="border:0;padding:0;margin:14px 0 0"><legend class="kick" style="margin:0 0 6px;padding:0">${title}</legend>${opts.map(([v, t, d]) => `<label style="display:flex;gap:10px;align-items:flex-start;margin:0 0 8px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;cursor:pointer"><input type="radio" name="${name}" value="${v}"${cur === v ? " checked" : ""} style="width:20px;height:20px;flex:none;margin:1px 0 0"><span><b>${t}</b><br><small class="muted">${d}</small></span></label>`).join("")}</fieldset>`;
-  // Dec 24 2026 (Jeff): one question, three answers. Group order = $25, plus $15 only if Jeff ships it. From his stock = neither, but he approves it first
+  // Dec 24 2026 (Jeff): one question, three answers. Group order = $30 (was $25 until Dec 31), plus $15 only if Jeff ships it. From his stock = neither, but he approves it first
   const howBox = () => pick("vhow", "How do you want this order?", [
     ["ship", "Group order, shipped to me", `${money(SHIP)} supplier shipping + ${money(HOME)} shipping from Jeff to you.`],
     ["hand", "Group order, hand delivered by Jeff", `${money(SHIP)} supplier shipping. No ${money(HOME)} charge.`],
@@ -230,9 +230,9 @@ ${testsBanner()}${groupBanner()}${progress()}<p class="muted small">Prices are p
   }
   function progress() {
     if (!stats || !(me.tier === 2 || me.tier === 3)) return "";
-    const kit = me.tier === 2, have = kit ? Number(stats.kits_month) : Number(stats.spend_month), need = kit ? 5 : 1000, pct = Math.min(100, have / need * 100);
+    const kit = me.tier === 2, have = kit ? Number(stats.kits_month) : Number(stats.spend_month), need = kit ? Number(stats.minimum_kits) || 6 : Number(stats.minimum_spend) || 1500, pct = Math.min(100, have / need * 100);
     const month = new Date().toLocaleString("en-US", { month: "long", timeZone: "America/Los_Angeles" });
-    return `<div class="pmin${have >= need ? " met" : ""}"><div class="pmint"><b>${month}: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</b><small>${have >= need ? "Monthly minimum met. Thank you!" : `${kit ? kits(need - have) : money(need - have)} to go for your monthly minimum${kit ? " (PP-BAC-W, pens and other per-piece items don't count)" : ""}. Paid orders count.`}</small></div><div class="shipbar"><i style="width:${pct}%"></i></div></div>`;
+    return `<div class="pmin${have >= need ? " met" : ""}"><div class="pmint"><b>${month}: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</b><small>${have >= need ? "Monthly minimum met. Thank you!" : `${kit ? kits(need - have) : money(need - have)} to go for your monthly minimum${kit ? " (PP-BAC-W, PP-AA-W, pens and other per-piece items don't count)" : ""}. Paid orders count.`}</small></div><div class="shipbar"><i style="width:${pct}%"></i></div></div>`;
   }
   function filter() { $$("[data-vname]").forEach(r => r.hidden = !!q && !r.dataset.vname.includes(q)); }
   function setN(id, n) {

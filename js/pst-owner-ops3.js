@@ -205,14 +205,7 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
       await within(Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), 5000, true);
       await within(document.fonts?.ready, 2000, true);
       const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000, ignoreElements: OP ? OP.skip(d) : () => false }), 20000);
-      // a page that runs a little long shrinks to fit one sheet
-      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), H = 792 - 80, fit = c.width * H / c.height, W = fit >= 425 && fit < 532 ? fit : 532, L = (612 - W) / 2, pxPerPt = c.width / W, pageH = Math.ceil(H * pxPerPt), pages = [];
-      for (let y = 0, n = 0; y < c.height; y += pageH, n++) { // long POs run onto more pages
-        const part = document.createElement("canvas"); part.width = c.width; part.height = Math.min(pageH, c.height - y);
-        part.getContext("2d").drawImage(c, 0, y, c.width, part.height, 0, 0, c.width, part.height);
-        if (n) doc.addPage();
-        pages.push(part.toDataURL("image/jpeg", 0.92)); doc.addImage(pages[n], "JPEG", L, 40, W, part.height / pxPerPt);
-      }
+      const { doc, pages } = OP.toPdf(d, c);
       { const nm = `${String(po).replace(/[^\w.-]+/g, "_")}.pdf`; if (d.isConnected) sharePdf(doc, nm, pages); }
     } catch (err) { if (d.isConnected) OP ? OP.failed(err.message || "Couldn't make the PDF.") : P.toast(err.message || "Couldn't make the PDF."); }
     finally { d.classList.remove("pdfmode"); }
@@ -249,7 +242,6 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
 ${opts.who ? partnerBoxes(opts.who) : ""}<table class="ppl"><thead><tr><th>#</th><th>Vendor SKU</th><th>Item</th><th>Vials</th><th>Kits</th><th>Kit price</th><th>Amount</th></tr></thead><tbody>${live.length ? "" : `<tr><td colspan="7" style="text-align:center;color:#888;padding:16px">Every line on this order was cancelled.</td></tr>`}${live.map((r, i) => { const cx = false; return `<tr><td class="n">${i + 1}</td><td class="sku">${esc(skus[r.id] || "—")}</td><td><b>${esc(nm(r))}</b>${cx ? "<small>Cancelled</small>" : String(r.status || "").toLowerCase() === "received" ? "<small>Received</small>" : ""}</td><td>${Number(r.ordered_quantity || 0)}</td><td>${kfmt(kitsOf(r))}</td><td>${usd(r.kit_cost)}</td><td>${cx ? "—" : usd(amt(r))}</td></tr>`; }).join("")}</tbody></table>
 <div class="ppbot"><div class="ppnote"><small>Notes &amp; terms</small><ul><li>Please put PO number <b>${esc(po)}</b> on your invoice and packing slip.</li><li>Follow Patriot Peptides USA: facebook.com/share/1ESatDqV3b · instagram.com/inkfreak_69</li><li>Kits are 10 vials each. Prices are per kit in US dollars.</li>${opts.shipOpen ? "<li>Please reply with the shipping cost.</li>" : ""}<li>Send a tracking number as soon as the order ships.</li><li>Questions: ${buyerEmail()}</li></ul></div>
 <table class="ppx"><tr><td>Subtotal <small>${vials} vials</small></td><td>${usd(sub)}</td></tr>${opts.shipOpen ? `<tr><td>Shipping</td><td>Please confirm</td></tr>` : ""}${ship > 0.004 ? `<tr><td>Shipping &amp; fees</td><td>${usd(ship)}</td></tr>` : ""}${disc > 0.004 ? `<tr><td>Discount</td><td>−${usd(disc)}</td></tr>` : ""}<tr class="g"><td>${opts.shipOpen ? "Total before shipping" : "Total due"}</td><td>${usd(tot)}</td></tr></table></div>
-<div class="ppsig"><div><i></i><small>Authorized by · Patriot Peptides USA</small></div><div><i></i><small>Date</small></div></div>
 <footer class="ppf"><span>Patriot Peptides USA</span><span>${esc(po)} · Printed ${new Date().toLocaleDateString()}</span></footer></div>`;
     document.body.appendChild(d);
     if (opts.pdf || iosApp()) return poPdf(d, po); // iPhone app: print() does nothing there
@@ -257,7 +249,7 @@ ${opts.who ? partnerBoxes(opts.who) : ""}<table class="ppl"><thead><tr><th>#</th
     // keep the printable sheet in the page (it's hidden on screen) until the next print: iPhone builds its preview after print() returns
     const restore = () => { document.title = prevTitle; window.removeEventListener("focus", restore); };
     window.addEventListener("focus", restore); setTimeout(restore, 4000);
-    void d.offsetHeight; // lay the sheet out now, then print in the same tap: Safari blocks print() that runs after a delay
+    OP?.fitPrint(d); void d.offsetHeight; // lay the sheet out now, then print in the same tap: Safari blocks print() that runs after a delay
     window.print();
   }
 

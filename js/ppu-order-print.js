@@ -84,10 +84,34 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
     const prev = document.title; document.title = `${no} · Patriot Peptides USA`; // the file name if they save as PDF
     const restore = () => { document.title = prev; window.removeEventListener("focus", restore); };
     window.addEventListener("focus", restore); setTimeout(restore, 4000);
-    void d.offsetHeight; window.print(); // same tap: Safari blocks print() after a delay
+    fitPrint(d); void d.offsetHeight; window.print(); // same tap: Safari blocks print() after a delay
   }
 
   const loadJs = src => new Promise((ok, no) => { const had = document.querySelector(`script[src="${src}"]`); if (had?.dataset.ok) return ok(); const s = document.createElement("script"); s.src = src; s.onload = () => { s.dataset.ok = "1"; ok(); }; s.onerror = () => no(new Error("Couldn't load the PDF maker. Check your connection.")); document.head.appendChild(s); });
+  /* Dec 31 2026 (Jeff): one side of one sheet, unless there are too many products. It shrinks to fit down to SMALL of full size;
+     past that it prints full size on more pages, and a page never ends in the middle of a line. */
+  const SMALL = .72;
+  function toPdf(d, c) {
+    const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), H = 792 - 80, fit = c.width * H / c.height, one = fit >= 532 * SMALL;
+    const W = one ? Math.min(532, fit) : 532, L = (612 - W) / 2, perPt = c.width / W, pageH = Math.ceil(H * perPt), pages = [];
+    const box = d.getBoundingClientRect(), k = c.width / box.width, stops = [...d.querySelectorAll(".pph,.ppm,.ppl tr,.ppbot,.ppf")].map(e => Math.round((e.getBoundingClientRect().bottom - box.top) * k));
+    for (let y = 0; y < c.height;) {
+      const end = y + pageH >= c.height ? c.height : Math.max(...stops.filter(v => v > y && v <= y + pageH), 0) || y + pageH;
+      const part = document.createElement("canvas"); part.width = c.width; part.height = end - y;
+      part.getContext("2d").drawImage(c, 0, y, c.width, part.height, 0, 0, c.width, part.height);
+      if (pages.length) doc.addPage();
+      pages.push(part.toDataURL("image/jpeg", 0.92)); doc.addImage(pages[pages.length - 1], "JPEG", L, 40, W, part.height / perPt); y = end;
+    }
+    return { doc, pages };
+  }
+  // the same for a computer's print window: a letter page inside the margins is about 710 x 950
+  function fitPrint(d) {
+    const w = d.querySelector(".ppw"); if (!w) return; // the site leaves room on top for its header bar: not on paper
+    d.insertAdjacentHTML("afterbegin", "<style>@media print{html,body{padding:0!important;margin:0!important}}</style>"); d.classList.add("pdfmode"); d.style.setProperty("width", "710px", "important");
+    const tall = () => w.getBoundingClientRect().height + (d.querySelector(".pplogo")?.complete === false ? 30 : 0);
+    let z = 1; while (tall() > 925 && z > SMALL) { z = Math.round((z - .02) * 100) / 100; w.style.zoom = z; }
+    if (tall() > 925) w.style.zoom = ""; d.style.removeProperty("width"); d.classList.remove("pdfmode");
+  }
   // copy only the paper, not the whole owner app behind it: much quicker on a phone
   const skip = d => el => el.parentElement === document.body && el !== d && !/^(STYLE|LINK)$/.test(el.tagName);
   async function pdfDoc(make) {
@@ -99,18 +123,11 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
       await within(Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), 5000, true);
       await within(document.fonts?.ready, 2000, true);
       const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000, ignoreElements: skip(d) }), 20000);
-      // a page that runs a little long shrinks to fit one sheet
-      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), H = 792 - 80, fit = c.width * H / c.height, W = fit >= 425 && fit < 532 ? fit : 532, L = (612 - W) / 2, pxPerPt = c.width / W, pageH = Math.ceil(H * pxPerPt), pages = [];
-      for (let y = 0, n = 0; y < c.height; y += pageH, n++) { // long orders run onto more pages
-        const part = document.createElement("canvas"); part.width = c.width; part.height = Math.min(pageH, c.height - y);
-        part.getContext("2d").drawImage(c, 0, y, c.width, part.height, 0, 0, c.width, part.height);
-        if (n) doc.addPage();
-        pages.push(part.toDataURL("image/jpeg", 0.92)); doc.addImage(pages[n], "JPEG", L, 40, W, part.height / pxPerPt);
-      }
+      const { doc, pages } = toPdf(d, c);
       { const nm = `${String(no).replace(/[^\w.-]+/g, "_")}.pdf`; if (d.isConnected) sharePdf(doc, nm, pages); }
     } catch (err) { if (d.isConnected) failed(err.message || "Couldn't make the PDF."); }
     finally { d.classList.remove("pdfmode"); }
   }
 
-  window.PPUOrderPrint = { print, pdf, printDoc, pdfDoc, sharePdf, within, iosApp, waiting, failed, skip };
+  window.PPUOrderPrint = { print, pdf, printDoc, pdfDoc, sharePdf, within, iosApp, waiting, failed, skip, toPdf, fitPrint };
 })();

@@ -57,7 +57,7 @@
     if (!user) return msg("lock", "Partner sign in", "Approved Patriot Peptides USA partners sign in here with the email Jeff has on file. We'll email you a sign-in code.", `<a class="btn primary" href="login.html?redirect=${encodeURIComponent("vendor.html" + location.search)}">Sign in</a>`);
     const r = await P.client().rpc("ppu_my_partner");
     me = r.data;
-    if (r.error || !me) return msg("lock", "Partners only", `This area is for approved Patriot Peptides USA partners. You're signed in as <b>${esc(user.email || "")}</b>. If Jeff invited you with a different email, sign out and sign in with that one. Not a partner yet? <a href="wholesale-apply.html">Apply for a wholesale account</a>.`, `<a class="btn ghost" href="index.html">Go to the shop</a> <a class="btn ghost" href="contact.html">Contact us</a>`);
+    if (r.error || !me) return msg("lock", "Partners only", `This area is for approved Patriot Peptides USA partners. You're signed in as <b>${esc(user.email || "")}</b>. If Jeff invited you with a different email, sign out and sign in with that one. Not a partner yet? <a href="partner-program.html">See the Partner Program</a>.`, `<a class="btn ghost" href="index.html">Go to the shop</a> <a class="btn ghost" href="contact.html">Contact us</a>`);
     if (me.status !== "active") return msg("lock", "Account paused", "Your partner account is paused right now. Reach out and we'll get it sorted.", `<a class="btn primary" href="contact.html">Contact us</a>`);
     document.title = `${me.tier_name} portal | Patriot Peptides USA`;
     await loadStats().catch(() => {});
@@ -232,7 +232,10 @@ ${testsBanner()}${groupBanner()}${progress()}<p class="muted small">Prices are p
     if (!stats || !(me.tier === 2 || me.tier === 3)) return "";
     const kit = me.tier === 2, have = kit ? Number(stats.kits_month) : Number(stats.spend_month), need = kit ? Number(stats.minimum_kits) || 6 : Number(stats.minimum_spend) || 1500, pct = Math.min(100, have / need * 100);
     const month = new Date().toLocaleString("en-US", { month: "long", timeZone: "America/Los_Angeles" });
-    return `<div class="pmin${have >= need ? " met" : ""}"><div class="pmint"><b>${month}: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</b><small>${have >= need ? "Monthly minimum met. Thank you!" : `${kit ? kits(need - have) : money(need - have)} to go for your monthly minimum${kit ? " (PP-BAC-W, PP-AA-W, pens and other per-piece items don't count)" : ""}. Paid orders count.`}</small></div><div class="shipbar"><i style="width:${pct}%"></i></div></div>`;
+    // Dec 31 2026 (Jeff): new people order half of the minimum the day they join and the rest by the end of that month
+    const mk = d => new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "2-digit", timeZone: "America/Los_Angeles" }), fresh = me.old_terms === false && me.joined_at && mk(me.joined_at) === mk(Date.now()), half = need / 2, amt = n => kit ? kits(n) : `${money(n)} in product`;
+    const join = fresh && have < need ? `<div class="notice" data-pjoin style="margin:0 0 10px"><b>${have < half ? `To join: order ${amt(half)} today` : "You're in. Finish your first month"}</b><br><span class="small">${have < half ? `That's half of your monthly minimum${kit ? "" : " (shipping doesn't count)"}. The other ${amt(half)} ${kit && half > 1 ? "are" : "is"}` : `The last ${amt(need - have)} of your monthly minimum ${kit && need - have > 1 ? "are" : "is"}`} due by the end of ${month}.</span></div>` : "";
+    return `${join}<div class="pmin${have >= need ? " met" : ""}"><div class="pmint"><b>${month}: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</b><small>${have >= need ? "Monthly minimum met. Thank you!" : `${kit ? kits(need - have) : money(need - have)} to go for your monthly minimum${kit ? " (PP-BAC-W, PP-AA-W, pens and other per-piece items don't count)" : ""}. Paid orders count.`}</small></div><div class="shipbar"><i style="width:${pct}%"></i></div></div>`;
   }
   function filter() { $$("[data-vname]").forEach(r => r.hidden = !!q && !r.dataset.vname.includes(q)); }
   function setN(id, n) {

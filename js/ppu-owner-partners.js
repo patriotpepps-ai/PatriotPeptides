@@ -7,7 +7,7 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const PORTAL = new URL("vendor.html", location.href).href; // same site the owner is on (staging links to staging)
   let apps = []; // Dec 18 2026: wholesale applications (ppu_wholesale_applications)
-  let host = null, tab = "people", tiers = [], people = [], prices = [], stats = {}, promo = {}, tierPick = 2, tierFilter = 0, q = ""; let shipFee = 25, homeFee = 15;
+  let host = null, tab = "people", tiers = [], people = [], prices = [], stats = {}, promo = {}, tierPick = 2, tierFilter = 0, q = ""; let shipFee = 30, homeFee = 15, oldFee = 25;
   const tierName = id => tiers.find(t => t.id === id)?.name || `Tier ${id}`;
   const db = () => P.client();
 
@@ -20,7 +20,7 @@
     const st = await db().rpc("ppu_partner_stats"); stats = Object.fromEntries((st.data || []).map(x => [x.partner_id, x]));
     const pr = await db().rpc("ppu_promoters_owner"); promo = pr.data || {}; // Dec 31 2026: promoter accounts (99be)
     // Dec 3 2026: flat shipping on every vendor order, set here (ppu_partner_settings.ship_fee)
-    const sf = await db().from("ppu_partner_settings").select("*").eq("id", 1).maybeSingle(); shipFee = sf.data ? Number(sf.data.ship_fee) : 25; homeFee = Number(sf.data?.home_fee ?? 15);
+    const sf = await db().from("ppu_partner_settings").select("*").eq("id", 1).maybeSingle(); shipFee = sf.data ? Number(sf.data.ship_fee) : 30; oldFee = Number(sf.data?.old_ship_fee ?? 25); homeFee = Number(sf.data?.home_fee ?? 15);
     if (!tiers.some(x => x.id === tierPick && x.has_prices)) tierPick = (tiers.find(x => x.has_prices) || {}).id || 2;
   }
 
@@ -44,7 +44,7 @@
   function line(p) {
     if (p.tier === 1) { const m = promo[p.id]; return !m ? "" : m.request ? ` · <b>wants ${money(m.request.amount)} cash</b>` : Number(m.earned) > 0 ? ` · balance ${money(m.balance)}` : ""; }
     const s = stats[p.id]; if (!s) return "";
-    const have = p.tier === 2 ? `${s.kits_month}/5 kits` : `${money(s.spend_month)}/${money(1000)}`;
+    const have = p.tier === 2 ? `${s.kits_month}/${Number(s.minimum_kits) || 6} kits` : `${money(s.spend_month)}/${money(Number(s.minimum_spend) || 1500)}`;
     return ` · ${MONTH()} ${have}`;
   }
   const short = p => { const s = stats[p.id]; return !!s && p.status === "active" && p.user_id && (p.tier === 2 || p.tier === 3) && s.short_last && countsLast(p); };
@@ -85,8 +85,8 @@ ${!m.signed_in ? `<p class="small">They need to sign in once before anything goe
   : Number(m.cash) > 0 ? `<div class="pm2"><label>Pay out ($)<input name="pay_amt" type="number" min="0.01" step="0.01" max="${Number(m.cash)}" inputmode="decimal" value="${Number(m.cash).toFixed(2)}"></label><label>As<select name="pay_kind"><option value="cash">Cash</option><option value="product">Product</option></select></label></div>
 <label>Note <span class="muted small">(optional)</span><input name="pay_note" maxlength="120" placeholder="e.g. Venmo, or 2 vials BPC-157"></label><button class="btn ghost wide" type="button" data-ppay>Record payout</button>` : ""}<div data-payhist></div></div>`; }
     const s = stats[p.id]; if (!s) return "";
-    const kit = p.tier === 2, need = kit ? 5 : 1000, m = kit ? s.kits_month : s.spend_month, l = kit ? s.kits_last : s.spend_last, fmt = x => kit ? `${x} kit${Number(x) === 1 ? "" : "s"}` : money(x);
-    return `<div class="nalbox"><p class="kick" style="margin:0 0 6px">Monthly minimum · ${kit ? "5 kits (PP-BAC-W doesn't count)" : money(1000)}</p><p class="small" style="margin:0">This month: <b>${fmt(m)}</b> of ${fmt(need)}${Number(m) >= need ? " ✓" : ""}<br>Last month: <b>${fmt(l)}</b>${countsLast(p) ? (Number(l) >= need ? " ✓ met" : ` <span style="color:var(--bad)">· short</span>`) : " · joined this month"}</p><p class="muted small" style="margin:6px 0 0">Paid partner orders only. Nothing changes on its own.</p></div>`;
+    const kit = p.tier === 2, need = kit ? Number(s.minimum_kits) || 6 : Number(s.minimum_spend) || 1500, m = kit ? s.kits_month : s.spend_month, l = kit ? s.kits_last : s.spend_last, fmt = x => kit ? `${x} kit${Number(x) === 1 ? "" : "s"}` : money(x);
+    return `<div class="nalbox"><p class="kick" style="margin:0 0 6px">Monthly minimum · ${kit ? `${need} kits (PP-BAC-W and PP-AA-W don't count)` : money(need)}</p><p class="small" style="margin:0">This month: <b>${fmt(m)}</b> of ${fmt(need)}${Number(m) >= need ? " ✓" : ""}<br>Last month: <b>${fmt(l)}</b>${countsLast(p) ? (!s.short_last ? " ✓ met" : ` <span style="color:var(--bad)">· short</span>`) : " · joined this month"}</p><p class="muted small" style="margin:6px 0 0">Paid partner orders only. Nothing changes on its own.</p></div>`;
   }
   async function payHist(w, p) {
     const box = $("[data-payhist]", w); if (!box) return;
@@ -102,6 +102,7 @@ ${!m.signed_in ? `<p class="small">They need to sign in once before anything goe
 <div data-codebox${v.tier === 1 ? "" : " hidden"}><label>Their 10% discount code<input name="code" maxlength="30" autocapitalize="characters" value="${esc(v.discount_code || "")}" placeholder="e.g. MIKE10"></label><p class="muted small" style="margin:-4px 0 8px">If the code doesn't exist yet, it's created as 10% off for anyone who uses it.</p></div>
 ${isNew ? "" : statsBox(v)}
 <label>Notes <span class="muted small">(only you see these)</span><textarea name="notes" rows="2">${esc(v.notes || "")}</textarea></label>
+<label class="toggle" data-oldbox${v.tier === 1 ? ` style="display:none"` : ""}><input type="checkbox" name="old"${v.old_terms ? " checked" : ""}> Old terms <span class="muted small">(on = 5 kits or ${money(1000)} a month, ${money(oldFee)} group shipping. Off = new program: 6 kits or ${money(1500)}, ${money(shipFee)})</span></label>
 <label class="toggle"><input type="checkbox" name="active"${v.status !== "paused" ? " checked" : ""}> Active <span class="muted small">(off = paused: they can't see pricing or order)</span></label>
 <button class="btn primary wide" type="submit">${isNew ? "Add partner" : "Save"}</button>
 ${isNew ? "" : `<div class="pinv"><p class="kick" style="margin:14px 0 6px">Invite</p><p class="small muted" data-invtext>${esc(invite(v))}</p><div class="pinvb">${v.phone ? `<a class="btn ghost sm" href="sms:${esc(String(v.phone).replace(/[^\d+]/g, ""))}${/iphone|ipad/i.test(navigator.userAgent) ? "&" : "?"}body=${encodeURIComponent(invite(v))}">Text it</a>` : ""}<a class="btn ghost sm" href="mailto:${esc(v.email)}?subject=${encodeURIComponent("Your Patriot Peptides USA partner account")}&body=${encodeURIComponent(invite(v))}">Email it</a><button class="btn ghost sm" type="button" data-pcopy>Copy</button></div></div>
@@ -118,7 +119,7 @@ ${isNew ? "" : `<div class="pinv"><p class="kick" style="margin:14px 0 6px">Invi
       if (sent) { if (!confirm("Did you already send the money? This marks it paid.")) return; sent.disabled = true; const { error } = await db().rpc("ppu_promoter_cash_paid", { p_id: sent.dataset.pcashpaid });
         if (error) { sent.disabled = false; st.textContent = error.message; st.className = "status bad"; return; } P.toast("Marked paid"); await load(); P.closeSheet(); draw(); editPerson(v.id); return; }
       if (un) { if (!confirm("Take this off and put the money back in their account?")) return; const { error } = await db().from("ppu_partner_payouts").delete().eq("id", un.dataset.unpay); if (error) { st.textContent = error.message; st.className = "status bad"; return; } await load(); P.closeSheet(); draw(); editPerson(v.id); return; }
-      if (tb) { tier = Number(tb.dataset.tier); $$("[data-tier]", w).forEach(b => { const on = Number(b.dataset.tier) === tier; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); $("[data-codebox]", w).hidden = tier !== 1; }
+      if (tb) { tier = Number(tb.dataset.tier); $$("[data-tier]", w).forEach(b => { const on = Number(b.dataset.tier) === tier; b.classList.toggle("on", on); b.setAttribute("aria-checked", on); }); $("[data-codebox]", w).hidden = tier !== 1; $("[data-oldbox]", w).style.display = tier === 1 ? "none" : ""; }
       if (cp) { try { await navigator.clipboard.writeText(invite({ ...v, tier })); P.toast("Invite copied"); } catch { P.toast("Couldn't copy. Press and hold the text instead."); } }
       if (del) { if (!confirm(`Remove ${v.name || v.email} from the partner program? Their past orders stay.`)) return;
         const { error } = await db().from("ppu_partners").delete().eq("id", v.id); if (error) { st.textContent = error.message; st.className = "status bad"; return; }
@@ -138,7 +139,7 @@ ${isNew ? "" : `<div class="pinv"><p class="kick" style="margin:14px 0 6px">Invi
           if (!ex.data?.length) { const r = await db().from("discount_codes").insert({ code, discount_type: "percent", percent_off: 10, active: true, one_time_use: false, promotion_title: `Promoter: ${f.name.value.trim() || email}`, created_by: "partner program" }); if (r.error) throw new Error(`Saved partner info, but the code didn't save: ${r.error.message}`); }
         }
         const row = { email, name: f.name.value.trim() || null, company: f.company.value.trim() || null, phone: f.phone.value.trim() || null, tier, discount_code: tier === 1 ? code : (v.discount_code || null),
-          notes: f.notes.value.trim() || null, status: f.active.checked ? "active" : "paused", updated_at: new Date().toISOString() };
+          notes: f.notes.value.trim() || null, old_terms: tier !== 1 && f.old.checked, status: f.active.checked ? "active" : "paused", updated_at: new Date().toISOString() };
         const r = isNew ? await db().from("ppu_partners").insert(row).select().single() : await db().from("ppu_partners").update(row).eq("id", v.id).select().single();
         if (r.error) throw r.error;
         P.toast(isNew ? "Partner added. Send them the invite." : v.tier !== tier ? `Moved to ${tierName(tier)}. Their pricing switches next time they open the portal.` : "Saved");
@@ -154,7 +155,7 @@ ${isNew ? "" : `<div class="pinv"><p class="kick" style="margin:14px 0 6px">Invi
     const on = list.filter(x => x.active).length;
     $("[data-pbody]", host).innerHTML = `<div class="oseg ${pt.length === 2 ? "two" : "three"}" role="tablist" aria-label="Which price sheet">${pt.map(t => `<button type="button" class="${t.id === tierPick ? "on" : ""}" data-psheet="${t.id}">Tier ${t.id} · ${esc(t.name)}</button>`).join("")}</div>
 <div class="pmtop"><p class="muted small" style="margin:0;flex:1">${on} of ${list.length} items showing to ${esc(tierName(tierPick))}s. Prices are per 10-vial kit unless an item is set to sell each (pens, cartridges). Changes save as you go.</p><button class="btn primary sm" type="button" data-pnew>+ Add item</button></div>
-<div class="pmtop pship"><label for="pshipfee"><b>Supplier shipping split</b><small class="muted">Added automatically to every group order. Not added when they buy from your stock. Every tier. $0 = free.</small></label><span class="pprice">$<input id="pshipfee" type="number" step="0.01" min="0" max="500" inputmode="decimal" value="${shipFee.toFixed(2)}" data-pshipfee></span></div>
+<div class="pmtop pship"><label for="pshipfee"><b>Supplier shipping split</b><small class="muted">Added automatically to every group order. Not added when they buy from your stock. This is the new program's price. People on the old terms pay ${money(oldFee)}. $0 = free.</small></label><span class="pprice">$<input id="pshipfee" type="number" step="0.01" min="0" max="500" inputmode="decimal" value="${shipFee.toFixed(2)}" data-pshipfee></span></div>
 <div class="pmtop pship"><label for="phomefee"><b>Your house to theirs (flat rate)</b><small class="muted">Added only when they pick "Jeff is shipping it to me". Hand delivery has no charge.</small></label><span class="pprice">$<input id="phomefee" type="number" step="0.01" min="0" max="500" inputmode="decimal" value="${homeFee.toFixed(2)}" data-pshipfee="home"></span></div>
 <div class="pmtop"><input class="psearch" type="search" data-psearch placeholder="Search this sheet" value="${esc(q)}" aria-label="Search price sheet"><button class="btn ghost sm" type="button" data-pbulk>Adjust all</button></div>
 <div class="psheet">${shown.map(x => `<div class="prow${x.active ? "" : " off"}" data-prow="${esc(x.id)}"><span class="ptx"><b>${esc(x.name)}</b><small>${esc(x.amount || "")}${x.sku ? ` · ${esc(x.sku)}` : ""}</small><select class="ppack" data-ppack="${esc(x.id)}" aria-label="How ${esc(x.name)} is sold">${PACKS.map(([v, t]) => `<option value="${v}"${Number(x.pack ?? 10) === v ? " selected" : ""}>${t}</option>`).join("")}${PACKS.some(([v]) => v === Number(x.pack ?? 10)) ? "" : `<option value="${x.pack}" selected>Kit of ${x.pack}</option>`}</select></span>
@@ -218,7 +219,7 @@ ${isNew ? "" : `<div class="pinv"><p class="kick" style="margin:14px 0 6px">Invi
       if (e.target.value === "" || !(v >= 0 && v <= 500)) { e.target.value = was.toFixed(2); return say("Enter a shipping amount from $0 to $500."); }
       const { error } = await db().from("ppu_partner_settings").update({ [home ? "home_fee" : "ship_fee"]: v, updated_at: new Date().toISOString() }).eq("id", 1);
       if (error) { e.target.value = was.toFixed(2); return say(error.message); }
-      if (home) homeFee = v; else shipFee = v; e.target.value = v.toFixed(2); return say(`${home ? "Flat rate to them" : "Supplier split"} is now ${money(v)} per order. New orders use it right away.`, true); }
+      if (home) homeFee = v; else shipFee = v; e.target.value = v.toFixed(2); return say(`${home ? "Flat rate to them" : "New program supplier split"} is now ${money(v)} per order. New orders use it right away.`, true); }
     const pk = e.target.closest("[data-ppack]");
     if (pk) { const x = prices.find(p => p.id === pk.dataset.ppack), v = Number(pk.value) || 10; const same = prices.filter(p => p.sku && p.sku === x.sku); // one setting per item across both tiers
       const { error } = await db().from("ppu_partner_prices").update({ pack: v, updated_at: new Date().toISOString() }).in("id", (same.length ? same : [x]).map(p => p.id));

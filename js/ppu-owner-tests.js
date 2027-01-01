@@ -17,7 +17,7 @@
   const day = d => d ? new Date(`${String(d).slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : "";
   const when = t => t ? new Date(t).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const local = t => { if (!t) return ""; const d = new Date(t), p = n => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
-  const pname = id => { const p = partners.find(x => x.id === id); return p ? (p.name || p.email) + (p.company ? ` · ${p.company}` : "") + (p.tier ? ` · ${p.tier === 3 ? "Vendor" : "Partner"}` : "") : "Partner"; };
+  const pname = id => { const p = partners.find(x => x.id === id); return p ? (p.name || p.email) + (p.company ? ` · ${p.company}` : "") + (p.tier ? ` · ${p.old_terms ? (p.tier === 3 ? "Vendor" : "Partner") : ({ 2: "Sergeant", 3: "Captain", 4: "General" })[p.tier] || "Partner"}` : "") : "Partner"; };
   const OWN = "owner", ownIn = t => members.some(m => m.partner_id === OWN && m.test_id === t.id);
   const isBiz = (tid, pid) => members.some(m => m.bp && m.test_id === tid && m.partner_id === pid);
   const monthKey = t => ymd(t).slice(0, 7);
@@ -30,7 +30,7 @@
     const [t, m, p, b, rq, ow] = await Promise.all([
       db().from("ppu_tests").select("*").order("test_week", { ascending: false }).order("created_at", { ascending: false }).limit(200),
       db().from("ppu_test_members").select("*").order("joined_at", { ascending: false }).limit(5000),
-      db().from("ppu_partners").select("id,name,email,company,tier,status").in("tier", [2, 3]),
+      db().from("ppu_partners").select("id,name,email,company,tier,status,old_terms").in("tier", [2, 3, 4]),
       db().rpc("bp_admin_test_joins"), db().rpc("bp_admin_test_requests"), db().from("ppu_test_owner").select("*")]);
     if (t.error || b.error || rq.error || ow.error) throw t.error || b.error || rq.error || ow.error;
     asks = rq.data || []; // tests Business Partners asked for (bp_test_request)

@@ -61,9 +61,10 @@
     if (me.status !== "active") return msg("lock", "Account paused", "Your partner account is paused right now. Reach out and we'll get it sorted.", `<a class="btn primary" href="contact.html">Contact us</a>`);
     document.title = `${me.tier_name} portal | Patriot Peptides USA`;
     await loadStats().catch(() => {});
+    if (me.tier === 5) return msg("user", esc(me.tier_name), "You have your own vetted supplier, with no minimums and no maximums. Jeff sets you up with them, and you order from them directly. Your only requirement is to join every test the Business Partners run on your supplier.", `<a class="btn primary" href="contact.html">Contact Jeff</a> <a class="btn ghost" href="index.html">Go to the shop</a>`);
     if (!me.has_prices) return promoter();
     profile = await P.getProfile(user).catch(() => null);
-    const [s, m] = await Promise.all([P.client().from("ppu_partner_prices").select("id,sku,name,amount,price,sort,pack").eq("tier", me.tier).eq("active", true).order("sort") /* v111: owners who are also partners can read every tier, so ask for theirs only */.order("name"), P.paymentMethods().catch(() => [])]);
+    const [s, m] = await Promise.all([P.client().rpc("ppu_price_list") /* v112: their own list at their own prices (new program people pay more per kit) */, P.paymentMethods().catch(() => [])]);
     if (s.error) return msg("lock", "Couldn't load your pricing", esc(s.error.message));
     sheet = s.data || []; methods = (m || []).filter(x => !P.isOtherPay?.(x.label));
     bag = loadBag(); Object.keys(bag).forEach(k => { if (!sheet.some(x => x.id === k) || !(bag[k] > 0)) delete bag[k]; }); saveBag();
@@ -229,13 +230,13 @@ ${testsBanner()}${groupBanner()}${progress()}<p class="muted small">Prices are p
     filter();
   }
   function progress() {
-    if (!stats || !(me.tier === 2 || me.tier === 3)) return "";
-    const kit = me.tier === 2, have = kit ? Number(stats.kits_month) : Number(stats.spend_month), need = kit ? Number(stats.minimum_kits) || 6 : Number(stats.minimum_spend) || 1500, pct = Math.min(100, have / need * 100);
+    if (!stats || !(me.tier > 1)) return "";
+    const kit = !!stats.minimum_kits /* only the old Partner terms go by kits */, have = kit ? Number(stats.kits_month) : Number(stats.spend_month), need = kit ? Number(stats.minimum_kits) : Number(stats.minimum_spend) || ({ 2: 750, 4: 2500 }[me.tier] || 1500), pct = Math.min(100, have / need * 100);
     const month = new Date().toLocaleString("en-US", { month: "long", timeZone: "America/Los_Angeles" });
     // Dec 31 2026 (Jeff): new people order half of the minimum the day they join and the rest by the end of that month
     const mk = d => new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "2-digit", timeZone: "America/Los_Angeles" }), fresh = me.old_terms === false && me.joined_at && mk(me.joined_at) === mk(Date.now()), half = need / 2, amt = n => kit ? kits(n) : `${money(n)} in product`;
     const join = fresh && have < need ? `<div class="notice" data-pjoin style="margin:0 0 10px"><b>${have < half ? `To join: order ${amt(half)} today` : "You're in. Finish your first month"}</b><br><span class="small">${have < half ? `That's half of your monthly minimum${kit ? "" : " (shipping doesn't count)"}. The other ${amt(half)} ${kit && half > 1 ? "are" : "is"}` : `The last ${amt(need - have)} of your monthly minimum ${kit && need - have > 1 ? "are" : "is"}`} due by the end of ${month}.</span></div>` : "";
-    return `${join}<div class="pmin${have >= need ? " met" : ""}"><div class="pmint"><b>${month}: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</b><small>${have >= need ? "Monthly minimum met. Thank you!" : `${kit ? kits(need - have) : money(need - have)} to go for your monthly minimum${kit ? " (PP-BAC-W, PP-AA-W, pens and other per-piece items don't count)" : ""}. Paid orders count.`}</small></div><div class="shipbar"><i style="width:${pct}%"></i></div></div>`;
+    return `${join}<div class="pmin${have >= need ? " met" : ""}"><div class="pmint"><b>${month}: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</b><small>${have >= need ? "Monthly minimum met. Thank you!" : `${kit ? kits(need - have) : money(need - have)} to go for your monthly minimum${me.tier === 2 ? " (PP-BAC-W, PP-AA-W, pens and other per-piece items don't count)" : ""}. Paid orders count.`}</small></div><div class="shipbar"><i style="width:${pct}%"></i></div></div>`;
   }
   function filter() { $$("[data-vname]").forEach(r => r.hidden = !!q && !r.dataset.vname.includes(q)); }
   function setN(id, n) {

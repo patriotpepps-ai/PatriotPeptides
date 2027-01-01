@@ -46,7 +46,7 @@
   }
   async function loadList() {
     const [g, p, v] = await Promise.all([db().from("ppu_group_orders").select("*").order("order_date", { ascending: false }).limit(30),
-      db().from("ppu_partners").select("id,name,email,company,phone,tier,status,user_id").in("tier", [2, 3]).order("name"),
+      db().from("ppu_partners").select("id,name,email,company,phone,tier,status,user_id").in("tier", [2, 3, 4]).order("name"),
       db().from("vendors").select("id,company_name").order("company_name")]);
     const err = g.error || p.error; if (err) throw err;
     groups = g.data || []; partners = p.data || []; vendors = v.data || [];
@@ -101,7 +101,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
   /* ---------- board ---------- */
   async function loadBoard(id) {
     const [m, l] = await Promise.all([db().from("ppu_group_members").select("*").eq("group_id", id),
-      db().from("ppu_group_lines").select("partner_id,qty,price_id,ppu_partner_prices(sku,name,amount,price,tier,pack)").eq("group_id", id)]);
+      db().from("ppu_group_lines").select("partner_id,qty,price_id,unit_price,ppu_partner_prices(sku,name,amount,price,tier,pack)").eq("group_id", id)]);
     const err = m.error || l.error; if (err) throw err;
     const g = groups.find(x => x.id === id);
     const ord = (m.data || []).map(x => x.order_id).filter(Boolean);
@@ -110,7 +110,7 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     const pos = poRows.data || [];
     const storeLinked = await loadStorePOs(id);
     const linked = await loadLinked(id);
-    board = { g, po: pos[0] || null, pos, storePos: storeLinked, cat: [], linked, extra: linked.flatMap(o => o.lines), members: m.data || [], lines: (l.data || []).map(x => ({ ...x, pr: x.ppu_partner_prices || {} })), orders: o };
+    board = { g, po: pos[0] || null, pos, storePos: storeLinked, cat: [], linked, extra: linked.flatMap(o => o.lines), members: m.data || [], lines: (l.data || []).map(x => ({ ...x, pr: { ...(x.ppu_partner_prices || {}), price: x.unit_price ?? x.ppu_partner_prices?.price } })), orders: o };
     // Dec 31 2026 (Jeff): a Business Partner whose PO is on this group order pays too
     const nos = [...new Set(pos.filter(p => p.status !== "cancelled").map(bizNo).filter(Boolean))];
     const biz = await Promise.all(nos.map(n => Promise.resolve(window.PPUBizPartnersOwner?.findNo?.(n)).catch(() => null)));
@@ -204,8 +204,8 @@ ${isNew ? `<label class="chk"><input type="checkbox" name="announce" checked> Em
     }).sort((a, b) => b.sub - a.sub || String(a.p.name || a.p.email).localeCompare(b.p.name || b.p.email));
   }
   function minNote(r) {
-    const s = stats[r.p.id] || {}, kit = r.p.tier === 2, need = kit ? 5 : 1000, have = kit ? Number(s.kits_month || 0) + r.n : Number(s.spend_month || 0) + r.sub;
-    return have >= need ? "" : `<small class="short">Under monthly minimum: ${kit ? `${have} of 5 kits` : `${money(have)} of ${money(1000)}`}</small>`;
+    const s = stats[r.p.id] || {}, kit = s.minimum_kits != null || (r.p.tier === 2 && s.minimum_spend == null), need = kit ? Number(s.minimum_kits) || 5 : Number(s.minimum_spend) || 1000, have = kit ? Number(s.kits_month || 0) + r.n : Number(s.spend_month || 0) + r.sub;
+    return have >= need ? "" : `<small class="short">Under monthly minimum: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</small>`;
   }
   function byProduct() {
     const map = {};
@@ -365,7 +365,7 @@ ${open ? `<button class="gtext danger" type="button" data-gcancel>Cancel this gr
      newest order that wasn't cancelled. Only an exact full name, or a first name just one of them has; anyone else is the name alone. */
   let shipBook = [];
   async function loadShipBook() {
-    const p = await db().from("ppu_partners").select("name,email,phone,user_id").in("tier", [2, 3]).eq("status", "active").not("user_id", "is", null); if (p.error) throw p.error;
+    const p = await db().from("ppu_partners").select("name,email,phone,user_id").in("tier", [2, 3, 4]).eq("status", "active").not("user_id", "is", null); if (p.error) throw p.error;
     const ids = p.data.map(x => x.user_id); if (!ids.length) { shipBook = []; return; }
     const o = await db().from("orders").select("customer_id,user_id,order_status,shipping_phone,shipping_address_line1,shipping_address_line2,shipping_city,shipping_state,shipping_zip,created_at").or(`customer_id.in.(${ids}),user_id.in.(${ids})`).order("created_at", { ascending: false }).limit(300); if (o.error) throw o.error;
     shipBook = p.data.map(x => { const a = o.data.find(r => (r.customer_id === x.user_id || r.user_id === x.user_id) && r.shipping_address_line1 && r.shipping_city && r.shipping_zip && !/cancel|reject/i.test(r.order_status || "")) || {};

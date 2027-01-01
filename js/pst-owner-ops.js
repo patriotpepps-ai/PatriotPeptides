@@ -465,7 +465,7 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
     const sl0 = shipLines(o), addr = sl0.lines.length ? [sl0.n, ...sl0.lines].filter(Boolean) : [];
     const w = P.sheet(`<form class="osheet" data-shipf><h2 class="serif">Ship ${esc(o.order_number || "")}</h2>
 ${own ? "" : PPUShip.steps(o, addr)}
-${window.PPUOrderPrint?.slip ? `<div class="shstep"><b>${own ? "Packing slip" : "2. Print the packing slip"}</b>${PPUOrderPrint.slipPick()}</div>` : ""}
+${window.PPUOrderPrint?.slip ? `<div class="shstep"><b>${own ? "Packing slip" : "2. Print the label and packing slip"}</b>${PPUOrderPrint.slipPick()}</div>` : ""}
 <div class="shstep"><b>${own ? "Check the tracking number" : "3. Add the tracking number"}</b>${PPUShip.trackField}
 <div class="chips" data-carrier style="margin-top:10px">${["USPS", "UPS", "FedEx", "DHL", "Other"].map((c, k) => `<label class="chip"><input type="radio" name="carrier" value="${c}"${(own ? c === own.carrier : k === 0) ? " checked" : ""}><span>${c}</span></label>`).join("")}</div>
 </div>

@@ -83,14 +83,20 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
     const L = window.PPUCaseLabel, T = window.PPUThermal;
     if (paper() === "4x6" && !win && btn && L?.printSlip && T) {
       const s = slipData(o, lines, trk);
-      T.direct(btn, (opt, say) => L.printSlip(s, { ...L.slipAdjust(), ...opt }, say), L.slipLink(s)).then(ok => { if (!ok) printDoc(() => slipDoc(o, lines, trk)); });
+      const label = btn.closest(".osheet")?._label; T.direct(btn, (opt, say) => L.printSlip(s, { ...L.slipAdjust(), ...opt, label }, say), L.slipLink(s)).then(ok => { if (!ok) printDoc(() => slipDoc(o, lines, trk)); });
     } else printDoc(() => slipDoc(o, lines, trk));
     return true;
   }
   // the paper choice and the button, used on the Ship screen and after Mark shipped
-  const slipPick = (cls = "primary") => `<div class="chips" data-slippaper>${[["4x6", "4×6 label"], ["letter", "Full sheet"]].map(([v, t]) => `<label class="chip"><input type="radio" name="slippaper" value="${v}"${paper() === v ? " checked" : ""}><span>${t}</span></label>`).join("")}</div><button class="btn ${cls} wide" type="button" data-slip style="margin-top:10px">${P.icon("doc", 16)} Print packing slip</button><button class="linkish small" type="button" data-slipwin style="margin-top:8px"${paper() === "4x6" ? "" : " hidden"}>Use the regular print screen</button>`;
+  const slipPick = (cls = "primary") => `<div class="chips" data-slippaper>${[["4x6", "4×6 label"], ["letter", "Full sheet"]].map(([v, t]) => `<label class="chip"><input type="radio" name="slippaper" value="${v}"${paper() === v ? " checked" : ""}><span>${t}</span></label>`).join("")}</div>${canPick() ? `<div data-slippick${paper() === "4x6" ? "" : " hidden"} style="margin-top:10px"><label class="btn ghost wide" style="position:relative;cursor:pointer">Choose the Pirate Ship label<input type="file" accept="application/pdf,image/*" data-slipfile style="position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer"></label><div class="small" data-slipst role="status" style="margin-top:6px"></div></div>` : ""}<button class="btn ${cls} wide" type="button" data-slip style="margin-top:10px">${P.icon("doc", 16)} Print packing slip</button><button class="linkish small" type="button" data-slipwin style="margin-top:8px"${paper() === "4x6" ? "" : " hidden"}>Use the regular print screen</button>`;
+  // browsers that reach the printer themselves (Chrome, Edge, Bluefy) pick the Pirate Ship label right here; an iPhone in Safari does it on the print page
+  const canPick = () => !!(navigator.bluetooth && window.PPUCaseLabel?.labelFile);
   function slipWire(root, go) {
-    root.querySelector("[data-slippaper]").addEventListener("change", e => { e.stopPropagation(); paper(e.target.value); root.querySelector("[data-slipwin]").hidden = e.target.value !== "4x6"; });
+    const f = root.querySelector("[data-slipfile]"), name = root.querySelector("[data-slip]"), st = root.querySelector("[data-slipst]"), sh = root.closest(".osheet") || root.querySelector(".osheet") || root;
+    f?.addEventListener("change", async e => { e.stopPropagation(); const file = f.files[0]; if (!file) return; sh._label = null; name.disabled = true; st.textContent = "Opening the label…";
+      try { sh._label = await window.PPUCaseLabel.labelFile(file); const c = sh._label[0]; c.style.cssText = "display:block;width:150px;height:auto;margin:8px auto;border-radius:4px"; st.textContent = "Label ready. It prints first, then the slip."; st.append(c); name.textContent = "Print label and slip"; } catch (err) { st.textContent = err?.message || "Couldn't open that file."; name.textContent = "Print packing slip"; }
+      f.value = ""; name.disabled = false; });
+    root.querySelector("[data-slippaper]").addEventListener("change", e => { e.stopPropagation(); paper(e.target.value); root.querySelector("[data-slipwin]").hidden = e.target.value !== "4x6"; const k = root.querySelector("[data-slippick]"); if (k) k.hidden = e.target.value !== "4x6"; });
     root.querySelector("[data-slip]").addEventListener("click", e => go(e.currentTarget)); // go(button, regular print screen)
     root.querySelector("[data-slipwin]").addEventListener("click", e => go(e.currentTarget, true));
   }

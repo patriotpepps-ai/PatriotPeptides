@@ -5,7 +5,7 @@
 (function () {
   "use strict";
   const P = window.PST, { $, $$, esc, money } = P;
-  const KIT = 10, LEAD = 10, SKIP = ["PSTP100087", "PSTP100048", "PSTP100049", "PSTP100085"];
+  const KIT = 10, LEAD = 10, SKIP = ["PP100087", "PP100048", "PP100049", "PP100085"];
   const sheet = (html, label) => { const w = P.sheet(html, { label }); w.classList.add("full"); return w; };
   const nk = v => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const usd = n => Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -180,7 +180,7 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
       const mine = cat.filter(c => !r.vendor_id || c.vendor_id === r.vendor_id);
       const byKey = r.product_key && mine.find(c => c.product_key === r.product_key && c.vendor_item_number);
       if (byKey) { out[r.id] = byKey.vendor_item_number; return; }
-      const nm = norm(String(r.product_name || "").replace(/\[Vendor SKU:[^\]]+\]/gi, "").replace(/\s*[—-]\s*PSTP\d+\s*$/i, ""));
+      const nm = norm(String(r.product_name || "").replace(/\[Vendor SKU:[^\]]+\]/gi, "").replace(/\s*[—-]\s*(?:PSTP|PP)\d{5,}\s*$/i, ""));
       const byName = mine.find(c => c.vendor_item_number && c.product_name && [norm(`${c.product_name} ${c.strength || ""}`), norm(`${c.product_name} — ${c.strength || ""}`)].includes(nm));
       if (byName) out[r.id] = byName.vendor_item_number;
     });
@@ -225,7 +225,7 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
     if (!opts.asked) OP?.waiting(); // iPhone: the page opens in the same tap
     if (!buyer && !opts.asked && (opts.pdf || iosApp())) { within(loadBuyer(), 6000, true).then(() => poPrint(po, rows, skus, { ...opts, asked: true })); return; }
     const f = rows[0] || {}, live = rows.filter(r => !["cancelled", "canceled", "removed"].includes(String(r.status || "").toLowerCase()) && Number(r.ordered_quantity || 0) > 0); // cancelled or removed lines stay off the PO
-    const nm = r => String(r.product_name || "Product").replace(/\s*[—-]\s*PSTP\d+\s*$/i, "");
+    const nm = r => String(r.product_name || "Product").replace(/\s*[—-]\s*(?:PSTP|PP)\d{5,}\s*$/i, "");
     const kitsOf = r => Number(r.ordered_quantity || 0) / Number(r.kit_vial_count || KIT || 10);
     const amt = r => kitsOf(r) * Number(r.kit_cost || 0);
     const sub = live.reduce((n, r) => n + amt(r), 0), ship = live.reduce((n, r) => n + Number(r.shipping_cost || 0), 0), tot = live.reduce((n, r) => n + Number(r.total_cost || 0), 0);
@@ -306,7 +306,7 @@ ${opts.who ? partnerBoxes(opts.who) : ""}<table class="ppl"><thead><tr><th>#</th
     const poTrk = window.PPUTracks ? PPUTracks.parse(rows.find(r => r.tracking_number)?.tracking_number) : (rows[0].tracking_number ? [{ c: "", n: rows[0].tracking_number }] : []);
     const w = sheet(`<div class="osheet"><div class="oshead"><div><small class="muted">${esc(rows[0].vendor_name || rows[0].supplier_name || "No vendor")} · ordered ${P.fmtDate(rows[0].ordered_at)}</small><div class="ponw"><h2 class="serif">${esc(po)}</h2>${window.PPUPoName ? PPUPoName.box(rows[0].po_number || po) : ""}</div><span class="muted small">${rows[0].expected_arrival_date ? `Expected ${P.fmtDate(rows[0].expected_arrival_date)}` : ""}${poTrk.length ? ` · tracking ${esc(window.PPUTracks ? PPUTracks.label(poTrk) : poTrk[0].n)}` : ""}</span></div></div>
 ${poTrk.length && window.PPUTracks ? PPUTracks.linksHtml(poTrk, { label: "PO tracking", box: poTrk.length > 1 }) : ""}
-<div class="polines">${rows.map(r => `<label class="poline${open(r) ? "" : " done"}${linked(r) ? "" : " warn"}">${open(r) ? `<input type="checkbox" data-rl="${esc(r.id)}" checked>` : `<span class="pov"></span>`}<span><b>${esc(String(r.product_name || "").replace(/\s*[—-]\s*PSTP\d+\s*$/i, ""))}</b><small><i data-posku="${esc(r.id)}"></i>${STATUS[String(r.status || "ordered").toLowerCase()] || r.status} · ${usd(r.kit_cost)}/kit · ${usd(r.total_cost)}${linked(r) ? "" : open(r) ? " · not linked to a product: receiving it adds no stock" : " · not linked to a product"}</small>${linked(r) || !open(r) ? "" : `<button type="button" class="btn ghost sm pomatch" data-pomatch="${esc(r.id)}">Match to a product</button>`}</span><em>×${Number(r.ordered_quantity || 0)}</em></label>`).join("")}</div>
+<div class="polines">${rows.map(r => `<label class="poline${open(r) ? "" : " done"}${linked(r) ? "" : " warn"}">${open(r) ? `<input type="checkbox" data-rl="${esc(r.id)}" checked>` : `<span class="pov"></span>`}<span><b>${esc(String(r.product_name || "").replace(/\s*[—-]\s*(?:PSTP|PP)\d{5,}\s*$/i, ""))}</b><small><i data-posku="${esc(r.id)}"></i>${STATUS[String(r.status || "ordered").toLowerCase()] || r.status} · ${usd(r.kit_cost)}/kit · ${usd(r.total_cost)}${linked(r) ? "" : open(r) ? " · not linked to a product: receiving it adds no stock" : " · not linked to a product"}</small>${linked(r) || !open(r) ? "" : `<button type="button" class="btn ghost sm pomatch" data-pomatch="${esc(r.id)}">Match to a product</button>`}</span><em>×${Number(r.ordered_quantity || 0)}</em></label>`).join("")}</div>
 ${rows.some(r => String(r.status).toLowerCase() === "received") ? `<div class="obar"><button class="btn primary wide" type="button" data-polabels="${esc(po)}">Print case labels</button></div>` : ""}
 <div class="obar"><button class="btn ghost wide" type="button" data-poextra="${esc(po)}">+ Add a product</button></div>
 <div class="obar poprintb"><button class="btn ghost wide" type="button" data-popdf>Download PDF</button><button class="btn ghost wide" type="button" data-poprint>Print</button></div>
@@ -315,7 +315,7 @@ ${op.length ? `<div class="obar"><button class="btn primary wide" type="button" 
 <button class="btn ghost wide" type="button" data-ed>Edit this order</button></div>
 <details class="omore"${poTrk.length ? " open" : ""}><summary>Tracking numbers</summary>${window.PPUTracks ? PPUTracks.editorHtml(poTrk) : `<div class="pm2 inl"><input data-trkv value="${esc(rows.find(r => r.tracking_number)?.tracking_number || "")}" placeholder="Tracking number" aria-label="Tracking number"></div>`}<button class="btn ghost" type="button" data-trk>Save tracking</button></details>
 <details class="omore"><summary>Status</summary><div class="pm2 inl"><select data-stsv aria-label="Status">${["ordered", "in_transit"].map(s => `<option value="${s}"${op[0].status === s ? " selected" : ""}>${STATUS[s]}</option>`).join("")}</select><button class="btn ghost" type="button" data-sts>Save</button></div></details>
-<details class="omore"><summary>Cancel a line</summary>${op.map(r => `<button class="btn danger wide" type="button" data-cx="${esc(r.id)}">Cancel ${esc(String(r.product_name).replace(/\s*[—-]\s*PSTP\d+\s*$/i, ""))} ×${r.ordered_quantity}</button>`).join("")}</details>` : `<p class="muted small">Everything on this order is received or cancelled.</p><details class="omore"${poTrk.length ? " open" : ""}><summary>Tracking numbers</summary>${window.PPUTracks ? PPUTracks.editorHtml(poTrk) : ""}<button class="btn ghost" type="button" data-trk>Save tracking</button></details>`}
+<details class="omore"><summary>Cancel a line</summary>${op.map(r => `<button class="btn danger wide" type="button" data-cx="${esc(r.id)}">Cancel ${esc(String(r.product_name).replace(/\s*[—-]\s*(?:PSTP|PP)\d{5,}\s*$/i, ""))} ×${r.ordered_quantity}</button>`).join("")}</details>` : `<p class="muted small">Everything on this order is received or cancelled.</p><details class="omore"${poTrk.length ? " open" : ""}><summary>Tracking numbers</summary>${window.PPUTracks ? PPUTracks.editorHtml(poTrk) : ""}<button class="btn ghost" type="button" data-trk>Save tracking</button></details>`}
 <p class="status" data-ps role="status"></p></div>`, po);
     const st = w.querySelector("[data-ps]"), reload = () => { P.closeSheet(); then && then(); }; if (window.PPUTracks) PPUTracks.bind(w);
     cryptoP.then(([pays, ven]) => drawCrypto(w, po, rows, pays.data || [], ven.data));
@@ -459,7 +459,7 @@ ${v ? `<button class="btn danger wide" type="button" data-vdel style="margin-top
       P.client().from("product_inventory").select("id,product_key,display_name,strength,is_active"), P.client().from("product_catalog").select("product_key,sort_name")]);
     const alias = Object.fromEntries((cat || []).map(c => [c.product_key, c.sort_name || ""]));
     if (!ln) { P.toast("That line isn't there any more."); return; }
-    const list = (inv || []).filter(x => x.product_key).sort(P.cmpProduct), name = String(ln.product_name || "").replace(/\s*[—-]\s*PSTP\d+\s*$/i, "");
+    const list = (inv || []).filter(x => x.product_key).sort(P.cmpProduct), name = String(ln.product_name || "").replace(/\s*[—-]\s*(?:PSTP|PP)\d{5,}\s*$/i, "");
     // "HCG 10000 IU" vs PP-CG1 (also called HCG) 10000iu: compare the words and the numbers, including the product's other name
     const words = s => String(s || "").toLowerCase().replace(/(\d)([a-z])/g, "$1 $2").replace(/([a-z])(\d)/g, "$1 $2").replace(/[^a-z0-9.]+/g, " ").trim().split(" ").filter(w => w.length > 1 || /\d/.test(w));
     const want = new Set(words(name)), num = (String(name).match(/\d+(?:\.\d+)?/g) || []);

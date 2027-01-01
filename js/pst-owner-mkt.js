@@ -104,7 +104,7 @@ ${series.map(s => `<polyline fill="none" stroke="${s.color}" stroke-width="2" st
     const one = fam.filter(n => !/10-vial kit/i.test(n)); return one.length === 1 ? one[0] : fam[0].replace(SIZE, "");
   }
   window.PPUPageProduct = productOf;
-  const pageName = p => { const s = String(p || "").replace(/\.html.*$/, ""), pr = productOf(s, NAMES); if (pr) return pr; return s === "index" || !s ? "Home" : s === "product" ? "Product page" : s.replace(/-pstp\d+$/, "").replace(/-/g, " ").replace(/^\w/, c => c.toUpperCase()); };
+  const pageName = p => { const s = String(p || "").replace(/\.html.*$/, ""), pr = productOf(s, NAMES); if (pr) return pr; return s === "index" || !s ? "Home" : s === "product" ? "Product page" : s.replace(/-(?:pstp|pp)\d{5,}$/, "").replace(/-/g, " ").replace(/^\w/, c => c.toUpperCase()); };
   const group = (arr, key) => { const m = new Map(); arr.forEach(x => { const k = key(x); if (k == null) return; if (!m.has(k)) m.set(k, []); m.get(k).push(x); }); return [...m.entries()]; };
 
   const RANGES = [[1, "Today"], [7, "7 days"], [30, "30 days"], [90, "90 days"]];

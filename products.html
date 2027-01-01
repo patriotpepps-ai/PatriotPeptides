@@ -1026,7 +1026,7 @@ td .pill {
         <div class="modal-body">
           <form id="newProductForm">
             <div class="edit-grid">
-              <div class="generated-id full"><span>New item number</span><strong id="newProductKeyPreview">PSTP100001</strong></div>
+              <div class="generated-id full"><span>New item number</span><strong id="newProductKeyPreview">PP100001</strong></div>
               <label>What is it?<select name="category" id="newProductCategory"></select></label>
               <label>Product Name<input name="display_name" required placeholder="AOD-9604"></label>
               <label>Dose<input name="strength" placeholder="10 mg"></label>
@@ -1099,7 +1099,7 @@ td .pill {
     </section>
   </main>
 
-  <script defer src="js/ppu-referral.js?v=1"></script><script defer src="js/pst-core.js?v=591"></script>
+  <script defer src="js/ppu-referral.js?v=1"></script><script defer src="js/pst-core.js?v=592"></script>
   <script>
     const SUPABASE_URL = "https://aoovvhbjugmqevwvekku.supabase.co";
     const SUPABASE_KEY = "sb_publishable_TBBWnARIoBJwvvJQAxJ0ug_Rw23NDsU";
@@ -1464,10 +1464,10 @@ td .pill {
 
     function nextProductNumber() {
       const maxExisting = products.reduce((max, product) => {
-        const match = String(product.product_key || "").match(/^PSTP(\d+)$/i);
+        const match = String(product.product_key || "").match(/^(?:PSTP|PP)(\d+)$/i);
         return match ? Math.max(max, Number(match[1])) : max;
       }, 100000);
-      return `PSTP${String(maxExisting + 1).padStart(6, "0")}`;
+      return `PP${String(maxExisting + 1).padStart(6, "0")}`;
     }
 
     function openNewProductModal() {

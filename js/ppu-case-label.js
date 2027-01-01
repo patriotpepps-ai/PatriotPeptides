@@ -38,6 +38,61 @@
     const enc = new TextEncoder(), head = enc.encode(`\r\nSIZE ${(W * 25.4).toFixed(1)} mm,${(H * 25.4).toFixed(1)} mm\r\nGAP 3 mm,0 mm\r\nDIRECTION ${opt.flip ? 1 : 0}\r\nDENSITY 8\r\nCLS\r\nBITMAP 0,0,${row},${DH},0,`), tail = enc.encode(`\r\nPRINT 1,${copies}\r\n`);
     const out = new Uint8Array(head.length + bits.length + tail.length); out.set(head); out.set(bits, head.length); out.set(tail, head.length + bits.length); return out;
   }
+  /* Packing slips (Dec 31 2026, Jeff: "goes directly to that printer like my labels"): the same printer and Bluetooth path on a 4 x 6 in
+     label. s = { id, no, how, name, addr: [], date, count, trk, items: [[name, size, qty]], later: ["…"] }. It travels after the # of the link,
+     so a customer's address is never sent to the web server. */
+  const SW = 800, SH = 1200, SKEY = "ppu_slip_adjust"; // dots, inside a 4 x 6 in label (812 x 1218)
+  const slipLink = s => new URL(`print-labels.html?b=${navigator.standalone ? "h" : /CriOS/i.test(navigator.userAgent) ? "c" : "s"}#s=` + btoa(unescape(encodeURIComponent(JSON.stringify(s)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), location.href).href;
+  function readSlip(hash) {
+    const m = String(hash || "").match(/[#&]s=([\w-]+)/); if (!m) return null;
+    try { const s = JSON.parse(decodeURIComponent(escape(atob(m[1].replace(/-/g, "+").replace(/_/g, "/"))))); return Array.isArray(s.items) && s.items.length ? s : null; } catch { return null; }
+  }
+  let logoP = null;
+  const logo = () => logoP || (logoP = new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => { logoP = null; ok(null); }; setTimeout(() => ok(null), 6000); i.src = "img/po-lockup-bw.png"; }));
+  async function slipFonts() {
+    await fonts(); await new Promise(ok => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "https://fonts.googleapis.com/css2?family=Noto+Sans:wght@500;800&display=swap"; l.onload = l.onerror = ok; setTimeout(ok, 3000); document.head.appendChild(l); });
+    await Promise.race([document.fonts.load('800 30px "Noto Sans"').catch(() => {}), wait(3000)]);
+  }
+  async function drawSlip(s) { // one picture per 4 x 6 label; more than one only when the list is long
+    const [img] = await Promise.all([logo(), slipFonts()]), pages = [], L = 22, R = SW - 22, END = SH - 24; let g, y;
+    const put = (t, x, size, wt = 500, max = R - L, align = "left") => { g.textAlign = align; const f = z => g.font = `${wt} ${z}px "Noto Sans",Arial,sans-serif`; f(size); const m = g.measureText(t).width; if (m > max) f(Math.max(14, Math.floor(size * max / m))); g.fillText(t, x, y); };
+    const line = h => { g.fillRect(L, y, R - L, h); }, cols = () => { y += 30; put("ITEM", L, 20, 800); put("SIZE", 430, 20, 800); put("QTY", R, 20, 800, 90, "right"); y += 10; line(4); };
+    const page = () => { const c = document.createElement("canvas"); c.width = SW; c.height = SH; g = c.getContext("2d", { willReadFrequently: true }); g.fillStyle = "#fff"; g.fillRect(0, 0, SW, SH); g.fillStyle = "#000"; pages.push(c); y = 20;
+      if (pages.length === 1 && img) { const w = 400, h = Math.round(w * img.height / img.width); g.drawImage(img, (SW - w) / 2, y, w, h); y += h; }
+      y += 42; put(pages.length > 1 ? `PACKING SLIP, PAGE ${pages.length}` : "PACKING SLIP", L, 36, 800, 470); put(s.no, R, 30, 800, 270, "right"); y += 14; line(6); y += 6; };
+    const room = (h, head) => { if (y + h > END) { page(); if (head) cols(); } };
+    page(); y += 34; put(String(s.how || "Ship to").toUpperCase(), L, 20, 800); y += 38; put(s.name || "", L, 32, 800);
+    for (const a of s.addr || []) { y += 34; put(a, L, 27); }
+    y += 40; put(`Ordered ${s.date}   ·   Items in this box: ${s.count}`, L, 24); if (s.trk) { y += 32; put(s.trk, L, 24); } y += 10; cols();
+    for (const [n, z, q] of s.items) { room(54, true); y += 40; put(n, L, 30, 800, 395); put(z || "", 430, 28, 500, 270); put(String(q), R, 32, 800, 70, "right"); y += 12; line(2); }
+    if (s.later?.length) { room(84); y += 42; put("NOT IN THIS BOX", L, 20, 800); for (const t of s.later) { room(36); y += 33; put("•  " + t, L, 25); } }
+    room(150); y += 44; put("THANK YOU FOR YOUR ORDER", L, 20, 800); y += 33; put("Questions? info@patriotpeptides-usa.com", L, 25); y += 33; put("Products are for research use only.", L, 25); y += 18; line(2); y += 28; put("patriotpeptides-usa.com", L, 22);
+    return pages;
+  }
+  // only the parts with ink are sent, in strips, so a slip prints in seconds instead of sending a whole blank label over Bluetooth
+  function slipTspl(c, opt = {}) {
+    const px = c.getContext("2d").getImageData(0, 0, SW, SH).data, dx = 6 + Math.round((opt.x || 0) * 8), dy = 9 + Math.round((opt.y || 0) * 8), enc = new TextEncoder(), parts = [enc.encode(`\r\nSIZE 101.6 mm,152.4 mm\r\nGAP 3 mm,0 mm\r\nDIRECTION ${opt.flip ? 1 : 0}\r\nDENSITY 8\r\nCLS\r\n`)];
+    const span = []; for (let y = 0; y < SH; y++) { let a = -1, b = -1; for (let x = 0; x < SW; x++) if (px[(y * SW + x) * 4] < 150) { if (a < 0) a = x; b = x; } span.push([a, b]); }
+    for (let y = 0; y < SH;) {
+      if (span[y][0] < 0) { y++; continue; }
+      let e = y, a = SW, b = 0; while (e < SH && span[e][0] >= 0) { a = Math.min(a, span[e][0]); b = Math.max(b, span[e][1]); e++; }
+      const x0 = a & ~7, row = (b >> 3) - (x0 >> 3) + 1, top = y, bits = new Uint8Array(row * (e - y)).fill(255);
+      for (let r = y; r < e; r++) for (let x = a; x <= b; x++) if (px[(r * SW + x) * 4] < 150) bits[(r - y) * row + ((x - x0) >> 3)] &= ~(128 >> ((x - x0) & 7));
+      const cut = Math.max(0, -(top + dy)); // moved up past the edge: leave those rows off
+      if (cut < e - y) parts.push(enc.encode(`BITMAP ${Math.max(0, x0 + dx)},${top + dy + cut},${row},${e - y - cut},0,`), bits.subarray(cut * row), enc.encode("\r\n"));
+      y = e;
+    }
+    parts.push(enc.encode("PRINT 1,1\r\n")); const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out;
+  }
+  async function printSlip(s, opt, say) {
+    if (busy) return; busy = true;
+    try {
+      const pages = drawSlip(s); await connect(say, opt?.all); const list = await pages;
+      try { for (let i = 0; i < list.length; i++) { say(list.length > 1 ? `Printing ${i + 1} of ${list.length}…` : "Printing the packing slip…"); await send(slipTspl(list[i], opt)); await wait(1200); } }
+      catch (e) { drop(); const er = new Error("The printer stopped partway. Check it, then print again."); er.cause = e; throw er; }
+      say("Packing slip sent to the printer.");
+    } finally { busy = false; if (document.hidden) drop(); }
+  }
   // full-length ids: Bluefy refuses the short ones
   const full = s => `0000${s}-0000-1000-8000-00805f9b34fb`;
   const SERVICES = [full("ff00"), full("18f0"), "49535343-fe7d-4ae5-8fa9-9fafd205e455", "e7810a71-73ae-499d-8c15-faa9aef0c3f2", full("ffe0"), full("fff0"), full("ae30"), full("fee7")];
@@ -49,7 +104,7 @@
   const PKEY = "ppu_label_printer", AKEY = "ppu_label_adjust";
   const get = k => { try { return JSON.parse(localStorage.getItem(k)) || null; } catch { return null; } }, put = (k, v) => { try { v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k); } catch {} };
   const saved = () => get(PKEY), forget = () => { drop(); dev = null; put(PKEY, null); };
-  const adjust = v => { if (v) put(AKEY, v); return get(AKEY) || {}; };
+  const adjust = v => { if (v) put(AKEY, v); return get(AKEY) || {}; }, slipAdjust = v => { if (v) put(SKEY, v); return get(SKEY) || {}; };
   let dev = null, ch = null, busy = false, stale = false; // stale = the remembered printer didn't answer, so show the list next time
   const drop = () => { ch = null; try { dev?.gatt?.disconnect(); } catch {} };
   // let go of the printer when this page isn't in front: it only talks to one page or app at a time
@@ -116,5 +171,5 @@
     }
     count(); picked.items = items; return picked;
   }
-  window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows, adjust, saved, forget };
+  window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows, adjust, saved, forget, slipLink, readSlip, drawSlip, slipTspl, printSlip, slipAdjust };
 })();

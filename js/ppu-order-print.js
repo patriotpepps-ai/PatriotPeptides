@@ -53,11 +53,20 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
 #poprint.slip4 .ppt{display:flex;justify-content:space-between;align-items:baseline;gap:8px;text-align:left}#poprint.slip4 .ppt h1{font-size:15px;margin:0;white-space:nowrap}#poprint.slip4 .ppno{border:0;padding:0}#poprint.slip4 .ppno small{display:none}#poprint.slip4 .ppno b{font-size:12px}
 #poprint.slip4 .ppstripe,#poprint.slip4 .ppl .n{display:none}#poprint.slip4 .ppm{display:block;margin-bottom:8px}#poprint.slip4 .ppc{border:0;background:none;padding:0}#poprint.slip4 .ppc b{font-size:12.5px;margin:0}#poprint.slip4 .ppc span{font-size:11px}#poprint.slip4 .ppd{margin-top:4px}#poprint.slip4 .ppd>small{display:none}#poprint.slip4 .ppd dl{display:flex;flex-wrap:wrap;gap:0 5px}#poprint.slip4 .ppd dd{margin-right:8px}
 #poprint.slip4 .ppl th{background:none;border-bottom:2px solid #000;padding:3px 4px 3px 0}#poprint.slip4 .ppl td{background:none!important;border-bottom:1px solid #000;padding:4px 4px 4px 0;font-size:12px}#poprint.slip4 .ppbot{margin-top:8px}#poprint.slip4 .ppf{margin-top:8px;padding-top:5px;border-top:1px solid #000}`;
-  function slipDoc(o, lines, trk) {
-    const four = paper() === "4x6", no = o.order_number || String(o.id).slice(0, 8), notes = String(o.customer_notes || "");
+  function slipParts(o, lines) {
+    const no = o.order_number || String(o.id).slice(0, 8), notes = String(o.customer_notes || "");
     const hand = /HAND DELIVERY/i.test(notes) || /^hand delivered$/i.test(String(o.tracking_number || "")), pickup = /pickup/i.test(String(o.delivery_method || "")) || /^Delivery method:\s*Local pickup/im.test(notes);
     const name = o.shipping_name || o.customer_name || "Customer", addr = [o.shipping_address_line1 || o.shipping_address, o.shipping_address_line2, [[o.shipping_city, o.shipping_state].filter(Boolean).join(", "), o.shipping_zip].filter(Boolean).join(" ")].filter(Boolean);
     const box = lines.filter(l => l.qty > 0), later = lines.filter(l => l.rest > 0), n = box.reduce((s, l) => s + l.qty, 0), day = d => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+    return { no, hand, pickup, name, addr, box, later, n, day };
+  }
+  function slipData(o, lines, trk) {
+    const p = slipParts(o, lines);
+    return { id: o.id, no: p.no, how: p.hand ? "Hand delivery" : p.pickup ? "Pickup" : "Ship to", name: p.name, addr: p.hand || p.pickup ? [] : p.addr, date: p.day(o.created_at), count: p.n, trk: trk?.number ? `${trk.carrier || "Tracking"} ${trk.number}` : "",
+      items: p.box.map(l => [item(l.name), l.size || "", l.qty]), later: p.later.map(l => `${[item(l.name), l.size].filter(Boolean).join(" ")} × ${l.rest}`) };
+  }
+  function slipDoc(o, lines, trk) {
+    const four = paper() === "4x6", { no, hand, pickup, name, addr, box, later, n, day } = slipParts(o, lines);
     const d = document.createElement("div"); d.id = "poprint"; if (four) d.className = "slip4";
     d.innerHTML = `${four ? `<style>${SLIP4}</style>` : ""}<div class="ppw"><header class="pph"><img class="pplogo" src="${four ? "img/po-lockup-bw.png" : "img/po-lockup.jpg"}" alt="Patriot Peptides USA"><div class="ppt"><h1>Packing Slip</h1><div class="ppno"><small>Order number</small><b>${esc(no)}</b></div></div></header>
 <div class="ppstripe"><i></i><i></i><i></i></div>
@@ -68,12 +77,22 @@ ${tier ? `<dt>Tier</dt><dd>${esc(tier)}</dd>` : ""}${gLine ? `<dt>Group</dt><dd>
 <footer class="ppf"><span>patriotpeptides-usa.com</span><span>${esc(no)}</span></footer></div>`;
     return { d, no: `${no}-packing-slip`, four };
   }
-  function slip(o, lines, trk) { if (!lines.some(l => l.qty > 0)) { P.toast("There's nothing in this box yet."); return false; } printDoc(() => slipDoc(o, lines, trk)); return true; }
+  // 4x6 goes straight to the label printer over Bluetooth, like the case labels (js/ppu-case-label.js, ppu-owner-lots.js); win = the regular print screen
+  function slip(o, lines, trk, btn, win) {
+    if (!lines.some(l => l.qty > 0)) { P.toast("There's nothing in this box yet."); return false; }
+    const L = window.PPUCaseLabel, T = window.PPUThermal;
+    if (paper() === "4x6" && !win && btn && L?.printSlip && T) {
+      const s = slipData(o, lines, trk);
+      T.direct(btn, (opt, say) => L.printSlip(s, { ...L.slipAdjust(), ...opt }, say), L.slipLink(s)).then(ok => { if (!ok) printDoc(() => slipDoc(o, lines, trk)); });
+    } else printDoc(() => slipDoc(o, lines, trk));
+    return true;
+  }
   // the paper choice and the button, used on the Ship screen and after Mark shipped
-  const slipPick = (cls = "primary") => `<div class="chips" data-slippaper>${[["4x6", "4×6 label"], ["letter", "Full sheet"]].map(([v, t]) => `<label class="chip"><input type="radio" name="slippaper" value="${v}"${paper() === v ? " checked" : ""}><span>${t}</span></label>`).join("")}</div><button class="btn ${cls} wide" type="button" data-slip style="margin-top:10px">${P.icon("doc", 16)} Print packing slip</button>`;
+  const slipPick = (cls = "primary") => `<div class="chips" data-slippaper>${[["4x6", "4×6 label"], ["letter", "Full sheet"]].map(([v, t]) => `<label class="chip"><input type="radio" name="slippaper" value="${v}"${paper() === v ? " checked" : ""}><span>${t}</span></label>`).join("")}</div><button class="btn ${cls} wide" type="button" data-slip style="margin-top:10px">${P.icon("doc", 16)} Print packing slip</button><button class="linkish small" type="button" data-slipwin style="margin-top:8px"${paper() === "4x6" ? "" : " hidden"}>Use the regular print screen</button>`;
   function slipWire(root, go) {
-    root.querySelector("[data-slippaper]").addEventListener("change", e => { e.stopPropagation(); paper(e.target.value); });
-    root.querySelector("[data-slip]").addEventListener("click", go);
+    root.querySelector("[data-slippaper]").addEventListener("change", e => { e.stopPropagation(); paper(e.target.value); root.querySelector("[data-slipwin]").hidden = e.target.value !== "4x6"; });
+    root.querySelector("[data-slip]").addEventListener("click", e => go(e.currentTarget)); // go(button, regular print screen)
+    root.querySelector("[data-slipwin]").addEventListener("click", e => go(e.currentTarget, true));
   }
 
 

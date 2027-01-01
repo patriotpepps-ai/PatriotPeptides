@@ -373,7 +373,7 @@ ${st.k !== "dead" && nm(pStatus(o)) === "paid" ? btn("refund", "Mark refunded", 
     w.addEventListener("click", e => { const b = e.target.closest("[data-oa]"); if (b) act(o, b.dataset.oa, { match, hist, left });
       if (e.target.closest("[data-oprint]")) PPUOrderPrint.print(o, ctx.items[o.id] || []); // Dec 17 2026: print this order (ppu-order-print.js)
       if (e.target.closest("[data-opdf]")) PPUOrderPrint.pdf(o, ctx.items[o.id] || []); });
-    if (slipOk) PPUOrderPrint.slipWire(w.querySelector("[data-oslip]"), () => PPUOrderPrint.slip(o, slipLines(o, hist), hist.length ? { carrier: o.tracking_carrier, number: o.tracking_number } : null));
+    if (slipOk) PPUOrderPrint.slipWire(w.querySelector("[data-oslip]"), (b, win) => PPUOrderPrint.slip(o, slipLines(o, hist), hist.length ? { carrier: o.tracking_carrier, number: o.tracking_number } : null, b, win));
     if (trk) PPUShip.wireQuick(w.querySelector("[data-qtrk]"), (tracking, carrier) => shipFlow(o, { tracking, carrier }));
     if (window.PPUShip && !pk) PPUShip.mount(o, w.querySelector("[data-lbmount]")).catch(() => {});
     if (opt.pay && st.k === "unpaid") setTimeout(() => act(o, "paid", { match }), 200);
@@ -475,7 +475,7 @@ ${window.PPUOrderPrint?.slip ? `<div class="shstep"><b>${own ? "Packing slip" : 
     const f = w.querySelector("form"); if (own) f.tracking.value = own.tracking; PPUShip.wire(f, o, addr); f.querySelector("[data-shset]").addEventListener("click", () => PPUShip.settingsSheet().catch(() => P.toast("Couldn't open that. Try again.")));
     let slipped = false; // printed already: don't ask again after Mark shipped
     const inBox = () => its.map(i => { const q = Math.max(0, Math.min(i.left, Number(f.querySelector(`[data-sq="${i.id}"]`).value || 0))); return { name: i.product_name, size: i.product_strength, qty: q, rest: Number(i.quantity || 1) - (m.get(String(i.id)) || 0) - q }; });
-    if (f.querySelector("[data-slip]")) PPUOrderPrint.slipWire(f, () => { slipped = PPUOrderPrint.slip(o, inBox(), { carrier: f.tracking.value.trim() ? f.carrier.value : "", number: f.tracking.value.trim() }) || slipped; });
+    if (f.querySelector("[data-slip]")) PPUOrderPrint.slipWire(f, (b, win) => { slipped = PPUOrderPrint.slip(o, inBox(), { carrier: f.tracking.value.trim() ? f.carrier.value : "", number: f.tracking.value.trim() }, b, win) || slipped; });
     f.addEventListener("submit", async e => {
       e.preventDefault(); const b = f.querySelector("[type=submit]"), st = f.querySelector("[data-shs]");
       const carrier = f.carrier.value, tracking = f.tracking.value.replace(/\s+/g, "").toUpperCase();
@@ -489,7 +489,7 @@ ${window.PPUOrderPrint?.slip ? `<div class="shstep"><b>${own ? "Packing slip" : 
         const sl = (ctx.items[o.id] || []).filter(i => lines.some(l => String(l.id) === String(i.id))).map(i => ({ ...i, quantity: lines.find(l => String(l.id) === String(i.id)).qty, line_total: Math.round(Number(i.unit_price || 0) * lines.find(l => String(l.id) === String(i.id)).qty * 100) / 100 }));
         const sent = await sendEmail(o, r.complete ? "order_shipped" : "shipment_update", { carrier, tracking, lines: sl, remaining: r.remaining });
         await done(o, (r.complete ? "Shipped" : "Partial shipment recorded") + (sent ? " · email sent" : " · email not sent. Tap Send shipped email on the order to send it"));
-        if (!slipped && window.PPUOrderPrint?.slip) { const a = P.sheet(`<div class="osheet"><h2 class="serif">Print the packing slip</h2>${PPUOrderPrint.slipPick()}<button class="btn ghost wide" type="button" data-slipno style="margin-top:10px">Not now</button></div>`, { label: "Packing slip" }); const back = () => { P.closeSheet(); openOrder(o.id); }; PPUOrderPrint.slipWire(a, () => PPUOrderPrint.slip(o, box, { carrier, number: tracking })); a.querySelector("[data-slipno]").addEventListener("click", back); }
+        if (!slipped && window.PPUOrderPrint?.slip) { const a = P.sheet(`<div class="osheet"><h2 class="serif">Print the packing slip</h2>${PPUOrderPrint.slipPick()}<button class="btn ghost wide" type="button" data-slipno style="margin-top:10px">Not now</button></div>`, { label: "Packing slip" }); const back = () => { P.closeSheet(); openOrder(o.id); }; PPUOrderPrint.slipWire(a, (b, win) => PPUOrderPrint.slip(o, box, { carrier, number: tracking }, b, win)); a.querySelector("[data-slipno]").addEventListener("click", back); }
       } catch (err) { st.textContent = err.message || "Couldn't record the shipment."; b.disabled = false; b.textContent = "Mark shipped"; }
     });
   }

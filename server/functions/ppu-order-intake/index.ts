@@ -67,8 +67,11 @@ Deno.serve(async req => {
     if (e1) return json(500, { error: "sender not checked" });
     let row: Record<string, unknown> = { email_id: id, from, subject };
     if (who) {
-      const { data: prices, error: e2 } = await admin.from("ppu_partner_prices").select("sku,name,amount,pack,price").eq("tier", who.tier).eq("active", true).order("sort").range(0, 1999);
+      const { data: prices, error: e2 } = await admin.from("ppu_partner_prices").select("sku,name,amount,pack,price,old_price").eq("tier", who.tier).eq("active", true).order("sort").range(0, 1999);
       if (e2) return json(500, { error: "prices not read" });
+      // Jan 1 2027: people in the old program keep their own prices (99bu)
+      const { data: old } = await admin.from("ppu_partners").select("id").ilike("email", from.replace(/[\\%_]/g, "\\$&")).eq("old_terms", true).limit(1);
+      if (old?.length) for (const x of prices || []) if (x.old_price != null) x.price = x.old_price;
       const text = String(m.text || "").trim() || htmlToText(m.html), { items, unread } = readOrder(text, prices || []);
       row = { ...row, body: text.slice(0, 20000), items, unread, files: Array.isArray(m.attachments) ? m.attachments.length : 0 };
     }

@@ -378,9 +378,19 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   // v110: robots, test browsers and copies of the site never count as visitors (the server function checks the browser name too)
   const BOT_UA = /bot\b|bot\/|crawl|spider|slurp|headless|lighthouse|pagespeed|inspectiontool|google-|bingpreview|facebookexternalhit|embedly|preview|validator|monitor|uptime|pingdom|phantom|puppeteer|playwright|selenium|python|curl|wget|httpclient/i;
   const IS_BOT = () => { try { return !!navigator.webdriver || BOT_UA.test(navigator.userAgent || "") || !/(^|\.)patriotpeptides-usa\.com$/.test(location.hostname) || /\.xml$|^wp-|\.php$/i.test(location.pathname.split("/").pop() || "") || document.visibilityState === "prerender"; } catch { return true; } };
+  // Jan 1 2027 (Jeff: keep the bots out): robots in data centers pass for normal Chrome, but they never touch the page. A visit counts
+  // from the first real tap, click, key, wheel or mouse move; what was viewed before that is sent then. Once per visit.
+  let human = false, held = []; const HUMAN = ["pointerdown", "touchstart", "keydown", "wheel", "pointermove", "click"];
+  try { human = sessionStorage.getItem("ppu_human") === "1"; } catch {}
+  function isHuman(e) {
+    if (!e.isTrusted) return; human = true; try { sessionStorage.setItem("ppu_human", "1"); } catch {}
+    HUMAN.forEach(n => removeEventListener(n, isHuman, true)); const q = held; held = []; q.forEach(([ev, d]) => track(ev, d));
+  }
+  if (!human) HUMAN.forEach(n => addEventListener(n, isHuman, { capture: true, passive: true }));
   function track(event, d = {}) {
     try {
       if (ANALYTICS_OFF() || window.PST_DEMO || IS_BOT()) return;
+      if (!human) { if (held.length < 20) held.push([event, d]); return; }
       const { v, s } = ids(), w = innerWidth, ref = document.referrer ? new URL(document.referrer).host : "";
       const p = { visitor: v, session: s.id, event, path: location.pathname.split("/").pop() || "index.html", product_key: d.key || null, qty: d.qty ?? null, value: d.value ?? null, term: d.term || null,
         ref_host: ref && ref !== location.host ? ref : null, utm_source: s.utm.source || null, utm_medium: s.utm.medium || null, utm_campaign: s.utm.campaign || null, utm_content: s.utm.content || null,
@@ -900,25 +910,23 @@ ${orderId ? `<button class="btn ghost wide" type="button" data-sent="${esc(order
     const l1 = profile?.shipping_address_line1 || profile?.address1 || (String(profile?.shipping_address || "").trim() || null), // profiles keep the street in shipping_address
       l2 = profile?.shipping_address_line2 || profile?.address2 || null;
     const city = profile?.shipping_city || profile?.city || null, st = profile?.shipping_state || profile?.state || null, zip = profile?.shipping_zip || profile?.zip || null;
-    const addr = profile?.shipping_address || profile?.address || [l1, l2, city, st, zip].filter(Boolean).join(", ") || null;
     const phone = profile?.phone || "";
     const order = await insertOne("orders", {
-      id, order_number: null, user_id: user.id, customer_id: user.id, customer_uuid: user.id, profile_id: profile?.id || user.id,
-      customer_name: name, customer_email: email, customer_phone: phone, shipping_address: addr, shipping_name: name, shipping_email: email, shipping_phone: phone,
+      // Jan 1 2027: only columns the orders table has. Each one it doesn't have cost the shopper a failed try (15 per order, over a second).
+      id, order_number: null, user_id: user.id, customer_id: user.id, customer_email: email, shipping_name: name, shipping_email: email, shipping_phone: phone,
       shipping_address_line1: l1, shipping_address_line2: l2, shipping_city: city, shipping_state: st, shipping_zip: zip,
       status: "pending", order_status: "pending", payment_status: "pending", payment_method: paymentLabel,
-      payment_instructions_snapshot: null, payment_qr_image: null,
       shipping_service: express ? "express" : "standard",
       utm_source: attr.source || null, utm_medium: attr.medium || null, utm_campaign: attr.campaign || null, utm_content: attr.content || null,
       customer_notes: [express ? `Delivery method: Shipping · EXPRESS ($${ship.toFixed(2)})` : `Delivery method: Shipping`, sq.freeCode && discount?.code ? `Free shipping: code ${String(discount.code).toUpperCase()}` : "", priced.some(i => isWholesale(i.p)) ? `Wholesale shipping: ${stQ || "state unknown"} · $${ship.toFixed(2)}` : "", kitDisc ? `Kit savings: ${kit.label} (−$${kitDisc.toFixed(2)})` : "", remindLines.length ? `Reorder reminder: ${remindLines.join("; ")}` : "", payDisc ? `Payment discount: ${payMethod.label} ${payMethod.pct}% (−$${payDisc.toFixed(2)})` : "", short.length ? `Backorder: ${short.join("; ")}` : "", notes].filter(Boolean).join("\n"),
-      subtotal: sub, discount: disc, subtotal_before_discount: sub, discount_amount: disc, discount_code_amount: codeDisc, ppu_code: (discount?.code && (codeDisc > 0 || isRefCode(discount.code))) ? String(discount.code).trim() : null, vial_discount_amount: kitDisc, discount_percent: payDisc ? payMethod.pct : undefined, store_credit_applied: 0,
-      shipping: ship, tax: 0, tax_rate: 0, tax_region: "", tax_jurisdiction: "", total, source: "website_inquiry", created_at: now, updated_at: now,
+      subtotal: sub, subtotal_before_discount: sub, discount_amount: disc, discount_code_amount: codeDisc, ppu_code: (discount?.code && (codeDisc > 0 || isRefCode(discount.code))) ? String(discount.code).trim() : null, vial_discount_amount: kitDisc, discount_percent: payDisc ? payMethod.pct : undefined, store_credit_applied: 0,
+      shipping: ship, tax: 0, total, created_at: now, updated_at: now,
       ...(sendPepkeep ? { send_pepkeep: true, send_pepkeep_at: now } : {})
     });
     const items = priced.map(i => ({
-      order_id: order.id, user_id: user.id, customer_id: user.id, product_id: i.p.id, product_key: i.p.product_key, product_name: i.p.display_name,
+      order_id: order.id, product_id: i.p.id, product_key: i.p.product_key, product_name: i.p.display_name,
       product_strength: i.p.strength || "", product_category: i.p.category || "", quantity: i.q, unit_price: i.u, line_total: i.t,
-      reorder_reminder_days: rdays(i) || null, reorder_reminder_auto: !!rd(i.p.product_key)?.a, created_at: now, updated_at: now
+      reorder_reminder_days: rdays(i) || null, reorder_reminder_auto: !!rd(i.p.product_key)?.a, created_at: now
     }));
     await insertMany("order_items", items);
     for (const c of rewardChoices) {
@@ -1499,7 +1507,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
     else if (a === "minibag") miniBag();
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden && $("[data-bell]:not([hidden])")) refreshBell(); });
-  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); bagSoon(); popWatch(); if (VIAL_ON) vialAssetsP().catch(() => {}); }); // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
+  document.addEventListener("DOMContentLoaded", async () => { if (await appLaunch()) return; mountChrome(); appBar(); registerSW(); track("page_view"); watchSeen(); bagSoon(); popWatch(); }); // the parts for drawing a bottle (about 225 KB) load only when a product has no finished picture // v3.2: no visit pop-up; 18+ is confirmed at sign-up (his rule)
 
   // v5.8: the exact words a customer agrees to when they turn on promo texts (saved with their opt-in)
   const SMS_CONSENT = "Text me deals and restocks from Patriot Peptides USA at this number. Up to 4 texts a month. Msg & data rates may apply. Reply STOP to cancel, HELP for help. Consent isn't required to buy.";

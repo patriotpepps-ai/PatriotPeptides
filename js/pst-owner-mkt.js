@@ -30,11 +30,20 @@
   async function events(from, to) {
     const out = []; let page = 0;
     for (;;) { // page through (1000 per request)
-      const { data, error } = await P.client().from("pst_web_events").select("at,visitor,session,event,path,product_key,value,term,ref_host,utm_source,utm_medium,utm_campaign,device,app")
+      const { data, error } = await P.client().from("pst_web_events").select("at,visitor,session,user_id,event,path,product_key,value,term,ref_host,utm_source,utm_medium,utm_campaign,device,app")
         .gte("at", from.toISOString()).lt("at", to.toISOString()).order("at").range(page * 1000, page * 1000 + 999);
       if (error) throw error; out.push(...(data || [])); if (!data || data.length < 1000 || page > 60) break; page++;
     }
     return out;
+  }
+  /* Jan 1 2027 (Jeff): the numbers leave out his own visits (any device that signed in as the owner) and the crawler bursts the live
+     counter already ignored: 4+ one-page visits with no referrer, same kind of device, within 90 seconds. Nothing is deleted. */
+  function real(ev, me) {
+    const mine = new Set(ev.filter(e => me && e.user_id === me).map(e => e.visitor)), S = new Map();
+    ev = ev.filter(e => !mine.has(e.visitor)); ev.forEach(e => S.set(e.session, [...(S.get(e.session) || []), e]));
+    const lone = [...S.values()].filter(x => x.length === 1 && !x[0].ref_host && !x[0].utm_source && !x[0].app && !x[0].user_id).map(x => ({ id: x[0].session, d: x[0].device, t: +new Date(x[0].at) }));
+    const bots = new Set(lone.filter(a => lone.filter(b => b.d === a.d && Math.abs(b.t - a.t) <= 90000).length >= 4).map(a => a.id));
+    return { ev: ev.filter(e => !bots.has(e.session)), bots: bots.size };
   }
   // roll raw events into sessions + headline numbers
   function digest(ev) {
@@ -105,19 +114,19 @@ ${series.map(s => `<polyline fill="none" stroke="${s.color}" stroke-width="2" st
     start.setDate(start.getDate() - (days - 1));
     const prevStart = new Date(start); prevStart.setDate(prevStart.getDate() - days);
     const d10 = x => x.toLocaleDateString("en-CA");
-    let cur, prev, sales, salesPrev, firstEver;
+    let cur, prev, sales, salesPrev, firstEver, skipped = 0;
     try {
+      const me = (await P.getUser().catch(() => null))?.id;
       const [a, b, r1, r2, f] = await Promise.all([events(start, now), events(prevStart, start),
         P.client().rpc("pst_insights", { p_from: d10(start), p_to: d10(now) }), P.client().rpc("pst_insights", { p_from: d10(prevStart), p_to: d10(new Date(start - 864e5)) }),
         P.client().from("pst_web_events").select("at").order("at").limit(1)]);
-      cur = digest(a); prev = digest(b); sales = r1.data; salesPrev = r2.data; firstEver = f.data?.[0]?.at || null;
+      const ra = real(a, me); skipped = ra.bots; cur = digest(ra.ev); prev = digest(real(b, me).ev); sales = r1.data; salesPrev = r2.data; firstEver = f.data?.[0]?.at || null;
       if (r1.error) throw r1.error;
     } catch (err) { el.innerHTML = `<p class="notice err">Couldn't load Insights: ${esc(err.message || err)}</p>`; return; }
     const tracked = firstEver && new Date(firstEver) > prevStart;
     const r = sales.retail, rp = salesPrev?.retail || null, w = sales, st = sales.stock;
     // returning visitors: seen before this period
-    const vids = [...cur.visitors]; let returning = new Set();
-    for (let i = 0; i < vids.length; i += 150) { const { data } = await P.client().from("pst_web_events").select("visitor").lt("at", start.toISOString()).in("visitor", vids.slice(i, i + 150)).limit(5000); (data || []).forEach(x => returning.add(x.visitor)); }
+    const vids = [...cur.visitors], before = new Set(sales.web?.seen_before || []), returning = new Set(vids.filter(v => before.has(v)));
     const newV = vids.length - returning.size;
     // daily series (every day in range, zeros included)
     const dayList = []; for (let d = new Date(start); d <= now; d.setDate(d.getDate() + 1)) dayList.push(dayKey(d));
@@ -187,13 +196,14 @@ ${kpi("Customers", nf(r.customers), delta(r.customers, rp ? rp.customers : null)
 <section class="mkcard"><h3 class="kick">How they pay and get it</h3>${table(["", "Orders"], [...Object.entries(r.payment_mix || {}), ["Hand delivered", r.pickup], ["Shipped", r.shipped]].map(([k, v]) => [esc(k), nf(v)]))}<p class="muted small">Discounts ${money(r.discounts)} · store credit ${money(r.store_credit)} · ${r.backorder_units} vials backordered · ${r.auto_cancelled} auto-cancelled unpaid</p></section>
 <section class="mkcard"><h3 class="kick">Running low</h3>${table(["Product", "Left"], (st.low || []).map(x => [esc(`${x.display_name} ${x.strength || ""}`), nf(x.current_inventory)]))}<p class="muted small">${st.out} products out of stock</p></section>
 </div>
-<p class="muted small" style="margin-top:12px">Counted on the shop itself: no cookies, no Google tracking. Your owner app and admin pages aren't counted. A session ends after 30 minutes without activity.</p>`;
+<p class="muted small" style="margin-top:12px">Counted on the shop itself: no cookies, no Google tracking. Your own visits, your owner app and known robots aren't counted${skipped ? ` (${nf(skipped)} robot visit${skipped === 1 ? "" : "s"} left out here)` : ""}. A visit counts once the person taps, types or moves the mouse. A session ends after 30 minutes without activity.</p>`;
     liveNow(names); members(); window.PPUPopup?.drawBox(); window.PPUBags?.draw(el.querySelector("[data-vbags]"), names); window.PPUPeople?.draw(el.querySelector("[data-ppllist]"), names);
   }
   /* ---- Dec 24 2026 (Jeff): which members are signed in now and who was in the last 24 hours, by name (ppu_member_activity, owners only) ---- */
   let mTimer = null; const mOpen = new Set();
   async function members() {
     clearTimeout(mTimer); const box = document.querySelector("[data-mwho]"); if (!box || box.closest("[hidden]")) return;
+    if (document.hidden) { mTimer = setTimeout(members, 5000); return; } // in the background: wait, ask nothing
     const { data, error } = await P.client().rpc("ppu_member_activity", { p_hours: 24 });
     mTimer = setTimeout(members, 30000);
     if (error) { box.innerHTML = `<h3 class="kick">Members signed in</h3><p class="muted small">Couldn't load this: ${esc(error.message)}</p>`; return; }
@@ -210,5 +220,5 @@ ${all.map(m => `<details data-mday="${esc(m.user_id)}"${mOpen.has(m.user_id) ? "
 ${m.visits.map(v => `<div style="padding:5px 0 0 14px"><small>${esc(at(v.from))}${clock(v.from) === clock(v.to) ? "" : ` to ${esc(clock(v.to))}`} · ${v.pages} page${Number(v.pages) === 1 ? "" : "s"} · ${esc(v.app ? "app" : v.device || "")}</small></div>`).join("")}<p style="margin:8px 0 0 14px"><button type="button" class="btn ghost sm" data-ppl="${esc(m.user_id)}">See activity</button></p></details>`).join("") || `<p class="muted small">Nobody signed in during the last 24 hours.</p>`}`;
     box.querySelectorAll("[data-mday]").forEach(d => d.addEventListener("toggle", () => d.open ? mOpen.add(d.dataset.mday) : mOpen.delete(d.dataset.mday)));
   }
-  window.PSTMkt = { pane, channel, digest };
+  window.PSTMkt = { pane, channel, digest, real };
 })();

@@ -7,7 +7,7 @@
 (() => {
   const P = window.PST, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], esc = P.esc, money = P.money;
   const BAGKEY = "ppu_partner_bag_v1";
-  let me = null, user = null, profile = null, sheet = [], bag = {}, q = "", methods = [], pay = "", notes = "", busy = false, stats = null;
+  let me = null, user = null, profile = null, sheet = [], bag = {}, q = "", methods = [], pay = "", notes = "", busy = false, stats = null, rev = null; // rev: Jan 1 2027, moving up or down (99bt), new program only
   let tests = { tests: [] }; // Dec 15 2026: weekly lab tests partners + vendors can join (ppu_tests_mine / ppu_test_join)
   let groups = [], grp = null, nbag = {}, gpay = "", gnotes = ""; // group order mode: bag holds the group lines, nbag the normal bag
   const el = () => $("[data-portal]");
@@ -48,7 +48,23 @@
   const each = x => Number(x?.pack ?? 10) <= 1, unit = x => each(x) ? "each" : `kit of ${x?.pack || 10}`, per = x => each(x) ? "ea" : "kit";
   const cnt = (x, n) => each(x) ? `${n}` : kits(n); // "× 2" for each-items, "× 2 kits" for kits
   const count = (rows, n) => rows.every(r => !each(r)) ? kits(n) : `${n} item${n === 1 ? "" : "s"}`; // a total across lines
-  const loadStats = async () => { const r = await P.client().rpc("ppu_partner_stats"); stats = (r.data || [])[0] || null; };
+  const loadStats = async () => { const [r, v] = await Promise.all([P.client().rpc("ppu_partner_stats"), P.client().rpc("ppu_tier_review_mine").then(x => x.error ? null : x.data, () => null)]); stats = (r.data || [])[0] || null; rev = v; };
+  // Jan 1 2027 (Jeff): miss a month and you move down a tier on the 1st. Meet it and you're asked: stay, or jump up to the next tier
+  const tierCount = r => [`${money(r.spend)} of ${money(r.need_spend)} in product`, Number(r.need_tests) ? `${r.tests} of ${r.need_tests} lab tests` : ""].filter(Boolean).join(" and ");
+  function tierNote() {
+    const r = rev?.review; if (!r) return "";
+    if (r.open) return `<section class="notice" data-tiernote style="margin:0 0 14px"><b style="font-size:17px">You met your ${esc(r.month)} requirements</b><p class="small" style="margin:6px 0">Would you like to stay a ${esc(r.from)} or jump up to ${esc(r.next.name)}?</p><p class="small" style="margin:6px 0">${esc(r.next.name)} is ${money(r.next.spend)} in product and ${r.next.tests} lab tests each month, with ${money(r.next.ship)} shipping per group order. It starts right away and counts for this whole month.</p>
+<div class="pinvb"><button class="btn primary" type="button" data-tierup>Jump up to ${esc(r.next.name)}</button><button class="btn ghost" type="button" data-tierstay>Stay a ${esc(r.from)}</button></div><p class="muted small" style="margin:8px 0 0">Choose by the end of ${esc(r.by)}. If you don't, you'll stay a ${esc(r.from)}.</p></section>`;
+    if (r.result === "down" && r.here) return `<section class="notice" data-tiernote style="margin:0 0 14px"><b>You're a ${esc(r.to)} this month</b><p class="small" style="margin:6px 0 0">${esc(r.month)} came in at ${tierCount(r)}, so you moved down from ${esc(r.from)}. ${me.tier > 1 ? `Meet your ${esc(r.to)} requirements this month and you can move back up.` : `Want to move back up? <a href="contact.html">Contact Jeff</a>.`}</p></section>`;
+    return "";
+  }
+  async function answerTier(up, btn) {
+    const r = rev.review; if (up && !confirm(`Jump up to ${r.next.name}?\n\nYour new prices and your new monthly minimum (${money(r.next.spend)} in product and ${r.next.tests} lab tests) start now.`)) return;
+    $$("[data-tierup],[data-tierstay]").forEach(b => b.disabled = true);
+    const { data, error } = await P.client().rpc("ppu_tier_review_answer", { p_id: r.id, p_up: up });
+    if (error) { P.toast(error.message); $$("[data-tierup],[data-tierstay]").forEach(b => b.disabled = false); return; }
+    P.toast(up ? `You're a ${data.tier_name} now` : `You're staying a ${data.tier_name}`); await boot(); window.scrollTo(0, 0);
+  }
 
   function msg(icon, title, body, actions = "") { el().innerHTML = `<div class="mgate">${P.icon(icon, 28)}<h2 class="serif">${title}</h2><p class="muted">${body}</p>${actions}</div>`; }
 
@@ -99,7 +115,7 @@ ${t.open ? (t.joined ? `<button class="btn ghost sm" type="button" data-tleave="
     if (btn) btn.disabled = true;
     const { error } = await P.client().rpc("ppu_test_join", { p_test: id, p_join: on });
     if (error) { P.toast(error.message || "Couldn't update that test."); if (btn) btn.disabled = false; return; }
-    await loadTests().catch(() => {}); P.toast(on ? "You're in. Jeff will share the results when they're back." : "You're off this test."); draw();
+    await Promise.all([loadTests().catch(() => {}), loadStats().catch(() => {})]); P.toast(on ? "You're in. Jeff will share the results when they're back." : "You're off this test."); draw();
   }
   async function loadGroups() { const r = await P.client().rpc("ppu_group_mine"); groups = Array.isArray(r.data) ? r.data : []; }
   function groupBanner() {
@@ -181,7 +197,7 @@ ${out ? "" : `<p class="muted small" style="text-align:center">We'll email you a
     const share = `Save 10% at Patriot Peptides USA with my code ${code}: https://www.patriotpeptides-usa.com`;
     const r = await P.client().rpc("ppu_promoter_mine"); mine = r.error ? null : r.data;
     const paint = () => { el().innerHTML = `<div class="phead"><span class="ptier t1">1</span><div><span class="kick">Tier 1 · ${esc(me.tier_name)}</span><h1 class="serif">Welcome${me.name ? `, ${esc(String(me.name).split(/\s+/)[0])}` : ""}</h1></div></div>
-<div class="pcode"><small>Your code</small><b>${esc(code || "Coming soon")}</b><p class="muted small">Shoppers get 10% off when they use it. You earn $10 for every $100 they spend.</p>
+${tierNote()}<div class="pcode"><small>Your code</small><b>${esc(code || "Coming soon")}</b><p class="muted small">Shoppers get 10% off when they use it. You earn $10 for every $100 they spend.</p>
 ${code ? `<div class="pinvb"><button class="btn primary" type="button" data-pshare>Share my code</button><button class="btn ghost" type="button" data-pcopy>Copy</button></div>` : ""}</div>
 ${mine ? account() : `<p class="notice err small">Your balance didn't load. Please refresh.</p>`}
 <p class="muted small">Questions about your earnings? <a href="contact.html">Contact us</a>.</p>`; };
@@ -223,7 +239,7 @@ ${(m.history || []).length ? `<h3 class="kick" style="margin:18px 0 6px">Paid to
     return t.n ? `<div class="vbar"><span><b>${t.label}</b><small>${money(t.sub)} before shipping</small></span><button class="btn primary" type="button" data-vreview>Review order</button></div>` : ""; }
   function draw() {
     el().innerHTML = `<div class="phead"><span class="ptier t${me.tier}">${me.tier}</span><div><span class="kick">Tier ${me.tier} · ${esc(me.tier_name)}${me.company ? ` · ${esc(me.company)}` : ""}</span><h1 class="serif">Your price sheet</h1></div></div>
-${testsBanner()}${groupBanner()}${progress()}<p class="muted small">Prices are per 10-vial kit (pens and other items marked "each" are per piece) and for your account only. Group orders pay ${money(SHIP)} supplier shipping, plus ${money(HOME)} only if Jeff ships it to you. Orders from Jeff's stock have no shipping charge, but he has to approve them first.</p>
+${tierNote()}${testsBanner()}${groupBanner()}${progress()}<p class="muted small">Prices are per 10-vial kit (pens and other items marked "each" are per piece) and for your account only. Group orders pay ${money(SHIP)} supplier shipping, plus ${money(HOME)} only if Jeff ships it to you. Orders from Jeff's stock have no shipping charge, but he has to approve them first.</p>
 <input class="psearch" type="search" data-vsearch placeholder="Search ${sheet.length} products" aria-label="Search your price sheet" value="${esc(q)}">
 <div class="vlist" data-vlist>${sheet.map(rowHtml).join("") || `<p class="muted">Your price sheet is being set up. Check back soon.</p>`}</div>
 <div data-vbar>${barHtml()}</div><div data-vrecent></div>`;
@@ -236,7 +252,7 @@ ${testsBanner()}${groupBanner()}${progress()}<p class="muted small">Prices are p
     // Dec 31 2026 (Jeff): new people order half of the minimum the day they join and the rest by the end of that month
     const mk = d => new Date(d).toLocaleDateString("en-US", { year: "numeric", month: "2-digit", timeZone: "America/Los_Angeles" }), fresh = me.old_terms === false && me.joined_at && mk(me.joined_at) === mk(Date.now()), half = need / 2, amt = n => kit ? kits(n) : `${money(n)} in product`;
     const join = fresh && have < need ? `<div class="notice" data-pjoin style="margin:0 0 10px"><b>${have < half ? `To join: order ${amt(half)} today` : "You're in. Finish your first month"}</b><br><span class="small">${have < half ? `That's half of your monthly minimum${kit ? "" : " (shipping doesn't count)"}. The other ${amt(half)} ${kit && half > 1 ? "are" : "is"}` : `The last ${amt(need - have)} of your monthly minimum ${kit && need - have > 1 ? "are" : "is"}`} due by the end of ${month}.</span></div>` : "";
-    return `${join}<div class="pmin${have >= need ? " met" : ""}"><div class="pmint"><b>${month}: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</b><small>${have >= need ? "Monthly minimum met. Thank you!" : `${kit ? kits(need - have) : money(need - have)} to go for your monthly minimum${me.tier === 2 ? " (PP-BAC-W, PP-AA-W, pens and other per-piece items don't count)" : ""}. Paid orders count.`}</small></div><div class="shipbar"><i style="width:${pct}%"></i></div></div>`;
+    return `${join}<div class="pmin${have >= need ? " met" : ""}"><div class="pmint"><b>${month}: ${kit ? `${have} of ${need} kits` : `${money(have)} of ${money(need)}`}</b><small>${have >= need ? "Monthly minimum met. Thank you!" : `${kit ? kits(need - have) : money(need - have)} to go for your monthly minimum${me.tier === 2 ? " (PP-BAC-W, PP-AA-W, pens and other per-piece items don't count)" : ""}. Paid orders count.`}</small></div><div class="shipbar"><i style="width:${pct}%"></i></div>${rev?.rule_tests ? `<p class="small" data-ptests style="margin:10px 0 0"><b>Lab tests: ${rev.tests} of ${rev.rule_tests}</b> joined this month</p>` : ""}</div>`;
   }
   function filter() { $$("[data-vname]").forEach(r => r.hidden = !!q && !r.dataset.vname.includes(q)); }
   function setN(id, n) {
@@ -293,7 +309,8 @@ ${howBox()}<div data-vok></div>
   }
 
   function bindList() {
-    el().onclick = e => { const b = e.target.closest("[data-vq]"); if (b) return setN(b.dataset.vq, (bag[b.dataset.vq] || 0) + Number(b.dataset.d)); if (e.target.closest("[data-vreview]")) review();
+    el().onclick = e => { const tu = e.target.closest("[data-tierup],[data-tierstay]"); if (tu) return answerTier(tu.matches("[data-tierup]"), tu);
+      const b = e.target.closest("[data-vq]"); if (b) return setN(b.dataset.vq, (bag[b.dataset.vq] || 0) + Number(b.dataset.d)); if (e.target.closest("[data-vreview]")) review();
       if (e.target.closest("[data-greview]")) reviewGroup();
       const go = e.target.closest("[data-gopen]"); if (go) { const g = groups.find(x => x.id === go.dataset.gopen); if (g) enterGroup(g); }
       if (e.target.closest("[data-gback]")) leaveGroup();

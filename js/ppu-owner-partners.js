@@ -7,7 +7,7 @@
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const PORTAL = new URL("vendor.html", location.href).href; // same site the owner is on (staging links to staging)
   let apps = []; // Dec 18 2026: wholesale applications (ppu_wholesale_applications)
-  let host = null, tab = "people", tiers = [], people = [], prices = [], stats = {}, promo = {}, tierPick = 2, tierFilter = 0, q = ""; let homeFee = 15, oldFee = 25, kitAdd = 0;
+  let host = null, tab = "people", tiers = [], people = [], prices = [], stats = {}, promo = {}, moves = { now: {}, reviews: [] }, tierPick = 2, tierFilter = 0, q = ""; let homeFee = 15, oldFee = 25, kitAdd = 0;
   // Dec 31 2026 (Jeff): the new program's tiers are Recruit, Sergeant, Captain and General. People on the old terms keep Promoter, Partner and Vendor.
   const newName = id => { const t = tiers.find(x => x.id === id); return t?.new_name || t?.name || `Tier ${id}`; };
   const feeOf = id => Number(tiers.find(t => t.id === id)?.ship_fee || 0);
@@ -23,6 +23,7 @@
     tiers = t.data || []; people = p.data || []; prices = s.data || [];
     apps = (await db().from("ppu_wholesale_applications").select("*").eq("status", "pending").order("created_at", { ascending: false }).then(r => r.data || [], () => []));
     const st = await db().rpc("ppu_partner_stats"); stats = Object.fromEntries((st.data || []).map(x => [x.partner_id, x]));
+    const tr = await db().rpc("ppu_tier_reviews_owner"); moves = tr.data || { now: {}, reviews: [] }; // Jan 1 2027: moving up or down, new program only (99bt)
     const pr = await db().rpc("ppu_promoters_owner"); promo = pr.data || {}; // Dec 31 2026: promoter accounts (99be)
     // Dec 3 2026: flat shipping on every vendor order, set here (ppu_partner_settings.ship_fee)
     const sf = await db().from("ppu_partner_settings").select("*").eq("id", 1).maybeSingle(); oldFee = Number(sf.data?.old_ship_fee ?? 25); kitAdd = Number(sf.data?.new_kit_add ?? 0); homeFee = Number(sf.data?.home_fee ?? 15);
@@ -52,9 +53,18 @@
     const have = s.minimum_kits ? `${s.kits_month}/${Number(s.minimum_kits)} kits` : `${money(s.spend_month)}/${money(Number(s.minimum_spend) || 1500)}`;
     return ` · ${MONTH()} ${have}`;
   }
-  const short = p => { const s = stats[p.id]; return !!s && p.status === "active" && p.user_id && p.tier > 1 && s.short_last && countsLast(p); };
+  const short = p => { const s = stats[p.id]; return !!s && p.old_terms /* the new program moves people on its own */ && p.status === "active" && p.user_id && p.tier > 1 && s.short_last && countsLast(p); };
   const statusOf = p => p.status === "paused" ? ["Paused", "warn"] : p.user_id ? ["Signed in", "ok"] : ["Invited", "pend"];
+  // Jan 1 2027 (Jeff): on the 1st, new program people who missed last month move down a tier; those who met it are asked to stay or jump up
+  function movesBox() {
+    const list = moves.reviews || []; if (!list.length) return "";
+    const what = r => r.result === "down" ? `Moved down: ${newName(r.tier)} to ${newName(r.new_tier)}` : r.result === "top" ? `Met ${newName(r.tier)}, the top of the list` : r.answer === "up" ? `Jumped up: ${newName(r.tier)} to ${newName(r.new_tier)}` : r.answer === "stay" ? `Met it and chose to stay a ${newName(r.tier)}` : `Met it. Asked to stay or jump up`;
+    return `<section class="osheet" data-moves style="margin:10px 0"><h3 class="serif" style="margin:0 0 6px">Moving up or down</h3>${list.map(r => `<div style="display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)"><span style="flex:1;min-width:0"><b>${esc(r.name)}</b><br><span class="small">${esc(what(r))}${r.undone_at ? " · undone" : ""}</span><br><small class="muted">${esc(r.month_name)}: ${money(r.spend)} of ${money(r.need_spend)}${Number(r.need_tests) ? ` · ${r.tests} of ${r.need_tests} tests` : ""}${Number(r.unpaid) > 0 ? ` · ${money(r.unpaid)} not paid yet` : ""}</small></span>${r.can_undo ? `<button class="btn ghost sm" type="button" data-undomove="${esc(r.id)}">Undo</button>` : ""}</div>`).join("")}</section>`;
+  }
   document.addEventListener("click", async e => {
+    const um = e.target.closest("[data-undomove]");
+    if (um && host && host.contains(um)) { const r = moves.reviews.find(x => x.id === um.dataset.undomove); if (!confirm(`Put ${r.name} back to ${newName(r.tier)}?`)) return;
+      um.disabled = true; const { error } = await db().rpc("ppu_tier_review_undo", { p_id: r.id }); if (error) { um.disabled = false; return P.toast(error.message); } P.toast(`${r.name} is a ${newName(r.tier)} again`); await load(); return draw(); }
     const b = e.target.closest("[data-wdo]"); if (!b || !host || !host.contains(b)) return;
     const row = b.closest("[data-wapp]"), approve = b.dataset.wdo !== "no", tier = approve ? Number(b.dataset.wdo) : 2, who = apps.find(a => a.id === row.dataset.wapp);
     if (!approve && !confirm("Decline this application?")) return;
@@ -69,7 +79,7 @@
     const shorts = people.filter(short), asks = people.filter(p => p.tier === 1 && promo[p.id]?.request);
     $("[data-pbody]", host).innerHTML = `<div class="pmtop"><p class="muted small" style="margin:0;flex:1">${people.length} partner${people.length === 1 ? "" : "s"}. Their tier sets what they see when they sign in at the vendor portal. <a href="vendor.html?see=vendor">See what they see</a></p><button class="btn primary sm" type="button" data-padd>+ Add partner</button></div>
 ${apps.length ? `<section class="osheet" style="margin:10px 0"><h3 class="serif" style="margin:0 0 6px">Partner Program applications <span class="muted small">(${apps.length})</span></h3>${apps.map(a => `<div class="tmrow" style="display:block;padding:10px 0;border-top:1px solid var(--line)" data-wapp="${esc(a.id)}"><b>${esc(a.business_name)}</b> <span class="muted small">· ${esc(a.contact_name)} · ${esc(a.email)}${a.phone ? ` · ${esc(a.phone)}` : ""}${a.state ? ` · ${esc(a.state)}` : ""}</span>${a.wants_tier ? `<br><b class="small">Wants: ${esc(newName(a.wants_tier))}</b>` : ""}<br><small class="muted">${esc([a.business_type, a.monthly_volume, a.interests].filter(Boolean).join(" · "))}${a.website ? ` · <a href="${esc(a.website)}" target="_blank" rel="noopener">site</a>` : ""}</small>${a.notes ? `<p class="small" style="margin:4px 0">${esc(a.notes)}</p>` : ""}<div class="hask" style="margin-top:6px;flex-wrap:wrap;gap:6px">${[a.wants_tier || 2, ...[1, 2, 3, 4, 5].filter(t => t !== (a.wants_tier || 2))].map((t, i) => `<button class="btn ${i ? "ghost" : "primary"} sm" type="button" data-wdo="${t}">Approve as ${esc(newName(t))}</button>`).join("")}<button class="gtext" type="button" data-wdo="no">Decline</button></div></div>`).join("")}</section>` : ""}
-${shorts.length ? `<p class="notice err small">${shorts.length} partner${shorts.length === 1 ? " was" : "s were"} short of the monthly minimum last month: ${shorts.map(p => esc(p.name || p.email)).join(", ")}. Nothing changes on its own; move them to another tier if you decide to.</p>` : ""}
+${movesBox()}${shorts.length ? `<p class="notice err small">${shorts.length} partner${shorts.length === 1 ? " was" : "s were"} short of the monthly minimum last month: ${shorts.map(p => esc(p.name || p.email)).join(", ")}. Nothing changes on its own; move them to another tier if you decide to.</p>` : ""}
 ${asks.map(p => `<button type="button" class="notice small" style="display:block;width:100%;text-align:left" data-pedit="${esc(p.id)}"><b>${esc(p.name || p.email)}</b> wants ${money(promo[p.id].request.amount)} cash back. Tap to pay it.</button>`).join("")}
 <div class="schips" role="tablist">${[[0, "All"], ...tiers.map(t => [t.id, both(t)])].map(([id, n]) => `<button type="button" class="${tierFilter === id ? "on" : ""}" data-pfilter="${id}">${esc(n)} <small>${id ? people.filter(p => p.tier === id).length : people.length}</small></button>`).join("")}</div>
 ${list.length ? `<div class="pmlist">${list.map(p => { const [s, k] = statusOf(p); return `<div class="pmrow"><button type="button" class="pmmain" data-pedit="${esc(p.id)}"><span class="ptier t${p.tier}">${p.tier}</span><span><b>${esc(p.name || p.email)}${p.company ? ` <span class="muted">· ${esc(p.company)}</span>` : ""}</b><small>${esc(nameOf(p))}${p.tier === 1 && p.discount_code ? ` · code ${esc(p.discount_code)}` : ""}${line(p)}</small></span></button><span class="opill ${short(p) ? "bad" : k}">${short(p) ? "Short" : s}</span></div>`; }).join("")}</div>`
@@ -92,7 +102,7 @@ ${!m.signed_in ? `<p class="small">They need to sign in once before anything goe
 <label>Note <span class="muted small">(optional)</span><input name="pay_note" maxlength="120" placeholder="e.g. Venmo, or 2 vials BPC-157"></label><button class="btn ghost wide" type="button" data-ppay>Record payout</button>` : ""}<div data-payhist></div></div>`; }
     const s = stats[p.id]; if (!s) return "";
     const kit = !!s.minimum_kits, need = kit ? Number(s.minimum_kits) : Number(s.minimum_spend) || 1500, m = kit ? s.kits_month : s.spend_month, l = kit ? s.kits_last : s.spend_last, fmt = x => kit ? `${x} kit${Number(x) === 1 ? "" : "s"}` : money(x);
-    return `<div class="nalbox"><p class="kick" style="margin:0 0 6px">Monthly minimum · ${kit ? `${need} kits` : money(need)}${p.tier === 2 ? " (PP-BAC-W and PP-AA-W don't count)" : ""}</p><p class="small" style="margin:0">This month: <b>${fmt(m)}</b> of ${fmt(need)}${Number(m) >= need ? " ✓" : ""}<br>Last month: <b>${fmt(l)}</b>${countsLast(p) ? (!s.short_last ? " ✓ met" : ` <span style="color:var(--bad)">· short</span>`) : " · joined this month"}</p><p class="muted small" style="margin:6px 0 0">Paid partner orders only. Nothing changes on its own.</p></div>`;
+    return `<div class="nalbox"><p class="kick" style="margin:0 0 6px">Monthly minimum · ${kit ? `${need} kits` : money(need)}${p.tier === 2 ? " (PP-BAC-W and PP-AA-W don't count)" : ""}</p><p class="small" style="margin:0">This month: <b>${fmt(m)}</b> of ${fmt(need)}${Number(m) >= need ? " ✓" : ""}<br>Last month: <b>${fmt(l)}</b>${countsLast(p) ? (!s.short_last ? " ✓ met" : ` <span style="color:var(--bad)">· short</span>`) : " · joined this month"}</p>${moves.now?.[p.id] ? `<p class="small" style="margin:4px 0 0">Lab tests this month: <b>${moves.now[p.id].tests}</b> of ${moves.now[p.id].rule_tests}</p>` : ""}<p class="muted small" style="margin:6px 0 0">Paid partner orders only. ${p.old_terms ? "Nothing changes on its own." : "On the 1st they move down a tier if they missed it, or get asked about moving up if they met it."}</p></div>`;
   }
   async function payHist(w, p) {
     const box = $("[data-payhist]", w); if (!box) return;

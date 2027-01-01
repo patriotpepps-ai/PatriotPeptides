@@ -31,6 +31,7 @@ ${cut.map(card).join("")}${rows.length > cut.length ? `<button type="button" cla
   }
   async function draw(box, names) {
     clearTimeout(timer); if (!box) return; NAMES = names || {};
+    if (document.hidden) { timer = setTimeout(() => { if (box.isConnected && !box.closest("[hidden]")) draw(box, names); }, 5000); return; } // in the background: wait, ask nothing
     const [r, ps] = await Promise.all([P.client().rpc("ppu_visitor_bags", { p_days: 30 }), Object.keys(PRICE).length ? null : P.allProducts().catch(() => [])]);
     if (!box.isConnected) return;
     if (ps) PRICE = Object.fromEntries(ps.map(p => [p.product_key, Number(P.unitPrice(p)) || 0]));

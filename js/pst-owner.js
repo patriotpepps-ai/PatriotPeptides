@@ -428,6 +428,7 @@ ${isNew ? `<p class="muted small">New products start with 0 in stock. Add stock 
   async function liveNow(names) {
     clearTimeout(liveTimer);
     const box = $("[data-ilive]"); if (!box || box.closest("[hidden]")) return;
+    if (document.hidden) { liveTimer = setTimeout(() => liveNow(names), 5000); return; } // in the background: wait, ask nothing
     const since = new Date(Date.now() - 5 * 60000).toISOString();
     const { data, error } = await P.client().from("pst_web_events").select("session,path,product_key,device,app,at,ref_host").gte("at", since).order("at", { ascending: false }).limit(1000);
     if (!error) {

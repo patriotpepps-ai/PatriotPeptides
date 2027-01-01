@@ -4,7 +4,7 @@
    Page-specific card geometry remains owned by each page. */
 
 :root {
-  /* Patriot Peptides USA brand (was Pep Shop Texas navy + gold) */
+  /* Patriot Peptides USA brand */
   --pst-admin-navy: #12266E;
   --pst-admin-navy-deep: #0A1020;
   --pst-admin-gold: #C8102E;

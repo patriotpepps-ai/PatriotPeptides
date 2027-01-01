@@ -92,7 +92,7 @@ ${mine.length ? `<details class="myacc" data-myacc><summary><span class="myacc-t
     for (const g of [...pool.filter(g => g.some(p => p.featured || p.hot_peptide)), ...pool]) { if (out.length >= n) break; const k = P.gkey(g[0]); if (!seen.has(k)) { seen.add(k); out.push(g); } }
     return out; }
   /* ---------------- HOME ---------------- */
-  /* v5.12: live promotions get real space (ported from Pep Shop Texas) */
+  /* v5.12: live promotions get real space (ported) */
   let DEALS = null;
   const dealsP = () => DEALS ? Promise.resolve(DEALS) : P.getUser().then(u => P.activePromotions(u)).then(d => (DEALS = d || []), () => (DEALS = []));
   const endsTxt = p => p.ends_at ? "Ends " + new Date(p.ends_at).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) : "";

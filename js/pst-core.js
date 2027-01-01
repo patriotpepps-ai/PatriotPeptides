@@ -35,7 +35,10 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
   const esc = v => String(v ?? "").replace(/[&<>"'`]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;", "`": "&#96;" }[c]));
   const money = v => Number(v || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
   const round = v => Math.round((Number(v) || 0) * 100) / 100;
-  const params = new URLSearchParams(location.search);
+  // Jan 1 2027 (Jeff): product codes are PP100001, not PSTP100001. Old links, saved bags and favorites still carry the old code, so it's read as the new one.
+  const ppKey = k => String(k ?? "").replace(/PSTP(?=\d)/g, "PP");
+  const params = new URLSearchParams(location.search.replace(/PSTP(?=\d)/gi, "PP"));
+  for (const s of ["localStorage", "sessionStorage"]) try { const st = window[s]; for (const k of Object.keys(st)) { if (/^sb-|^pst-products-cache$/.test(k)) continue; const v = st.getItem(k); if (v && /PSTP\d/.test(v)) st.setItem(k, ppKey(v)); } } catch {}
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
     set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
@@ -113,7 +116,7 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     if (ownerSide) { try { localStorage.removeItem(PCACHE); } catch {} } // owner app: always fresh, and the next shop page reloads it, so edits show right away
     else fresh.then(rows => { try { localStorage.setItem(PCACHE, JSON.stringify({ t: Date.now(), rows })); } catch {} }, () => {});
     let saved = null;
-    try { const c = JSON.parse(localStorage.getItem(PCACHE) || "null"); if (c && Array.isArray(c.rows) && c.rows.length && Date.now() - c.t < PMAX) saved = c.rows; } catch {}
+    try { const c = JSON.parse(localStorage.getItem(PCACHE) || "null"); if (c && Array.isArray(c.rows) && c.rows.length && Date.now() - c.t < PMAX && !c.rows.some(p => /^PSTP\d/.test(p.product_key))) saved = c.rows; } catch {}
     productsP = saved && !ownerSide && !["cart", "checkout"].includes(page) ? Promise.resolve(saved) : fresh;
     productsP.catch(() => { productsP = null; });
     return productsP;
@@ -530,14 +533,14 @@ if (location.protocol === "http:" && /(^|\.)patriotpeptides-usa\.com$/i.test(loc
     } catch {}
   }
   async function aliasMap(cart) {
-    const legacy = [...new Set(cart.map(i => i.key).filter(k => k && !/^PSTP\d+$/i.test(k)))];
+    const legacy = [...new Set(cart.map(i => i.key).filter(k => k && !/^(PSTP|PP)\d+$/i.test(k)))];
     if (!legacy.length) return {};
     try { const { data } = await client().from("product_key_aliases").select("old_product_key,new_product_key").in("old_product_key", legacy); return Object.fromEntries((data || []).map(r => [r.old_product_key, r.new_product_key])); } catch { return {}; }
   }
   async function cartRows() {
     const cart = readCart(); if (!cart.length) return [];
     const [all, al] = await Promise.all([allProducts(), aliasMap(cart)]);
-    return cart.map(i => ({ key: i.key, quantity: i.quantity, product: all.find(p => p.product_key === (al[i.key] || i.key)) || null }));
+    return cart.map(i => ({ key: i.key, quantity: i.quantity, product: all.find(p => ppKey(p.product_key) === ppKey(al[i.key] || i.key)) || null }));
   }
   /* reorder reminders: {key: {d: days (0 = off), a: auto}} — auto learns from the customer's own reorder rhythm */
   function reminders() { const r = store.get(CFG.remindKey, {}), o = {}; for (const k in r) o[k] = typeof r[k] === "number" ? { d: r[k], a: false } : r[k]; return o; }
@@ -1561,7 +1564,7 @@ ${rows.length ? `<div class="mbl">${rows.map(r => `<div class="mbr${r.key === ad
       if (n) document.addEventListener("DOMContentLoaded", async () => {
         try {
           const all = await allProducts(), ok = [], bad = [];
-          for (const k of keys) { const p = all.find(x => x.product_key === k); (p && qty(p) > 0 ? ok : bad).push({ k, p }); }
+          for (const k of keys) { const p = all.find(x => ppKey(x.product_key) === k); (p && qty(p) > 0 ? ok : bad).push({ k, p }); }
           bad.forEach(b => { setQty(b.k, 0); logReferral("sku_rejected", { sku: b.k }); });
           ok.forEach(o => logReferral("sku_added", { sku: o.k, qty: (readCart().find(i => i.key === o.k) || {}).quantity }));
           if (ok.length) toast(`Added ${ok.length} item${ok.length === 1 ? "" : "s"} to your bag${bad.length ? `. We couldn't add ${bad.length === 1 ? "one vial" : `${bad.length} vials`}.` : ""}`);

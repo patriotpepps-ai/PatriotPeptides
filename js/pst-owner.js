@@ -338,7 +338,7 @@ ${g.map(p => { const c = cyc[p.product_key]; return `<div class="trow"><div><b>$
     if (a.error || b.error) { P.toast("Couldn't change it: " + (a.error || b.error).message); return; }
     btn.setAttribute("aria-checked", on); btn.querySelector("span").textContent = on ? "Live" : "Hidden"; P.toast(on ? "Live on the site" : "Hidden from the site");
   }
-  function pmNextKey() { const mx = pmRows.reduce((m, p) => { const x = String(p.product_key || "").match(/^PSTP(\d+)$/i); return x ? Math.max(m, +x[1]) : m; }, 100000); return `PSTP${String(mx + 1).padStart(6, "0")}`; }
+  function pmNextKey() { const mx = pmRows.reduce((m, p) => { const x = String(p.product_key || "").match(/^(?:PSTP|PP)(\d+)$/i); return x ? Math.max(m, +x[1]) : m; }, 100000); return `PP${String(mx + 1).padStart(6, "0")}`; }
   function pmEdit(key) {
     const p = key ? pmRows.find(x => x.product_key === key) : null, isNew = !p;
     const v = p || { product_key: "__new", display_name: "", strength: "", category: "Peptide", price: 0, label_color: "", is_active: true };

@@ -4174,7 +4174,7 @@ function populateIncomingProductSelect() {
   if (!select) return;
   const current = select.value;
   const seenSkus = new Set();
-  const hiddenIncomingSkus = new Set(["PSTP100087", "PSTP100048", "PSTP100049", "PSTP100085"]);
+  const hiddenIncomingSkus = new Set(["PP100087", "PP100048", "PP100049", "PP100085"]);
   const uniqueItems = allItems.filter(item => {
     const sku = String(item.product_key || item._catalog_product_key || "").trim().toUpperCase();
     if (hiddenIncomingSkus.has(sku)) return false;

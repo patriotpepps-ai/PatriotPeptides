@@ -41,7 +41,7 @@ ${CARDS.map(([k, t, d, f]) => { const a = data[k] || [], cut = all.has(k) ? a : 
 
   /* one member, newest first: each visit in one block, with their orders in between */
   const PAGES = { index: "Home", "": "Home", cart: "Bag", catalog: "Shop", account: "My account", kit: "Build a kit", rewards: "Rewards", login: "Sign in", register: "Sign up", vendor: "Partner portal", coa: "Lab reports", rate: "Rate an order", install: "Install the app" };
-  const page = p => { const k = String(p || "").replace(/^\//, "").replace(/[?#].*$/, "").replace(/\.html$/, ""); if (k in PAGES) return PAGES[k]; const n = k.replace(/-pstp\d+$/i, ""); return /^pp-/.test(n) ? n.toUpperCase() : n.replace(/-/g, " ").replace(/^\w/, c => c.toUpperCase()); };
+  const page = p => { const k = String(p || "").replace(/^\//, "").replace(/[?#].*$/, "").replace(/\.html$/, ""); if (k in PAGES) return PAGES[k]; const n = k.replace(/-(?:pstp|pp)\d{5,}$/i, ""); return /^pp-/.test(n) ? n.toUpperCase() : n.replace(/-/g, " ").replace(/^\w/, c => c.toUpperCase()); };
   function visits(ev) {
     const m = new Map(); ev.forEach(e => { if (!m.has(e.session)) m.set(e.session, []); m.get(e.session).push(e); });
     return [...m.values()].map(v => {

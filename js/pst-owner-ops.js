@@ -720,7 +720,7 @@ ${c.email ? `<button class="btn primary wide" type="button" data-sendinv>Email $
       keys.length ? P.client().from("product_catalog").select("*").in("product_key", keys) : { data: [] }]);
     const byId = Object.fromEntries((inv.data || []).map(x => [String(x.id), x])), byKey = Object.fromEntries((inv.data || []).map(x => [x.product_key, x])), catBy = Object.fromEntries((cat.data || []).map(x => [x.product_key, x]));
     const link = r => byId[String(r.product_id || "")] || byKey[r.product_key] || null;
-    const clean = n => String(n || "Item").replace(/\s*[—-]\s*PSTP\d+\s*$/i, "").replace(/\s+—\s+/g, " ");
+    const clean = n => String(n || "Item").replace(/\s*[—-]\s*(?:PSTP|PP)\d{5,}\s*$/i, "").replace(/\s+—\s+/g, " ");
     const when = d => { if (!d) return ""; const days = Math.round((new Date(d).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return days === 0 ? "arriving today" : days === 1 ? "arriving tomorrow" : days > 1 ? `arriving in ${days} days` : `${-days} day${days === -1 ? "" : "s"} late`; };
     el.innerHTML = Object.keys(pos).length ? `<h2 class="serif osec">Incoming</h2>${Object.entries(pos).map(([po, rs]) => {
       const vials = rs.reduce((n, r) => n + Number(r.ordered_quantity || 0), 0), un = rs.filter(r => !link(r)), r0 = rs[0], late = r0.expected_arrival_date && new Date(r0.expected_arrival_date) < new Date(new Date().setHours(0, 0, 0, 0));

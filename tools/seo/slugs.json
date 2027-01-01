@@ -41,7 +41,7 @@
  "PP-AOD-10MG": [
   "pp-aod"
  ],
- "PSTP100007": [
+ "PP100007": [
   "pp-ara-290"
  ],
  "BAC-W-3ML": [
@@ -69,10 +69,10 @@
  "PP-CJC-NO-DAC-20MG": [
   "pp-cjc-no-dac"
  ],
- "PSTP100004": [
+ "PP100004": [
   "pp-dsip"
  ],
- "PSTP100003": [
+ "PP100003": [
   "pp-dsip"
  ],
  "PP-EPN-10MG": [
@@ -91,10 +91,10 @@
  "PP-GHK-CU-50MG-10VIAL": [
   "pp-ghk-cu"
  ],
- "PSTP100002": [
+ "PP100002": [
   "pp-gluta"
  ],
- "PSTP100001": [
+ "PP100001": [
   "pp-gluta"
  ],
  "PP-GLW-70MG": [
@@ -157,10 +157,10 @@
  "PP-SERM-20MG": [
   "pp-serm"
  ],
- "PSTP100006": [
+ "PP100006": [
   "pp-slnk"
  ],
- "PSTP100005": [
+ "PP100005": [
   "pp-slnk"
  ],
  "PP-SLU-332-10MG": [
@@ -190,74 +190,74 @@
  "PP-WLV-20MG": [
   "pp-wlv"
  ],
- "PSTP100008": [
+ "PP100008": [
   "selank"
  ],
- "PSTP100009": [
+ "PP100009": [
   "tb-500",
   "pp-tb-500"
  ],
- "PSTP100010": [
+ "PP100010": [
   "pp-3-rt"
  ],
- "PSTP100014": [
+ "PP100014": [
   "pp-ahk-cu"
  ],
- "PSTP100015": [
+ "PP100015": [
   "pp-ahk-cu"
  ],
- "PSTP100019": [
+ "PP100019": [
   "pp-eptln"
  ],
- "PSTP100018": [
+ "PP100018": [
   "pp-fstn"
  ],
- "PSTP100017": [
+ "PP100017": [
   "pp-fstn"
  ],
- "PSTP100016": [
+ "PP100016": [
   "pp-mltn-2"
  ],
- "PSTP100013": [
+ "PP100013": [
   "pp-ta-1"
  ],
- "PSTP100011": [
+ "PP100011": [
   "pp-tb-500"
  ],
- "PSTP100012": [
+ "PP100012": [
   "pp-tb-500"
  ],
- "PSTP100020": [
+ "PP100020": [
   "pp-2-tz"
  ],
- "PSTP100021": [
+ "PP100021": [
   "pp-eptln"
  ],
- "PSTP100023": [
+ "PP100023": [
   "pp-crtlx"
  ],
- "PSTP100022": [
+ "PP100022": [
   "pp-crtlx"
  ],
- "PSTP100024": [
+ "PP100024": [
   "pp-nad-plus"
  ],
- "PSTP100025": [
+ "PP100025": [
   "pp-pinealon"
  ],
- "PSTP100026": [
+ "PP100026": [
   "pp-smx"
  ],
- "PSTP100027": [
+ "PP100027": [
   "pp-smx"
  ],
  "PP-GLW-10VIAL": [
   "pp-glw"
  ],
- "PSTP100006-10VIAL": [
+ "PP100006-10VIAL": [
   "pp-slnk"
  ],
- "PSTP100028": [
+ "PP100028": [
   "pp-3-rt"
  ]
 }

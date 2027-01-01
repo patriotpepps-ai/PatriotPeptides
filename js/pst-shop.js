@@ -202,7 +202,7 @@ ${mine.length ? `<details class="myacc" data-myacc><summary><span class="myacc-t
     if (!key) { host.innerHTML = `<div class="wrap pad empty"><p>No product selected.</p><a class="btn ghost" href="catalog.html">Browse the collection</a></div>`; return; }
     let all;
     try { all = await P.products(); } catch (err) { host.innerHTML = `<div class="wrap pad empty"><p>Couldn't load this product. ${esc(err.message || "")}</p></div>`; return; }
-    let cur = all.find(p => p.product_key === key);
+    let cur = all.find(p => p.product_key === key) || all.find(p => String(p.product_key).replace(/^PSTP(?=\d)/i, "PP") === key.replace(/^PSTP(?=\d)/i, "PP"));
     if (!cur) {
       try { const { data } = await P.client().from("product_key_aliases").select("new_product_key").eq("old_product_key", key).maybeSingle(); if (data?.new_product_key) cur = all.find(p => p.product_key === data.new_product_key); } catch {}
       const norm = v => String(v || "").toLowerCase().replace(/[^a-z0-9]/g, "");

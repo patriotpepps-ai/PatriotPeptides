@@ -30,21 +30,28 @@
     w.querySelector("[data-lgo]").onclick = () => openBluefy(url, () => P.toast("Bluefy didn't open. Install it, then tap Print."));
   }
   // owner app open in Bluefy: print right from this sheet, no second page
-  async function printHere(list, btn) {
-    const L = window.PPUCaseLabel, box = btn.closest(".osheet"); let st = box.querySelector("[data-lst]");
+  async function printHere(run, btn) { // run(opt, say) does the printing
+    const box = btn.closest(".osheet"); let st = box.querySelector("[data-lst]");
     if (!st) { btn.insertAdjacentHTML("beforebegin", `<p class="status" data-lst role="status"></p><label class="small" data-lall style="display:none"><input type="checkbox"> Show every Bluetooth device</label>`); st = box.querySelector("[data-lst]"); }
     const all = box.querySelector("[data-lall]"), old = btn.textContent; btn.disabled = true;
-    try { await L.print(list, { ...L.adjust(), all: all.firstElementChild.checked }, t => { st.textContent = t; }); all.style.display = "none"; all.firstElementChild.checked = false; }
+    try { await run({ all: all.firstElementChild.checked }, t => { st.textContent = t; }); all.style.display = "none"; all.firstElementChild.checked = false; }
     catch (e) { all.style.display = ""; st.textContent = e?.name === "NotFoundError" ? isPhone() ? "No printer picked. Close the label app, turn the printer off and on, then tap Print." : "No printer picked. If yours wasn't listed: close Bluefy and the label app on your phone, remove the printer from this computer's Bluetooth settings, turn it off and on, then tap Print." : e?.message || "Couldn't print. Try again."; }
     btn.disabled = false; btn.textContent = old;
   }
+  // straight to the label printer. false = this browser can't (a computer without Bluetooth printing), so use its print window
+  async function direct(btn, run, url) {
+    if (navigator.bluetooth) {
+      if (isPhone() || await navigator.bluetooth.getAvailability?.().catch(() => true) !== false) await printHere(run, btn);
+      else P.toast("Bluetooth is off on this computer. Turn it on, then tap Print.");
+      return true;
+    }
+    if (isPhone()) { if (bluefyOk()) openBluefy(url, () => setupSheet(url)); else setupSheet(url); return true; }
+    return false;
+  }
+  window.PPUThermal = { direct };
   async function printLabels(list, btn, win) { // list = [[lot, copies], …]; win = use the computer's print window
     const L = window.PPUCaseLabel; if (!list.length) return P.toast("Pick at least one label."); if (!L) return P.toast("The label tool didn't load. Reload and try again.");
-    if (navigator.bluetooth && !win) {
-      if (isPhone() || await navigator.bluetooth.getAvailability?.().catch(() => true) !== false) return printHere(list, btn);
-      return P.toast("Bluetooth is off on this computer. Turn it on, then tap Print.");
-    }
-    if (isPhone()) { const url = L.link(list); if (bluefyOk()) openBluefy(url, () => setupSheet(url)); else setupSheet(url); return; }
+    if (!win && await direct(btn, (opt, say) => L.print(list, { ...L.adjust(), ...opt }, say), L.link(list))) return;
     const old = btn?.textContent; if (btn) { btn.disabled = true; btn.textContent = "Making labels…"; }
     try {
       await L.fonts(); const pages = [];

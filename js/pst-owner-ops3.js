@@ -194,26 +194,27 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
 
   /* Dec 18 2026 (Jeff): the owner app saved to an iPhone home screen ignores window.print(), so there Print and
      Download PDF make the PDF and hand it to the phone's share sheet (Print, AirPrint, Save to Files, Messages…). */
-  const iosApp = () => navigator.standalone === true;
-  const sharePdf = (doc, name) => window.PPUOrderPrint ? PPUOrderPrint.sharePdf(doc, name) : doc.save(name); // same print step as orders (ppu-order-print.js)
-  const within = (job, ms, soft) => window.PPUOrderPrint ? PPUOrderPrint.within(job, ms, soft) : job;
+  const OP = window.PPUOrderPrint, iosApp = () => OP ? OP.iosApp() : navigator.standalone === true;
+  const sharePdf = (doc, name, pages) => OP ? OP.sharePdf(doc, name, pages) : doc.save(name); // same print step as orders (ppu-order-print.js)
+  const within = (job, ms, soft) => OP ? OP.within(job, ms, soft) : job;
   async function poPdf(d, po) {
     d.classList.add("pdfmode");
     try {
-      P.toast(iosApp() ? "Getting it ready to print…" : "Making the PDF…");
+      if (!iosApp()) P.toast("Making the PDF…");
       await within(pdfLibs(), 15000);
       await within(Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), 5000, true);
       await within(document.fonts?.ready, 2000, true);
-      const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000 }), 20000);
-      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), W = 612 - 80, H = 792 - 80, pxPerPt = c.width / W, pageH = Math.floor(H * pxPerPt);
+      const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000, ignoreElements: OP ? OP.skip(d) : () => false }), 20000);
+      // a page that runs a little long shrinks to fit one sheet
+      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), H = 792 - 80, fit = c.width * H / c.height, W = fit >= 425 && fit < 532 ? fit : 532, L = (612 - W) / 2, pxPerPt = c.width / W, pageH = Math.ceil(H * pxPerPt), pages = [];
       for (let y = 0, n = 0; y < c.height; y += pageH, n++) { // long POs run onto more pages
         const part = document.createElement("canvas"); part.width = c.width; part.height = Math.min(pageH, c.height - y);
         part.getContext("2d").drawImage(c, 0, y, c.width, part.height, 0, 0, c.width, part.height);
         if (n) doc.addPage();
-        doc.addImage(part.toDataURL("image/jpeg", 0.92), "JPEG", 40, 40, W, part.height / pxPerPt);
+        pages.push(part.toDataURL("image/jpeg", 0.92)); doc.addImage(pages[n], "JPEG", L, 40, W, part.height / pxPerPt);
       }
-      { const nm = `${String(po).replace(/[^\w.-]+/g, "_")}.pdf`; iosApp() ? sharePdf(doc, nm) : doc.save(nm); }
-    } catch (err) { P.toast(err.message || "Couldn't make the PDF."); }
+      { const nm = `${String(po).replace(/[^\w.-]+/g, "_")}.pdf`; if (d.isConnected) sharePdf(doc, nm, pages); }
+    } catch (err) { if (d.isConnected) OP ? OP.failed(err.message || "Couldn't make the PDF.") : P.toast(err.message || "Couldn't make the PDF."); }
     finally { d.classList.remove("pdfmode"); }
   }
   // Dec 24 2026 (Jeff): a PO made from a Business Partner order also shows who it's for and where it ships
@@ -228,7 +229,8 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
   const buyerEmail = () => esc(buyer?.po_email || P.CFG?.support || "info@patriotpeptides-usa.com");
   setTimeout(() => { loadBuyer(); }, 3000);
   function poPrint(po, rows, skus = {}, opts = {}) {
-    if (!buyer && !opts.asked && (opts.pdf || iosApp())) { loadBuyer().then(() => poPrint(po, rows, skus, { ...opts, asked: true })); return; }
+    if (!opts.asked) OP?.waiting(); // iPhone: the page opens in the same tap
+    if (!buyer && !opts.asked && (opts.pdf || iosApp())) { within(loadBuyer(), 6000, true).then(() => poPrint(po, rows, skus, { ...opts, asked: true })); return; }
     const f = rows[0] || {}, live = rows.filter(r => !["cancelled", "canceled", "removed"].includes(String(r.status || "").toLowerCase()) && Number(r.ordered_quantity || 0) > 0); // cancelled or removed lines stay off the PO
     const nm = r => String(r.product_name || "Product").replace(/\s*[—-]\s*PSTP\d+\s*$/i, "");
     const kitsOf = r => Number(r.ordered_quantity || 0) / Number(r.kit_vial_count || KIT || 10);

@@ -71,7 +71,7 @@
   }
   // only the parts with ink are sent, in strips, so a slip prints in seconds instead of sending a whole blank label over Bluetooth
   function slipTspl(c, opt = {}) {
-    const px = c.getContext("2d").getImageData(0, 0, SW, SH).data, dx = 6 + Math.round((opt.x || 0) * 8), dy = 9 + Math.round((opt.y || 0) * 8), enc = new TextEncoder(), parts = [enc.encode(`\r\nSIZE 101.6 mm,152.4 mm\r\nGAP 3 mm,0 mm\r\nDIRECTION ${opt.flip ? 1 : 0}\r\nDENSITY 8\r\nCLS\r\n`)];
+    const SW = c.width, SH = c.height, px = c.getContext("2d").getImageData(0, 0, SW, SH).data, dx = Math.round((812 - SW) / 2) + Math.round((opt.x || 0) * 8), dy = Math.round((1218 - SH) / 2) + Math.round((opt.y || 0) * 8), enc = new TextEncoder(), parts = [enc.encode(`\r\nSIZE 101.6 mm,152.4 mm\r\nGAP 3 mm,0 mm\r\nDIRECTION ${opt.flip ? 1 : 0}\r\nDENSITY 8\r\nCLS\r\n`)];
     const span = []; for (let y = 0; y < SH; y++) { let a = -1, b = -1; for (let x = 0; x < SW; x++) if (px[(y * SW + x) * 4] < 150) { if (a < 0) a = x; b = x; } span.push([a, b]); }
     for (let y = 0; y < SH;) {
       if (span[y][0] < 0) { y++; continue; }
@@ -84,13 +84,38 @@
     }
     parts.push(enc.encode("PRINT 1,1\r\n")); const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0; for (const p of parts) { out.set(p, at); at += p.length; } return out;
   }
-  async function printSlip(s, opt, say) {
+  /* A shipping label bought in Pirate Ship (Jan 1 2027, Jeff: "when I hit print label, it goes directly to the D450 also"). Pirate Ship's own
+     button can only open the phone's print screen, so the label's file is picked here and sent to the printer. The file never leaves the phone. */
+  const LW = 812, LH = 1218, PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/"; // 4 x 6 in at 203 dpi
+  const pdfjs = () => window.pdfjsLib ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement("script"); s.src = PDFJS + "pdf.min.js"; s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS + "pdf.worker.min.js"; ok(); }; s.onerror = () => { s.remove(); no(new Error("Couldn't open the label. Check your connection and try again.")); }; document.head.appendChild(s); });
+  const sheet = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d", { willReadFrequently: true }); g.fillStyle = "#fff"; g.fillRect(0, 0, w, h); return [c, g]; };
+  function inkBox(c) { const w = c.width, h = c.height, px = c.getContext("2d").getImageData(0, 0, w, h).data; let a = w, b = -1, t = h, u = -1; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (px[(y * w + x) * 4 + 1] < 150) { if (x < a) a = x; if (x > b) b = x; if (y < t) t = y; if (y > u) u = y; } return b < 0 ? null : [a, t, b - a + 1, u - t + 1]; }
+  // any page or picture → one 4 x 6 label. A page that is 4 x 6 already stays exactly as it is; otherwise the label on it is found, turned upright and fitted
+  function fitLabel(src) {
+    const [c, g] = sheet(LW, LH), r = src.width / src.height; g.imageSmoothingQuality = "high";
+    if (Math.abs(r - LW / LH) < .02) { g.drawImage(src, 0, 0, LW, LH); return c; }
+    const k = inkBox(src); if (!k) return null; const [x, y, w, h] = k, turn = w > h, tw = turn ? h : w, th = turn ? w : h, z = Math.min((LW - 24) / tw, (LH - 24) / th);
+    g.translate(LW / 2, LH / 2); if (turn) g.rotate(-Math.PI / 2); g.drawImage(src, x, y, w, h, -w * z / 2, -h * z / 2, w * z, h * z); g.setTransform(1, 0, 0, 1, 0, 0); return c;
+  }
+  async function labelFile(file) {
+    const out = [], bad = () => new Error("That file isn't a label I can read. Pick the PDF from Pirate Ship.");
+    if (/^image\//.test(file.type)) { const i = new Image(), u = URL.createObjectURL(file); try { await new Promise((ok, no) => { i.onload = ok; i.onerror = () => no(bad()); i.src = u; }); const [c, g] = sheet(i.naturalWidth, i.naturalHeight); g.drawImage(i, 0, 0); const p = fitLabel(c); if (p) out.push(p); } finally { URL.revokeObjectURL(u); } }
+    else {
+      await pdfjs(); let doc; try { doc = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), isEvalSupported: false }).promise; } catch { throw bad(); }
+      for (let n = 1; n <= Math.min(doc.numPages, 20); n++) {
+        const pg = await doc.getPage(n), v0 = pg.getViewport({ scale: 1 }), four = Math.abs(v0.width / v0.height - LW / LH) < .02, v = pg.getViewport({ scale: four ? LW / v0.width : 406 / 72 }), [c, g] = sheet(Math.round(v.width), Math.round(v.height));
+        await pg.render({ canvasContext: g, viewport: v }).promise; const p = fitLabel(c); if (p && inkBox(p)) out.push(p);
+      }
+    }
+    if (!out.length) throw bad(); return out;
+  }
+  async function printSlip(s, opt, say) { // opt.label = pictures from labelFile, printed first; s can be empty to print only the label
     if (busy) return; busy = true;
     try {
-      const pages = drawSlip(s); await connect(say, opt?.all); const list = await pages;
-      try { for (let i = 0; i < list.length; i++) { say(list.length > 1 ? `Printing ${i + 1} of ${list.length}…` : "Printing the packing slip…"); await send(slipTspl(list[i], opt)); await wait(1200); } }
+      const ship = opt?.label || [], pages = s ? drawSlip(s) : Promise.resolve([]); await connect(say, opt?.all); const list = [...ship, ...await pages];
+      try { for (let i = 0; i < list.length; i++) { say(i < ship.length ? "Printing the shipping label…" : "Printing the packing slip…"); await send(slipTspl(list[i], opt)); await wait(1200); } }
       catch (e) { drop(); const er = new Error("The printer stopped partway. Check it, then print again."); er.cause = e; throw er; }
-      say("Packing slip sent to the printer.");
+      say(!ship.length ? "Packing slip sent to the printer." : s ? "Label and packing slip sent to the printer." : "Label sent to the printer.");
     } finally { busy = false; if (document.hidden) drop(); }
   }
   // full-length ids: Bluefy refuses the short ones
@@ -171,5 +196,5 @@
     }
     count(); picked.items = items; return picked;
   }
-  window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows, adjust, saved, forget, slipLink, readSlip, drawSlip, slipTspl, printSlip, slipAdjust };
+  window.PPUCaseLabel = { W, H, fonts, draw, link, read, tspl, print, rows, adjust, saved, forget, slipLink, readSlip, drawSlip, slipTspl, labelFile, printSlip, slipAdjust };
 })();

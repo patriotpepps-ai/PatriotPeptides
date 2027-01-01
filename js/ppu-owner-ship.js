@@ -33,7 +33,7 @@
   /* ---------- the top part of the ship form ---------- */
   const steps = (o, addr) => `${isExpress(o) ? `<p class="small" style="margin:6px 0 0"><span class="opill exp">EXPRESS</span> They paid for Express. Pick <b>Priority Mail Express</b> in Pirate Ship.</p>` : ""}
 <div class="shstep" data-shpirate><b>1. Buy the label</b>${addr.length ? `<address>${addr.map(esc).join("<br>")}</address>` : `<p class="notice err">There's no shipping address on this order.</p>`}
-<div data-shboxes></div>${addr.length ? `<button class="btn primary wide" type="button" data-shgo>Copy address &amp; open Pirate Ship</button><p class="muted small" style="margin:8px 0 0">In Pirate Ship: <b>Create a Single Label</b>, then <b>Paste Address</b>.</p>` : ""}</div>`;
+<div data-shboxes></div>${addr.length ? `<button class="btn primary wide" type="button" data-shgo>Copy address &amp; open Pirate Ship</button><p class="muted small" style="margin:8px 0 0">In Pirate Ship: <b>Create a Single Label</b>, then <b>Paste Address</b>. After you buy it, download the 4 × 6 label.</p>` : ""}</div>`;
   const trackField = `<div class="shpaste"><label data-trk>Tracking number<input name="tracking" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Tracking number" required></label><button class="btn ghost" type="button" data-shpastebtn>Paste</button></div>`;
 
   /* ---------- tracking box on the order itself (any carrier) ---------- */

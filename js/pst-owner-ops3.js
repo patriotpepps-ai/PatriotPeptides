@@ -205,14 +205,7 @@ ${editing ? `<div class="gbtrack"><h3>Tracking numbers</h3>${window.PPUTracks ? 
       await within(Promise.all([...d.querySelectorAll("img")].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))), 5000, true);
       await within(document.fonts?.ready, 2000, true);
       const c = await within(window.html2canvas(d, { scale: 2, backgroundColor: "#ffffff", useCORS: true, logging: false, imageTimeout: 5000, ignoreElements: OP ? OP.skip(d) : () => false }), 20000);
-      // a page that runs a little long shrinks to fit one sheet
-      const doc = new window.jspdf.jsPDF({ unit: "pt", format: "letter" }), H = 792 - 80, fit = c.width * H / c.height, W = fit >= 425 && fit < 532 ? fit : 532, L = (612 - W) / 2, pxPerPt = c.width / W, pageH = Math.ceil(H * pxPerPt), pages = [];
-      for (let y = 0, n = 0; y < c.height; y += pageH, n++) { // long POs run onto more pages
-        const part = document.createElement("canvas"); part.width = c.width; part.height = Math.min(pageH, c.height - y);
-        part.getContext("2d").drawImage(c, 0, y, c.width, part.height, 0, 0, c.width, part.height);
-        if (n) doc.addPage();
-        pages.push(part.toDataURL("image/jpeg", 0.92)); doc.addImage(pages[n], "JPEG", L, 40, W, part.height / pxPerPt);
-      }
+      const { doc, pages } = OP.toPdf(d, c);
       { const nm = `${String(po).replace(/[^\w.-]+/g, "_")}.pdf`; if (d.isConnected) sharePdf(doc, nm, pages); }
     } catch (err) { if (d.isConnected) OP ? OP.failed(err.message || "Couldn't make the PDF.") : P.toast(err.message || "Couldn't make the PDF."); }
     finally { d.classList.remove("pdfmode"); }
@@ -256,7 +249,7 @@ ${opts.who ? partnerBoxes(opts.who) : ""}<table class="ppl"><thead><tr><th>#</th
     // keep the printable sheet in the page (it's hidden on screen) until the next print: iPhone builds its preview after print() returns
     const restore = () => { document.title = prevTitle; window.removeEventListener("focus", restore); };
     window.addEventListener("focus", restore); setTimeout(restore, 4000);
-    void d.offsetHeight; // lay the sheet out now, then print in the same tap: Safari blocks print() that runs after a delay
+    OP?.fitPrint(d); void d.offsetHeight; // lay the sheet out now, then print in the same tap: Safari blocks print() that runs after a delay
     window.print();
   }
 

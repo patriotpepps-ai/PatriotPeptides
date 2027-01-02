@@ -200,7 +200,7 @@ export function faqAnswer(text, knowledge) {
     return "Our products are supplied only for qualified scientific and laboratory research. They are not for human or veterinary use, and they must not be used or presented as drugs, supplements, diagnostics, or therapies.";
   }
   if (/\bship(?:ping|s)?\b|\bhow (?:fast|long)\b|\bfree shipping\b/i.test(q)) {
-    return "Orders over $200 ship free; under that it's a flat $20 anywhere in the US. Express is a flat $45. We process within 1–2 business days after payment and ship UPS with tracking, usually 2–4 days. Wholesale 10-vial kits use zone shipping: $20 West, $30 elsewhere. Tracking is emailed after dispatch and also shows in My account.";
+    return "Orders over $200 ship free; under that it's a flat $20 anywhere in the US. Express is a flat $45. We process within 1–2 business days after payment and ship UPS with tracking, usually 2–4 days. Wholesale 10-vial kits take longer: we order from our supplier twice a month, it takes about 7–10 business days to reach us, and then we ship to you ($20 West Coast and Mountain states, about 2 days; $30 everywhere else, about 3–4 days). Tracking is emailed after dispatch and also shows in My account.";
   }
   if (/\breturn|\brefund|\bfinal sale\b/i.test(q)) {
     return "Once a product leaves our custody it is a final sale. We do not accept returns, exchanges, or voluntary refunds on shipped, picked-up, or hand-delivered orders. If we sent the wrong product or quantity, or a package arrives damaged, contact us within 7 calendar days of delivery with your order number, a description, and photos. Report issues to info@patriotpeptides-usa.com.";
@@ -241,7 +241,7 @@ export function staticStoreFacts() {
     "RUO: laboratory research only. Not for human or veterinary use, consumption, administration, diagnosis, treatment, prevention, or mitigation of disease.",
     "Testing: independent third-party testing by Gold Standard Analytics, which now does all of our product testing; some earlier COAs are from Analytical Formulations Inc. and Freedom Diagnostics. 99%+ purity standard for qualifying materials. COAs on product pages and testing.html. Lots/batches can differ.",
     "Shipping: free over $200, otherwise flat $20 in the US. Express flat $45 (USPS Priority Mail Express). Process 1–2 business days after payment. Standard carrier UPS, usually 2–4 days. Tracking emailed after dispatch; also in My account and order alerts.",
-    "Wholesale 10-vial kits: zone shipping, West $20 (~2 days), elsewhere $30 (~3–4 days). No standard free-shipping threshold on wholesale kits.",
+    "Wholesale 10-vial kits: ordered from the supplier twice a month (orders in by the 14th at the end of the second week, later orders in the last week), then about 7–10 business days to reach us, THEN shipped to the customer: West Coast and Mountain states $20 (~2 days), elsewhere $30 (~3–4 days). Never quote the 2 or 3–4 days as the total time. No standard free-shipping threshold on wholesale kits.",
     "Payments: Venmo @Patriot-peptides-USA, Cash App $inkfreak69, Crypto USDT on Ethereum (ERC-20) only, never ETH or another network (5% off). Put PP-O order number in the note. Unpaid orders cancel after 24 hours.",
     "Orders: numbers look like PP-O100123. Customers: PP-C######.",
     "Returns: final sale after the product leaves custody. Wrong/damaged/incorrect orders: contact within 7 calendar days of delivery with order number, description, photos. Email info@patriotpeptides-usa.com.",

@@ -15,7 +15,7 @@
 h1.serif{font-size:clamp(1.9rem,6vw,3.2rem);line-height:1.05}h2.serif{font-size:clamp(1.5rem,4.2vw,2.3rem)}
 .brand{font-family:var(--fb);font-weight:800;letter-spacing:.06em;font-size:17px}.brand em{color:var(--ink)}
 .brand img{border-radius:0!important;object-fit:contain}
-.wm{font-family:var(--fh);font-size:22px;letter-spacing:.04em}.wm small{font-family:var(--fb);font-weight:700;letter-spacing:.3em;color:var(--gold)}
+.wm{font-family:var(--fh);font-size:22px;letter-spacing:.04em;padding-left:0}.wm small{font-family:var(--fb);font-weight:700;letter-spacing:.3em;padding-left:.3em;color:var(--gold)}
 .fmark img{border-radius:0!important}
 /* flag bar under the header, above the footer */
 .hd::after{content:"";display:block;height:5px;background:var(--flagbar)}
